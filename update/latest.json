@@ -1,27 +1,48 @@
 {
-  "version": "2.3.3",
-  "published_at": "2026-11-26",
-  "previous_version": "2.3.2",
+  "version": "2.4.0",
+  "published_at": "2026-12-02",
+  "previous_version": "2.3.3",
   "exe_changed": true,
-  "notes": "紧急修复 2.3.2 启动即崩溃：onedir 运行时未收集 ctypes.wintypes 子模块，导致主程序/后台服务/悬浮球无法启动。已改为不依赖该子模块，并在打包时显式收集。",
+  "notes": "新增插件市场：课表编辑、时间表编辑、宇宙模拟器、课堂计时器、作业记录板、周报速成等插件支持在官网插件页在线安装；插件菜单按类型分组，可单独启用/禁用；内置核心插件保持开箱即用。",
   "site": {
     "android_version": "1.2.0",
     "apk": "downloads/ClassSchedule_Android_1.2.0.apk",
-    "android_pc_version": "1.0.0",
-    "android_pc_apk": "downloads/ClassSchedule_AndroidPC_1.0.0.apk",
+    "android_pc_version": "1.1.0",
+    "android_pc_apk": "downloads/ClassSchedule_AndroidPC_1.1.0.apk",
     "setup_size": "17 MB",
-    "hero_badge": "支持加密云端同步",
+    "hero_badge": "新增插件市场，支持在线扩展",
     "term": "2026–2027 第一学期",
-    "versions": ["2.3.3", "2.3.2", "2.3.1", "2.3.0", "2.2.7", "2.2.6", "2.2.5", "2.2.4", "2.2.3", "2.2.2", "2.2.0", "2.1.1", "2.1.0", "2.0.1", "2.0.0", "1.8.2", "1.8.1", "1.8.0", "1.7.0", "1.6.0", "1.5.0", "1.2.0", "更早"]
+    "versions": [
+      "2.4.0",
+      "2.3.3",
+      "2.3.2",
+      "2.3.1",
+      "2.3.0",
+      "2.2.7",
+      "2.2.6",
+      "2.2.5",
+      "2.2.4",
+      "2.2.3",
+      "2.2.2",
+      "2.2.0",
+      "2.1.1",
+      "2.1.0",
+      "2.0.1",
+      "2.0.0",
+      "1.8.2",
+      "1.8.1",
+      "1.8.0",
+      "1.7.0",
+      "1.6.0",
+      "1.5.0",
+      "1.2.0",
+      "更早"
+    ]
   },
-  "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.3.3",
-  "renew": {
-    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.3.3/renew_2.3.2_to_2.3.3.zip",
-    "sha256": "41299f91511cc3020b590bafce204aba11f0c981aa292ab65cdf7c8de2829328"
-  },
+  "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.4.0",
   "setup": {
-    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.3.3/ClassSchedule_Setup_2.3.3.exe",
-    "fallback_url": "https://github.com/lu-yuhan20140623/710-class-management/releases/download/v2.3.3/ClassSchedule_Setup_2.3.3.exe",
-    "sha256": "c9f96572d54036d535a6a2d25e674ed11a360ab9ee89a5f689cd5bcd96154bf2"
+    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.4.0/ClassSchedule_Setup_2.4.0.exe",
+    "fallback_url": "https://github.com/lu-yuhan20140623/710-class-management/releases/download/v2.4.0/ClassSchedule_Setup_2.4.0.exe",
+    "sha256": "7f996a1c75feb7e90a74179aee781a5d68880aa75aa4b8ffb63179b8a9728b05"
   }
 }
