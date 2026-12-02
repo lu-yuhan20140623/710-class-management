@@ -18,6 +18,7 @@ else:
     DATA_DIR = Path(__file__).parent.resolve()
 OVERRIDES_FILE = DATA_DIR / "overrides.json"
 DISABLED_FILE  = DATA_DIR / "disabled_ranges.json"   # 时间段禁用
+TIMETABLE_FILE = DATA_DIR / "timetable_config.json"  # 时间表 / 课表（插件编辑后持久化）
 
 # ---------- 星期枚举 ----------
 WEEKDAY_NAMES = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
@@ -62,6 +63,17 @@ DEFAULT_SCHEDULE = {
     4: {1: "语文", 2: "英语", 3: "体育", 4: "道法", 5: "数学", 6: "数学", 7: "美术"},
 }
 
+# 出厂默认值备份：插件修改后用于「恢复默认」，也用于配置缺失时回填
+BASE_PERIODS = {p: (s, e) for p, (s, e) in PERIODS.items()}
+BASE_SCHEDULE = {d: dict(row) for d, row in DEFAULT_SCHEDULE.items()}
+BASE_PRACTICE = {
+    "start": PRACTICE_START, "end": PRACTICE_END,
+    "subjects": dict(PRACTICE_SUBJECTS), "name": PRACTICE_NAME,
+}
+BASE_EVENING = {
+    "start": EVENING_START, "end": EVENING_END, "name": EVENING_NAME,
+}
+
 
 # ---------- 持久化辅助 ----------
 def _load_json(path: Path, default):
@@ -79,6 +91,127 @@ def _save_json(path: Path, data):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
+# ---------- 时间表 / 课表配置（插件编辑后持久化） ----------
+_config_cache = {"mtime": None}
+
+
+def _parse_hm(text) -> time:
+    return datetime.strptime(str(text).strip(), "%H:%M").time()
+
+
+def _apply_config(force: bool = False) -> bool:
+    """读取 timetable_config.json 并更新模块级默认值。
+
+    每次调用先检查文件 mtime，未变化则直接返回，保证 0.5s 轮询也不会反复解析。
+    返回是否发生了重新加载。
+    """
+    global PERIODS, DEFAULT_SCHEDULE, PRACTICE_START, PRACTICE_END
+    global PRACTICE_SUBJECTS, PRACTICE_NAME, EVENING_START, EVENING_END
+    global EVENING_NAME, SCHOOL_END
+
+    try:
+        mtime = TIMETABLE_FILE.stat().st_mtime if TIMETABLE_FILE.exists() else None
+    except OSError:
+        mtime = None
+    if not force and mtime == _config_cache["mtime"]:
+        return False
+    _config_cache["mtime"] = mtime
+
+    periods = {p: (s, e) for p, (s, e) in BASE_PERIODS.items()}
+    schedule = {d: dict(row) for d, row in BASE_SCHEDULE.items()}
+    practice = dict(BASE_PRACTICE, subjects=dict(BASE_PRACTICE["subjects"]))
+    evening = dict(BASE_EVENING)
+
+    raw = _load_json(TIMETABLE_FILE, {}) if mtime is not None else {}
+    if isinstance(raw, dict):
+        custom_periods = raw.get("periods")
+        if isinstance(custom_periods, dict) and custom_periods:
+            parsed = {}
+            for key, value in custom_periods.items():
+                try:
+                    period = int(key)
+                    if not isinstance(value, dict):
+                        continue
+                    start, end = _parse_hm(value["start"]), _parse_hm(value["end"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if start < end:
+                    parsed[period] = (start, end)
+            if parsed:
+                periods = dict(sorted(parsed.items()))
+
+        custom_schedule = raw.get("schedule")
+        if isinstance(custom_schedule, dict) and custom_schedule:
+            parsed_schedule = {}
+            for day_key, row in custom_schedule.items():
+                try:
+                    day = int(day_key)
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                parsed_schedule[day] = {
+                    int(p): str(subject).strip()
+                    for p, subject in row.items()
+                    if str(subject).strip() and str(p).isdigit()
+                }
+            if parsed_schedule:
+                schedule = parsed_schedule
+
+        custom_practice = raw.get("practice")
+        if isinstance(custom_practice, dict):
+            try:
+                p_start = _parse_hm(custom_practice["start"])
+                p_end = _parse_hm(custom_practice["end"])
+                if p_start < p_end:
+                    practice["start"], practice["end"] = p_start, p_end
+            except (KeyError, TypeError, ValueError):
+                pass
+            subjects = custom_practice.get("subjects")
+            if isinstance(subjects, dict):
+                parsed_subjects = {}
+                for day_key, subject in subjects.items():
+                    try:
+                        day = int(day_key)
+                    except (TypeError, ValueError):
+                        continue
+                    if str(subject).strip():
+                        parsed_subjects[day] = str(subject).strip()
+                if parsed_subjects:
+                    practice["subjects"] = parsed_subjects
+            if str(custom_practice.get("name", "")).strip():
+                practice["name"] = str(custom_practice["name"]).strip()
+
+        custom_evening = raw.get("evening")
+        if isinstance(custom_evening, dict):
+            try:
+                e_start = _parse_hm(custom_evening["start"])
+                e_end = _parse_hm(custom_evening["end"])
+                if e_start < e_end:
+                    evening["start"], evening["end"] = e_start, e_end
+            except (KeyError, TypeError, ValueError):
+                pass
+            if str(custom_evening.get("name", "")).strip():
+                evening["name"] = str(custom_evening["name"]).strip()
+
+    PERIODS = periods
+    DEFAULT_SCHEDULE = schedule
+    PRACTICE_START = practice["start"]
+    PRACTICE_END = practice["end"]
+    PRACTICE_SUBJECTS = practice["subjects"]
+    PRACTICE_NAME = practice["name"]
+    EVENING_START = evening["start"]
+    EVENING_END = evening["end"]
+    EVENING_NAME = evening["name"]
+    SCHOOL_END = EVENING_END
+    return True
+
+
+def reload_config() -> bool:
+    """插件保存配置后立即生效（主界面 + 本进程；其他进程按 mtime 自动跟进）。"""
+    return _apply_config(force=True)
+
+
 # ---------- 调课（单节课替换） ----------
 def _load_overrides() -> dict:
     return _load_json(OVERRIDES_FILE, {})
@@ -90,6 +223,7 @@ def _save_overrides(overrides: dict):
 
 def get_subject(day: int, period: int) -> str:
     """获取某节课实际科目（应用调课后）。"""
+    _apply_config()
     if day not in DEFAULT_SCHEDULE or period not in DEFAULT_SCHEDULE[day]:
         return ""
     overrides = _load_overrides()
@@ -207,6 +341,7 @@ def day_slots(day: int) -> list:
     每项：{"key", "name", "subject", "start", "end", "kind"}
     key 为正课时是节次 int，小练/晚辅为字符串。
     """
+    _apply_config()
     slots = []
     for p, (s, e) in PERIODS.items():
         slots.append({"key": p, "name": f"第{p}节", "subject": get_subject(day, p),
@@ -302,3 +437,7 @@ def find_current_period(dt: datetime = None):
             break
 
     return result
+
+
+# 导入时应用一次用户自定义时间表 / 课表
+_apply_config(force=True)

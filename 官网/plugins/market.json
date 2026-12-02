@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-02 22:16:14",
+  "plugins": [
+    {
+      "id": "time_table_editor",
+      "name": "时间表编辑",
+      "version": "1.0.0",
+      "api_version": 2,
+      "description": "可视化修改每节课与午间小练、晚辅的时间，保存后全端生效",
+      "author": "710",
+      "category": "课表",
+      "tags": [
+        "时间表",
+        "作息",
+        "课表",
+        "开源"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/time_table_editor.py",
+      "open": true,
+      "min_app_version": "2.4.0",
+      "package": "packages/time_table_editor-1.0.0.zip",
+      "sha256": "97ea5ca19625ca39e04ad3af245a611a903932d18913b402ca9cbe8f9bdfa9f8",
+      "size": 2763,
+      "artifact": "time_table_editor.py"
+    },
+    {
+      "id": "schedule_editor",
+      "name": "课表编辑",
+      "version": "1.0.0",
+      "api_version": 2,
+      "description": "按星期与节次编辑基础课表，支持清除临时调课与恢复默认",
+      "author": "710",
+      "category": "课表",
+      "tags": [
+        "课表",
+        "课程",
+        "调课",
+        "开源"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/schedule_editor.py",
+      "open": true,
+      "min_app_version": "2.4.0",
+      "package": "packages/schedule_editor-1.0.0.zip",
+      "sha256": "00d475767840d0393ae99f7de9422ba78cb32f6407e028828b552c6dd72751b0",
+      "size": 2385,
+      "artifact": "schedule_editor.py"
+    },
+    {
+      "id": "universe_geo",
+      "name": "宇宙模拟器-地理",
+      "version": "1.0.0",
+      "api_version": 1,
+      "description": "一键打开宇宙模拟器，用于地理与物理课堂演示（含开源地址）",
+      "author": "710",
+      "category": "课堂",
+      "tags": [
+        "地理",
+        "物理",
+        "宇宙",
+        "模拟器",
+        "课堂演示"
+      ],
+      "requires": [],
+      "homepage": "https://relativity-sandbox.pages.dev/",
+      "open_source": "https://github.com/lu-yuhan20140623/relativity-sandbox/",
+      "open": true,
+      "min_app_version": "2.4.0",
+      "package": "packages/universe_geo-1.0.0.zip",
+      "sha256": "e4700f919242f3abf89346cf95a542d6b3768b7e85182d157f1deb1c2b5fa088",
+      "size": 1625,
+      "artifact": "universe_geo.py"
+    },
+    {
+      "id": "class_timer",
+      "name": "课堂计时器",
+      "version": "1.0.0",
+      "api_version": 1,
+      "description": "课堂倒计时：快捷预设、自定义分钟、大屏显示、结束响铃",
+      "author": "710",
+      "category": "课堂",
+      "tags": [
+        "计时器",
+        "倒计时",
+        "课堂管理"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "",
+      "open": false,
+      "min_app_version": "2.4.0",
+      "package": "packages/class_timer-1.0.0.zip",
+      "sha256": "71309507c95a40faa23571d410e98e0bfd79deb4fdb58f4729a642945022a0c7",
+      "size": 5860,
+      "artifact": "class_timer.pyc"
+    },
+    {
+      "id": "homework_board",
+      "name": "作业记录板",
+      "version": "1.0.0",
+      "api_version": 1,
+      "description": "按日期与科目记录作业，一键复制成文本发到班级群",
+      "author": "710",
+      "category": "课堂",
+      "tags": [
+        "作业",
+        "记录",
+        "班级管理"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "",
+      "open": false,
+      "min_app_version": "2.4.0",
+      "package": "packages/homework_board-1.0.0.zip",
+      "sha256": "9e982cabb423c28b4891b83b5fda285bcb0d94e0dfefbb2e757ce6a546f1ed9c",
+      "size": 7397,
+      "artifact": "homework_board.pyc"
+    },
+    {
+      "id": "weekly_digest",
+      "name": "周报速成",
+      "version": "1.0.0",
+      "api_version": 1,
+      "description": "自动汇总本周积分、排名与卫生情况，生成可复制的班级周报",
+      "author": "710",
+      "category": "课堂",
+      "tags": [
+        "周报",
+        "总结",
+        "积分",
+        "班级管理"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "",
+      "open": false,
+      "min_app_version": "2.4.0",
+      "package": "packages/weekly_digest-1.0.0.zip",
+      "sha256": "36cfc7793b429a96fa3a973e5f82605e0b32b4c6a2d21004f07955f52ebedc66",
+      "size": 7020,
+      "artifact": "weekly_digest.pyc"
+    }
+  ]
+}

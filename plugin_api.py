@@ -40,7 +40,7 @@ import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
-API_VERSION = 1
+API_VERSION = 2
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).parent.resolve()
@@ -53,6 +53,8 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 PLUGIN_DIR = APP_DIR / "plugins"
+# 本地开发的闭源插件目录（不入库、不打进安装包，正式分发走插件市场）
+CLOSED_PLUGIN_DIR = APP_DIR / "plugins_closed"
 PLUGIN_DATA_DIR = APP_DIR / "plugins_data"
 ENABLED_FILE = PLUGIN_DATA_DIR / "enabled.json"
 LOG_FILE = APP_DIR / "logs" / "plugins.log"
@@ -386,6 +388,246 @@ class DataAPI:
             "week_stars": week_rows[:3],
             "improvers": imp_rows[:3],
         }
+
+
+# ===================== 时间表 / 课表 API =====================
+class ScheduleBridge:
+    """时间表、课表与临时调课的读写入口。
+
+    写入 timetable_config.json 后调用 schedule_core.reload_config()：
+    主界面立即刷新，倒计时/悬浮球等独立进程按文件 mtime 自动跟进。
+    """
+
+    def __init__(self, manager):
+        self.manager = manager
+
+    @staticmethod
+    def _core():
+        import schedule_core
+        return schedule_core
+
+    # ---- 读取 ----
+    def config(self) -> dict:
+        core = self._core()
+        core.reload_config()
+        return {
+            "periods": {str(p): {"start": s.strftime("%H:%M"),
+                                 "end": e.strftime("%H:%M")}
+                        for p, (s, e) in core.PERIODS.items()},
+            "schedule": {str(d): {str(p): subject for p, subject in row.items()}
+                         for d, row in core.DEFAULT_SCHEDULE.items()},
+            "practice": {
+                "start": core.PRACTICE_START.strftime("%H:%M"),
+                "end": core.PRACTICE_END.strftime("%H:%M"),
+                "name": core.PRACTICE_NAME,
+                "subjects": {str(d): subject
+                             for d, subject in core.PRACTICE_SUBJECTS.items()},
+            },
+            "evening": {
+                "start": core.EVENING_START.strftime("%H:%M"),
+                "end": core.EVENING_END.strftime("%H:%M"),
+                "name": core.EVENING_NAME,
+            },
+        }
+
+    def periods(self) -> dict:
+        return self.config()["periods"]
+
+    def schedule(self) -> dict:
+        return self.config()["schedule"]
+
+    def practice(self) -> dict:
+        return self.config()["practice"]
+
+    def evening(self) -> dict:
+        return self.config()["evening"]
+
+    def weekdays(self) -> list:
+        return list(self._core().WEEKDAY_NAMES[:5])
+
+    def overrides(self) -> dict:
+        return self._core().get_all_overrides()
+
+    # ---- 校验 ----
+    @staticmethod
+    def _time_text(text) -> str:
+        try:
+            return datetime.strptime(str(text).strip(), "%H:%M").strftime("%H:%M")
+        except (TypeError, ValueError):
+            raise ValueError(f"时间格式应为 HH:MM：{text}") from None
+
+    @classmethod
+    def _clean_periods(cls, periods) -> dict:
+        if not isinstance(periods, dict) or not periods:
+            raise ValueError("时间表不能为空")
+        cleaned = {}
+        for key, value in periods.items():
+            try:
+                period = int(key)
+            except (TypeError, ValueError):
+                raise ValueError(f"节次必须是数字：{key}") from None
+            if period <= 0 or not isinstance(value, dict):
+                raise ValueError(f"第 {key} 节的时间格式不正确")
+            start = cls._time_text(value.get("start"))
+            end = cls._time_text(value.get("end"))
+            if start >= end:
+                raise ValueError(f"第 {period} 节结束时间需晚于开始时间")
+            cleaned[str(period)] = {"start": start, "end": end}
+        return dict(sorted(cleaned.items(), key=lambda kv: int(kv[0])))
+
+    @classmethod
+    def _clean_schedule(cls, schedule) -> dict:
+        if not isinstance(schedule, dict):
+            raise ValueError("课表格式不正确")
+        cleaned = {}
+        for day_key, row in schedule.items():
+            try:
+                day = int(day_key)
+            except (TypeError, ValueError):
+                raise ValueError(f"星期必须是数字：{day_key}") from None
+            if not 0 <= day <= 6 or not isinstance(row, dict):
+                raise ValueError(f"星期 {day_key} 的课表格式不正确")
+            periods = {}
+            for period_key, subject in row.items():
+                try:
+                    period = int(period_key)
+                except (TypeError, ValueError):
+                    continue
+                text = str(subject).strip()
+                if text:
+                    periods[str(period)] = text
+            cleaned[str(day)] = periods
+        return cleaned
+
+    # ---- 写入 ----
+    def save(self, patch: dict):
+        """合并写入配置：可只传 periods / schedule / practice / evening 中的几项。"""
+        if not isinstance(patch, dict):
+            raise ValueError("配置必须是字典")
+        core = self._core()
+        raw = _load_json(core.TIMETABLE_FILE, {})
+        if not isinstance(raw, dict):
+            raw = {}
+
+        if "periods" in patch:
+            raw["periods"] = self._clean_periods(patch["periods"])
+        if "schedule" in patch:
+            raw["schedule"] = self._clean_schedule(patch["schedule"])
+        for key in ("practice", "evening"):
+            if not isinstance(patch.get(key), dict):
+                continue
+            current = raw.get(key)
+            merged = dict(current) if isinstance(current, dict) else {}
+            for field, value in patch[key].items():
+                if field == "subjects" and isinstance(value, dict):
+                    subjects = dict(merged.get("subjects") or {})
+                    for day_key, subject in value.items():
+                        try:
+                            day = int(day_key)
+                        except (TypeError, ValueError):
+                            continue
+                        text = str(subject).strip()
+                        if text:
+                            subjects[str(day)] = text
+                    merged["subjects"] = subjects
+                else:
+                    merged[field] = value
+            merged["start"] = self._time_text(merged.get("start"))
+            merged["end"] = self._time_text(merged.get("end"))
+            if merged["start"] >= merged["end"]:
+                raise ValueError(f"{'午间小练' if key == 'practice' else '晚辅'}"
+                                 "结束时间需晚于开始时间")
+            if str(merged.get("name", "")).strip():
+                merged["name"] = str(merged["name"]).strip()
+            raw[key] = merged
+
+        _save_json(core.TIMETABLE_FILE, raw)
+        core.reload_config()
+        self._notify()
+        return self.config()
+
+    def set_periods(self, periods: dict):
+        return self.save({"periods": periods})
+
+    def set_schedule(self, schedule: dict):
+        return self.save({"schedule": schedule})
+
+    def set_practice(self, start, end, name=None, subjects=None):
+        patch = {"start": start, "end": end}
+        if name is not None:
+            patch["name"] = name
+        if subjects is not None:
+            patch["subjects"] = subjects
+        return self.save({"practice": patch})
+
+    def set_evening(self, start, end, name=None):
+        patch = {"start": start, "end": end}
+        if name is not None:
+            patch["name"] = name
+        return self.save({"evening": patch})
+
+    def set_override(self, day: int, period: int, subject: str):
+        self._core().set_override(int(day), int(period), str(subject))
+        self._notify()
+
+    def clear_overrides(self):
+        self._core()._save_overrides({})
+        self._notify()
+
+    def reset(self):
+        """删除自定义配置，恢复出厂时间表与课表。"""
+        core = self._core()
+        try:
+            core.TIMETABLE_FILE.unlink()
+        except FileNotFoundError:
+            pass
+        core.reload_config()
+        self._notify()
+        return self.config()
+
+    def reset_timetable(self):
+        """只恢复时间表（正课 / 小练 / 晚辅），保留自定义课表科目。"""
+        return self._reset_keys(("periods", "practice", "evening"))
+
+    def reset_schedule(self):
+        """只恢复出厂课表科目，保留自定义时间表。"""
+        return self._reset_keys(("schedule",))
+
+    def _reset_keys(self, keys):
+        core = self._core()
+        raw = _load_json(core.TIMETABLE_FILE, {})
+        if not isinstance(raw, dict):
+            raw = {}
+        for key in keys:
+            raw.pop(key, None)
+        if raw:
+            _save_json(core.TIMETABLE_FILE, raw)
+        else:
+            try:
+                core.TIMETABLE_FILE.unlink()
+            except FileNotFoundError:
+                pass
+        core.reload_config()
+        self._notify()
+        return self.config()
+
+    # ---- 通知界面 ----
+    def _notify(self):
+        try:
+            self.manager.events.emit("schedule_changed", self.config())
+        except Exception:
+            _log(f"广播课表变更失败：\n{traceback.format_exc()}")
+        app = self.manager.app
+        host = getattr(app, "_schedule_ui", None) if app is not None else None
+        if host is None:
+            return
+        try:
+            refresh = getattr(host, "refresh_timetable", None) \
+                or getattr(host, "refresh_grid", None)
+            if callable(refresh):
+                refresh()
+        except Exception:
+            _log(f"刷新课表界面失败：\n{traceback.format_exc()}")
 
 
 # ===================== 学生积分窗口适配 =====================
@@ -767,6 +1009,7 @@ class PluginContext:
         self.app = manager.app
         self.backend = manager.backend
         self.data = manager.data
+        self.schedule = manager.schedule
         self.ui = ScopedUI(manager.ui, plugin_id)
         self.ball = ScopedBall(manager.ball, plugin_id)
         self.events = ScopedEvents(manager.events, plugin_id)
@@ -812,6 +1055,7 @@ class PluginManager:
         self.backend = backend
         self.plugin_dir = Path(plugin_dir) if plugin_dir else PLUGIN_DIR
         self.data = DataAPI()
+        self.schedule = ScheduleBridge(self)
         self.events = EventBus()
         self.scores = ScoreBridge(self)
         self.ui = UIBridge(app, self)
@@ -827,7 +1071,8 @@ class PluginManager:
     def set_enabled(self, plugin_id, enabled: bool) -> bool:
         record = next((r for r in self.records if r.id == str(plugin_id)), None)
         if record is None:
-            return False
+            # 市场刚下载、尚未 discovery 的插件也要记住开关
+            return _store_enabled(plugin_id, enabled)
         enabled = bool(enabled)
         if self.is_enabled(record.id) == enabled:
             return True
@@ -863,20 +1108,35 @@ class PluginManager:
             record.error = ""
 
     # ---- 发现 ----
+    def plugin_dirs(self) -> list:
+        """插件目录列表：正式插件目录 + 本地闭源插件目录（若存在）。"""
+        dirs = [self.plugin_dir]
+        if (self.plugin_dir == PLUGIN_DIR and CLOSED_PLUGIN_DIR.is_dir()
+                and CLOSED_PLUGIN_DIR not in dirs):
+            dirs.append(CLOSED_PLUGIN_DIR)
+        return dirs
+
     def discover(self) -> list:
         self.records.clear()
-        if not self.plugin_dir.exists():
+        dirs = [d for d in self.plugin_dirs() if d.exists()]
+        if not dirs:
             _log(f"插件目录不存在：{self.plugin_dir}")
             return []
         seen = set()
-        # 单文件插件：plugins/xxx.py
-        candidates = [(p, None) for p in sorted(self.plugin_dir.glob("*.py"))
-                      if not p.name.startswith("_")]
-        # 目录插件：plugins/xxx/plugin.py（支持相对导入，兼容老式插件）
-        for child in sorted(self.plugin_dir.iterdir()):
-            if (child.is_dir() and not child.name.startswith((".", "_"))
-                    and (child / "plugin.py").exists()):
-                candidates.append((child / "plugin.py", child))
+        candidates = []
+        for base in dirs:
+            # 单文件插件：plugins/xxx.py（也支持编译后的 .pyd / .pyc）
+            for pattern in ("*.py", "*.pyd", "*.pyc"):
+                candidates += [(p, None) for p in sorted(base.glob(pattern))
+                               if not p.name.startswith("_")]
+            # 目录插件：plugins/xxx/plugin.py（支持相对导入，兼容老式插件）
+            for child in sorted(base.iterdir()):
+                if child.is_dir() and not child.name.startswith((".", "_")):
+                    for name in ("plugin.py", "plugin.pyd", "plugin.pyc"):
+                        entry = child / name
+                        if entry.exists():
+                            candidates.append((entry, child))
+                            break
         for path, package in candidates:
             record = self._load_module(path, package)
             if record is None:
@@ -977,6 +1237,17 @@ class PluginManager:
                 self.ball.redraw()
         except Exception:
             pass
+        return self.records
+
+    def reload(self):
+        """重新扫描并加载插件目录（市场安装 / 卸载后立即生效）。"""
+        for plugin_id in list(self.contexts):
+            self._unregister(plugin_id)
+        self.records.clear()
+        self._loaded = False
+        self.discover()
+        self.load_all()
+        self.ui._refresh_top_buttons()
         return self.records
 
     def _register(self, record: PluginRecord):
@@ -1093,6 +1364,7 @@ def plugin_infos() -> list:
         "enabled": _manager.is_enabled(r.id),
         "ok": r.ok,
         "error": r.error,
+        "path": str(r.path),
     } for r in _manager.records]
 
 
@@ -1109,6 +1381,13 @@ def set_plugin_enabled(plugin_id: str, enabled: bool) -> bool:
 def refresh_enabled_states():
     if _manager is not None:
         _manager.sync_enabled_states()
+
+
+def reload_plugins():
+    """市场安装/卸载后重新扫描插件目录。"""
+    if _manager is not None:
+        return _manager.reload()
+    return []
 
 
 def parse_score(text) -> tuple:

@@ -171,6 +171,11 @@ backend.log
 overlay_stdout.log
 overlay_stderr.log
 logs/
+timetable_config.json
+
+# 闭源插件源码 / Nuitka 编译中间产物（正式分发走官网插件市场）
+plugins_closed/
+plugins_build/
 
 # 旧版单文件原型（已由 student_score.py 替代）
 740.6.py

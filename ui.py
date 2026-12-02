@@ -124,12 +124,14 @@ class ScheduleUI:
 
         tk.Label(grid, text="", width=9, bg=BG_PANEL, fg=FG_DIM,
                  font=("Microsoft YaHei UI", 9, "bold")).grid(row=0, column=0, padx=1, pady=1)
+        self._period_labels = {}
         for col, p in enumerate(periods, start=1):
             s, e = sch.PERIODS[p]
-            tk.Label(grid, text=f"第{p}节\n{s.strftime('%H:%M')}",
-                     bg=BG_PANEL, fg=FG_DIM,
-                     font=("Microsoft YaHei UI", 8, "bold")).grid(row=0, column=col,
-                                                                   padx=1, pady=1, sticky="nsew")
+            label = tk.Label(grid, text=f"第{p}节\n{s.strftime('%H:%M')}",
+                             bg=BG_PANEL, fg=FG_DIM,
+                             font=("Microsoft YaHei UI", 8, "bold"))
+            label.grid(row=0, column=col, padx=1, pady=1, sticky="nsew")
+            self._period_labels[p] = label
 
         for row, day in enumerate(days, start=1):
             day_idx = row - 1
@@ -364,6 +366,16 @@ class ScheduleUI:
         self._apply_current_colors()
         self._render_disabled_hint()
 
+    def refresh_timetable(self):
+        """插件修改时间表 / 课表后，刷新表头时间与全部课程单元格。"""
+        for p, label in getattr(self, "_period_labels", {}).items():
+            try:
+                start, _ = sch.PERIODS[p]
+                label.config(text=f"第{p}节\n{start.strftime('%H:%M')}")
+            except Exception:
+                pass
+        self.refresh_grid()
+
     def _apply_current_colors(self):
         info = self.backend.get_state()
         if info["day"] < 0:
@@ -559,6 +571,7 @@ class ScheduleUI:
                        activebackground=BG_CELL_ALT, activeforeground=FG_TEXT,
                        bd=0, font=("Microsoft YaHei UI", 10))
         menu.add_command(label="◉  显示悬浮球", command=self._show_floating_ball)
+        menu.add_command(label="🛒  插件市场（在线安装）", command=self._open_plugin_market)
         menu.add_separator()
 
         infos, entries = [], []
@@ -600,6 +613,16 @@ class ScheduleUI:
             menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
         finally:
             menu.grab_release()
+
+    def _open_plugin_market(self):
+        """在线插件市场：浏览官网清单、安装 / 更新 / 卸载插件。"""
+        try:
+            import plugin_market
+            return plugin_market.open_market(self.root, self)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            messagebox.showerror("插件市场", f"打开失败：{exc}", parent=self.root)
 
     def _toggle_plugin(self, plugin_id: str, var: tk.BooleanVar, name: str):
         """即时启停插件，开关状态写入共享配置供悬浮球进程同步。"""

@@ -62,6 +62,7 @@ APP_FILES = [
     "ball_bridge.py",
     "plugin_events.py",
     "plugin_api.py",
+    "plugin_market.py",
     "lan_server.py",
     "cloud_relay.py",
     "cloud_api.py",

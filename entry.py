@@ -651,13 +651,19 @@ def _bind_close(win, root, extra=None):
     win.protocol("WM_DELETE_WINDOW", _close)
 
 
+def _ensure_plugins(root):
+    """非教师端也要加载插件：否则小数积分等插件能力在值日生端/学生端失效。"""
+    import plugin_api
+    mgr = plugin_api.init(app=root)
+    mgr.load_all()
+    return mgr
+
+
 def open_target(root, mode, payload):
     """打开非教师端的目标窗口；返回打开的窗口对象。"""
     payload = payload or {}
     if mode == "student":
-        import plugin_api
-        mgr = plugin_api.init(app=root)
-        mgr.load_all()
+        mgr = _ensure_plugins(root)
         ctx = mgr.contexts.get("role_portal")
         if ctx is None:
             from student_score import StudentScoreWindow
@@ -690,6 +696,7 @@ def open_target(root, mode, payload):
                           "role": duty.get("role", "卫生长")},
             ).win
         else:
+            _ensure_plugins(root)
             from student_score import StudentScoreWindow
             win = StudentScoreWindow(root, default_class=cls).win
         _bind_close(win, root)

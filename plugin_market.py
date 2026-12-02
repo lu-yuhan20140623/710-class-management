@@ -1,0 +1,627 @@
+"""插件市场：从官网拉取清单，下载、校验并安装插件包。
+
+清单默认地址：https://710-class-management.pages.dev/plugins/market.json
+- 插件包为 zip：单文件 <id>.py，或目录 <id>/plugin.py（也支持 .pyd / .pyc）
+- 安装前校验 sha256，解压时拦截路径穿越，安装后热重载插件
+- 网络不可用时回退本地缓存，并支持「离线安装」手动选择 zip
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import queue
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+import zipfile
+from pathlib import Path
+
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+if getattr(sys, "frozen", False):
+    APP_DIR = Path(sys.executable).parent.resolve()
+else:
+    APP_DIR = Path(__file__).parent.resolve()
+
+PLUGIN_DIR = APP_DIR / "plugins"
+PLUGIN_DATA_DIR = APP_DIR / "plugins_data"
+MARKET_CACHE = PLUGIN_DATA_DIR / "market_cache.json"
+SETTINGS_FILE = APP_DIR / "settings.json"
+
+MARKET_URL = "https://710-class-management.pages.dev/plugins/market.json"
+FALLBACK_URLS = [
+    "https://gitee.com/lu-yuhan20140623/710/raw/master/"
+    + urllib.parse.quote("官网/plugins/market.json"),
+    "https://raw.githubusercontent.com/lu-yuhan20140623/710-class-management/"
+    "main/" + urllib.parse.quote("官网/plugins/market.json"),
+]
+MARKET_PAGE = "https://710-class-management.pages.dev/plugins/"
+UA = "ClassSchedulePluginMarket/1.0"
+
+STATUS_INSTALLED = "已安装"
+STATUS_UPDATE = "可更新"
+STATUS_NEW = "未安装"
+
+
+# ===================== 基础工具 =====================
+def _log(msg: str):
+    print(f"[插件市场] {msg}")
+
+
+def _load_json(path: Path, default):
+    try:
+        if path.exists():
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+    except (OSError, ValueError):
+        pass
+    return default
+
+
+def _save_json(path: Path, data) -> bool:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True
+    except OSError as exc:
+        _log(f"写入 {path.name} 失败：{exc}")
+        return False
+
+
+def market_urls() -> list:
+    """清单地址：settings.json 可覆盖，随后是官网默认与镜像。"""
+    urls = []
+    custom = str((_load_json(SETTINGS_FILE, {}) or {}).get("plugin_market_url", "")).strip()
+    if custom:
+        urls.append(custom)
+    if MARKET_URL not in urls:
+        urls.append(MARKET_URL)
+    urls += [u for u in FALLBACK_URLS if u not in urls]
+    return urls
+
+
+def _http_get(url: str, timeout: float = 8.0) -> bytes:
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Cache-Control": "no-cache",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def version_tuple(text: str) -> tuple:
+    parts = []
+    for chunk in str(text or "0").split("."):
+        try:
+            parts.append(int("".join(ch for ch in chunk if ch.isdigit()) or 0))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts or [0])
+
+
+# ===================== 清单 =====================
+def fetch_market(timeout: float = 8.0) -> dict:
+    """拉取清单；全部地址失败时回退本地缓存。"""
+    last_error = ""
+    for url in market_urls():
+        try:
+            data = _http_get(url, timeout=timeout)
+            payload = json.loads(data.decode("utf-8"))
+            if not isinstance(payload, dict) or not isinstance(payload.get("plugins"), list):
+                raise ValueError("清单格式不正确")
+            payload["_source"] = url
+            payload["_fetched_at"] = int(time.time())
+            _save_json(MARKET_CACHE, payload)
+            _log(f"清单已更新：{url}（{len(payload['plugins'])} 个插件）")
+            return payload
+        except (urllib.error.URLError, urllib.error.HTTPError, ValueError,
+                TimeoutError, OSError, json.JSONDecodeError) as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+            _log(f"清单获取失败 {url}：{last_error}")
+    cached = _load_json(MARKET_CACHE, None)
+    if isinstance(cached, dict) and isinstance(cached.get("plugins"), list):
+        cached["_source"] = cached.get("_source", "")
+        cached["_offline"] = True
+        _log("使用本地缓存清单")
+        return cached
+    raise RuntimeError(f"无法获取插件清单：{last_error or '网络不可用'}")
+
+
+# ===================== 安装 / 卸载 =====================
+def _remove_installed(plugin_id: str, remove_dirs: bool = True):
+    plugin_id = str(plugin_id or "").strip()
+    if not plugin_id:
+        return
+    for suffix in (".py", ".pyd", ".pyc"):
+        path = PLUGIN_DIR / f"{plugin_id}{suffix}"
+        if path.exists():
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    directory = PLUGIN_DIR / plugin_id
+    if remove_dirs and directory.is_dir():
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def _find_entry(root: Path, plugin_id: str) -> tuple:
+    """定位插件入口，返回 (入口文件, 包目录或 None)。"""
+    entries = [p for p in root.iterdir() if not p.name.startswith((".", "__MACOSX"))]
+    if len(entries) == 1 and entries[0].is_dir():
+        root = entries[0]
+        entries = [p for p in root.iterdir() if not p.name.startswith((".", "__MACOSX"))]
+
+    if plugin_id:
+        for suffix in (".py", ".pyd", ".pyc"):
+            candidate = root / f"{plugin_id}{suffix}"
+            if candidate.is_file():
+                return candidate, None
+
+    for name in ("plugin.py", "plugin.pyd", "plugin.pyc"):
+        candidate = root / name
+        if candidate.is_file():
+            return candidate, root
+
+    sources = [p for p in entries
+               if p.is_file() and p.suffix.lower() in (".py", ".pyd", ".pyc")]
+    if len(sources) == 1:
+        return sources[0], None
+    raise ValueError("插件包结构不正确：缺少 <id>.py 或 plugin.py")
+
+
+def _safe_extract(zf: zipfile.ZipFile, destination: Path):
+    base = destination.resolve()
+    for member in zf.infolist():
+        target = (destination / member.filename).resolve()
+        if target != base and base not in target.parents:
+            raise ValueError(f"插件包含非法路径：{member.filename}")
+    zf.extractall(destination)
+
+
+def install_zip_bytes(data: bytes, item: dict | None = None,
+                      hot_reload: bool = True) -> str:
+    """安装 zip 插件包，返回插件 id。item 提供 id / sha256 时做校验。
+
+    hot_reload=False 时只落盘，由主线程统一 reload（Tk 界面不能在子线程重建）。
+    """
+    item = item or {}
+    expected = str(item.get("sha256", "")).strip().lower()
+    if expected and sha256_bytes(data) != expected:
+        raise ValueError("插件包校验失败（sha256 不一致），请刷新市场后重试")
+    plugin_id = str(item.get("id", "")).strip()
+
+    with tempfile.TemporaryDirectory(prefix="cs_plugin_") as tmp:
+        root = Path(tmp) / "pkg"
+        root.mkdir()
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                _safe_extract(zf, root)
+        except zipfile.BadZipFile:
+            raise ValueError("不是有效的 zip 插件包") from None
+
+        entry, package = _find_entry(root, plugin_id)
+        plugin_id = plugin_id or (package.name if package else entry.stem)
+
+        PLUGIN_DIR.mkdir(parents=True, exist_ok=True)
+        _remove_installed(plugin_id)
+        if package is None:
+            if entry.stem != plugin_id:
+                _remove_installed(entry.stem)
+            shutil.copy2(entry, PLUGIN_DIR / entry.name)
+        else:
+            shutil.copytree(package, PLUGIN_DIR / plugin_id)
+
+    if hot_reload:
+        import plugin_api
+        plugin_api.set_plugin_enabled(plugin_id, True)
+        plugin_api.reload_plugins()
+    _log(f"已安装插件 {plugin_id}")
+    return plugin_id
+
+
+def _package_url(item: dict, source: str) -> str:
+    package = str(item.get("package", "")).strip()
+    if not package:
+        raise ValueError("清单缺少插件包地址")
+    if package.startswith(("http://", "https://")):
+        return package
+    base = str(item.get("_base") or source or MARKET_URL)
+    return urllib.parse.urljoin(base, package)
+
+
+def install_from_market(item: dict, source: str = "",
+                        hot_reload: bool = True) -> str:
+    url = _package_url(item, source)
+    _log(f"下载插件包：{url}")
+    data = _http_get(url, timeout=30)
+    return install_zip_bytes(data, item, hot_reload=hot_reload)
+
+
+def uninstall(plugin_id: str, hot_reload: bool = True) -> bool:
+    plugin_id = str(plugin_id or "").strip()
+    if not plugin_id:
+        return False
+    import plugin_api
+    path = ""
+    for info in plugin_api.plugin_infos():
+        if info.get("id") == plugin_id:
+            path = info.get("path", "")
+            break
+    # 只删除 plugins/ 下的市场安装副本，闭源开发目录不动
+    if not path or Path(path).resolve().is_relative_to(PLUGIN_DIR.resolve()):
+        _remove_installed(plugin_id)
+    if hot_reload:
+        plugin_api.set_plugin_enabled(plugin_id, False)
+        plugin_api.reload_plugins()
+    _log(f"已卸载插件 {plugin_id}")
+    return True
+
+
+def installed_map() -> dict:
+    try:
+        import plugin_api
+        return {info["id"]: info for info in plugin_api.plugin_infos()}
+    except Exception:
+        return {}
+
+
+def item_status(item: dict, installed: dict) -> str:
+    pid = str(item.get("id", ""))
+    current = installed.get(pid)
+    if not current:
+        return STATUS_NEW
+    if version_tuple(item.get("version")) > version_tuple(current.get("version", "0")):
+        return STATUS_UPDATE
+    return STATUS_INSTALLED
+
+
+# ===================== 市场窗口 =====================
+class MarketWindow:
+    def __init__(self, root, host=None):
+        import ui as theme
+
+        self.root = root
+        self.host = host
+        self.win = tk.Toplevel(root)
+        self.win.title("插件市场 · 课程表")
+        self.win.configure(bg=theme.BG_MAIN)
+        self.win.geometry("880x620")
+        self.win.minsize(760, 520)
+        try:
+            self.win.transient(root)
+        except Exception:
+            pass
+
+        self.items: list[dict] = []
+        self.visible: list[dict] = []
+        self.installed: dict = {}
+        self.source = ""
+        self.busy = False
+        self.queue: queue.Queue = queue.Queue()
+
+        self._build(theme)
+        self._refresh_installed()
+        self.reload(force=True)
+        self.win.bind("<Escape>", lambda e: self.win.destroy())
+        self.win.after(150, self._poll)
+
+    # ---------- 界面 ----------
+    def _build(self, theme):
+        self.theme = theme
+        font_family = getattr(theme, "FONT_NAME", "Microsoft YaHei UI")
+        header = tk.Frame(self.win, bg=theme.BG_MAIN)
+        header.pack(fill=tk.X, padx=18, pady=(16, 6))
+        tk.Label(header, text="插件市场", font=(font_family, 18, "bold"),
+                 bg=theme.BG_MAIN, fg=theme.FG_ACCENT).pack(side=tk.LEFT)
+        tk.Label(header, text="官网在线清单 · 安装后立即生效",
+                 font=(font_family, 9), bg=theme.BG_MAIN,
+                 fg=theme.FG_DIM).pack(side=tk.LEFT, padx=10)
+
+        self.status = tk.Label(header, text="正在获取清单…", font=(font_family, 9),
+                               bg=theme.BG_MAIN, fg=theme.FG_DIM)
+        self.status.pack(side=tk.RIGHT, padx=8)
+
+        bar = tk.Frame(self.win, bg=theme.BG_MAIN)
+        bar.pack(fill=tk.X, padx=18, pady=(0, 8))
+        self.category = ttk.Combobox(bar, state="readonly", width=12,
+                                     values=["全部", "已安装", "可更新"])
+        self.category.current(0)
+        self.category.bind("<<ComboboxSelected>>", lambda e: self._render())
+        self.category.pack(side=tk.LEFT)
+        self.search = tk.Entry(bar, width=24, font=(font_family, 10))
+        self.search.pack(side=tk.LEFT, padx=8)
+        self.search.bind("<KeyRelease>", lambda e: self._render())
+        tk.Label(bar, text="搜索名称 / 关键词", font=(font_family, 8),
+                 bg=theme.BG_MAIN, fg=theme.FG_DIM).pack(side=tk.LEFT)
+        self.refresh_btn = tk.Button(bar, text="刷新清单", command=lambda: self.reload(force=True),
+                                     font=(font_family, 9), bg=theme.BG_CELL,
+                                     fg=theme.FG_TEXT, relief=tk.FLAT, padx=10,
+                                     cursor="hand2")
+        self.refresh_btn.pack(side=tk.RIGHT)
+        tk.Button(bar, text="离线安装…", command=self._offline_install,
+                  font=(font_family, 9), bg=theme.BG_CELL, fg=theme.FG_TEXT,
+                  relief=tk.FLAT, padx=10, cursor="hand2").pack(side=tk.RIGHT, padx=8)
+
+        body = tk.Frame(self.win, bg=theme.BG_MAIN)
+        body.pack(fill=tk.BOTH, expand=True, padx=18, pady=(0, 10))
+
+        columns = ("name", "version", "category", "status", "author")
+        self.tree = ttk.Treeview(body, columns=columns, show="headings", height=10)
+        titles = {"name": "名称", "version": "版本", "category": "分类",
+                  "status": "状态", "author": "作者"}
+        widths = {"name": 260, "version": 80, "category": 100, "status": 90, "author": 110}
+        for key in columns:
+            self.tree.heading(key, text=titles[key])
+            self.tree.column(key, width=widths[key], anchor=tk.W)
+        scroll = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scroll.pack(side=tk.LEFT, fill=tk.Y)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._show_detail())
+        self.tree.bind("<Double-1>", lambda e: self._primary_action())
+
+        detail = tk.Frame(self.win, bg=theme.BG_PANEL,
+                          highlightbackground=theme.BG_CELL, highlightthickness=1)
+        detail.pack(fill=tk.X, padx=18, pady=(0, 8))
+        self.detail_title = tk.Label(detail, text="选择插件查看详情",
+                                     font=(font_family, 12, "bold"),
+                                     bg=theme.BG_PANEL, fg=theme.FG_TEXT,
+                                     anchor=tk.W)
+        self.detail_title.pack(fill=tk.X, padx=12, pady=(10, 2))
+        self.detail_text = tk.Label(detail, text="", justify=tk.LEFT, anchor=tk.W,
+                                    wraplength=820, font=(font_family, 9),
+                                    bg=theme.BG_PANEL, fg=theme.FG_DIM)
+        self.detail_text.pack(fill=tk.X, padx=12)
+        links = tk.Frame(detail, bg=theme.BG_PANEL)
+        links.pack(fill=tk.X, padx=12, pady=(2, 4))
+        self.link_home = tk.Label(links, text="", font=(font_family, 9, "underline"),
+                                  bg=theme.BG_PANEL, fg=theme.FG_ACCENT, cursor="hand2")
+        self.link_source = tk.Label(links, text="", font=(font_family, 9, "underline"),
+                                    bg=theme.BG_PANEL, fg=theme.FG_ACCENT, cursor="hand2")
+
+        actions = tk.Frame(detail, bg=theme.BG_PANEL)
+        actions.pack(fill=tk.X, padx=12, pady=(0, 10))
+        self.install_btn = tk.Button(actions, text="安装", command=self._primary_action,
+                                     font=(font_family, 10), bg=theme.BG_CELL,
+                                     fg=theme.FG_TEXT, relief=tk.FLAT, padx=16,
+                                     pady=4, cursor="hand2")
+        self.install_btn.pack(side=tk.RIGHT)
+        self.uninstall_btn = tk.Button(actions, text="卸载", command=self._uninstall,
+                                       font=(font_family, 9), bg=theme.BG_CELL,
+                                       fg=theme.FG_DANGER, relief=tk.FLAT, padx=12,
+                                       cursor="hand2")
+        self.uninstall_btn.pack(side=tk.RIGHT, padx=8)
+        tk.Button(actions, text="打开市场网页",
+                  command=lambda: webbrowser.open(MARKET_PAGE),
+                  font=(font_family, 9), bg=theme.BG_CELL, fg=theme.FG_TEXT,
+                  relief=tk.FLAT, padx=12, cursor="hand2").pack(side=tk.LEFT)
+
+    # ---------- 数据 ----------
+    def _refresh_installed(self):
+        self.installed = installed_map()
+
+    def _hot_reload(self, plugin_id: str, enable: bool = True):
+        """在主线程重载插件，避免子线程操作 Tk 控件。"""
+        try:
+            import plugin_api
+            plugin_api.set_plugin_enabled(plugin_id, enable)
+            plugin_api.reload_plugins()
+        except Exception as exc:
+            self.queue.put(("error", f"插件重载失败：{exc}"))
+
+    def reload(self, force: bool = False):
+        if self.busy:
+            return
+        self._set_busy(True, "正在获取官网清单…")
+
+        def worker():
+            try:
+                data = fetch_market()
+                self.queue.put(("market", data))
+            except Exception as exc:
+                self.queue.put(("error", str(exc)))
+
+        threading.Thread(target=worker, name="plugin-market-fetch", daemon=True).start()
+
+    def _poll(self):
+        try:
+            while True:
+                kind, payload = self.queue.get_nowait()
+                if kind == "market":
+                    self.items = [i for i in payload.get("plugins", [])
+                                  if isinstance(i, dict) and i.get("id")]
+                    self.source = payload.get("_source", "")
+                    offline = payload.get("_offline")
+                    self._refresh_installed()
+                    self._render()
+                    self._set_busy(False, "已使用本地缓存清单" if offline
+                                   else f"清单已更新 · {len(self.items)} 个插件")
+                elif kind == "installed":
+                    plugin_id = payload
+                    self._hot_reload(plugin_id, enable=True)
+                    self._refresh_installed()
+                    self._render()
+                    self._set_busy(False, f"插件 {plugin_id} 已安装，可立即使用")
+                elif kind == "uninstalled":
+                    self._hot_reload(payload, enable=False)
+                    self._refresh_installed()
+                    self._render()
+                    self._set_busy(False, f"插件 {payload} 已卸载")
+                elif kind == "error":
+                    self._set_busy(False, "操作失败")
+                    messagebox.showerror("插件市场", payload, parent=self.win)
+        except queue.Empty:
+            pass
+        try:
+            if self.win.winfo_exists():
+                self.win.after(150, self._poll)
+        except tk.TclError:
+            pass
+
+    def _set_busy(self, busy: bool, text: str):
+        self.busy = busy
+        self.status.config(text=text, fg=self.theme.FG_WARN if busy else self.theme.FG_DIM)
+        state = tk.DISABLED if busy else tk.NORMAL
+        for widget in (self.refresh_btn, self.install_btn):
+            try:
+                widget.config(state=state)
+            except tk.TclError:
+                pass
+        if not busy:
+            try:
+                self._show_detail()
+            except tk.TclError:
+                pass
+
+    # ---------- 渲染 ----------
+    def _filtered(self) -> list:
+        keyword = self.search.get().strip().lower()
+        mode = self.category.get()
+        rows = []
+        for item in self.items:
+            status = item_status(item, self.installed)
+            if mode == "已安装" and status == STATUS_NEW:
+                continue
+            if mode == "可更新" and status != STATUS_UPDATE:
+                continue
+            haystack = " ".join(str(item.get(k, "")) for k in
+                                ("id", "name", "description", "author", "category"))
+            if keyword and keyword not in haystack.lower():
+                continue
+            rows.append(dict(item, _status=status))
+        rows.sort(key=lambda i: (i["_status"] == STATUS_NEW, str(i.get("name", ""))))
+        return rows
+
+    def _render(self):
+        self.tree.delete(*self.tree.get_children())
+        self.visible = self._filtered()
+        for index, item in enumerate(self.visible):
+            self.tree.insert("", tk.END, iid=str(index), values=(
+                item.get("name", item.get("id", "")),
+                item.get("version", ""),
+                item.get("category", "其他"),
+                item["_status"],
+                item.get("author", ""),
+            ))
+        if self.visible:
+            self.tree.selection_set("0")
+        else:
+            self.detail_title.config(text="没有匹配的插件")
+            self.detail_text.config(text="试试切换筛选条件或刷新清单。")
+            self.link_home.config(text="")
+            self.link_source.config(text="")
+            self.install_btn.config(text="安装")
+
+    def _selected(self):
+        selection = self.tree.selection()
+        if not selection:
+            return None
+        try:
+            return self.visible[int(selection[0])]
+        except (IndexError, ValueError):
+            return None
+
+    def _show_detail(self):
+        item = self._selected()
+        if not item:
+            return
+        self.detail_title.config(
+            text=f"{item.get('name', '')}  v{item.get('version', '')}  ·  {item['_status']}")
+        desc = str(item.get("description", "")).strip() or "（暂无简介）"
+        tags = "、".join(str(t) for t in (item.get("tags") or []))
+        lines = [desc]
+        if item.get("min_app_version"):
+            lines.append(f"需要程序版本：v{item['min_app_version']}")
+        if tags:
+            lines.append(f"关键词：{tags}")
+        self.detail_text.config(text="\n".join(lines))
+        homepage = str(item.get("homepage", "")).strip()
+        source = str(item.get("open_source", "")).strip()
+        self.link_home.config(text="项目主页 ↗" if homepage else "")
+        self.link_source.config(text="开源仓库 ↗" if source else "")
+        for label, url in ((self.link_home, homepage), (self.link_source, source)):
+            label.pack_forget()
+            if url:
+                label.pack(side=tk.LEFT, padx=(0, 14))
+                label.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
+        self.install_btn.config(
+            text="更新" if item["_status"] == STATUS_UPDATE else
+            ("已安装" if item["_status"] == STATUS_INSTALLED else "安装"))
+        self.install_btn.config(state=tk.DISABLED if item["_status"] == STATUS_INSTALLED
+                                else (tk.DISABLED if self.busy else tk.NORMAL))
+
+    # ---------- 操作 ----------
+    def _primary_action(self):
+        item = self._selected()
+        if not item or item["_status"] == STATUS_INSTALLED or self.busy:
+            return
+        self._set_busy(True, f"正在下载 {item.get('name', '')}…")
+
+        def worker():
+            try:
+                plugin_id = install_from_market(item, self.source, hot_reload=False)
+                self.queue.put(("installed", plugin_id))
+            except Exception as exc:
+                self.queue.put(("error", f"安装失败：{exc}"))
+
+        threading.Thread(target=worker, name="plugin-market-install", daemon=True).start()
+
+    def _uninstall(self):
+        item = self._selected()
+        if not item or item["_status"] == STATUS_NEW:
+            return
+        name = item.get("name", item.get("id", ""))
+        if not messagebox.askyesno("卸载插件", f"确定卸载「{name}」吗？\n插件数据会保留。",
+                                   parent=self.win):
+            return
+        self._set_busy(True, f"正在卸载 {name}…")
+
+        def worker():
+            try:
+                uninstall(str(item.get("id", "")), hot_reload=False)
+                self.queue.put(("uninstalled", item.get("id", "")))
+            except Exception as exc:
+                self.queue.put(("error", f"卸载失败：{exc}"))
+
+        threading.Thread(target=worker, name="plugin-market-remove", daemon=True).start()
+
+    def _offline_install(self):
+        path = filedialog.askopenfilename(
+            parent=self.win, title="选择插件包",
+            filetypes=[("插件包", "*.zip"), ("所有文件", "*.*")])
+        if not path:
+            return
+        try:
+            data = Path(path).read_bytes()
+        except OSError as exc:
+            messagebox.showerror("离线安装", f"读取失败：{exc}", parent=self.win)
+            return
+        self._set_busy(True, "正在安装本地插件包…")
+
+        def worker():
+            try:
+                plugin_id = install_zip_bytes(data, None, hot_reload=False)
+                self.queue.put(("installed", plugin_id))
+            except Exception as exc:
+                self.queue.put(("error", f"离线安装失败：{exc}"))
+
+        threading.Thread(target=worker, name="plugin-market-offline", daemon=True).start()
+
+
+def open_market(root, host=None):
+    return MarketWindow(root, host)
