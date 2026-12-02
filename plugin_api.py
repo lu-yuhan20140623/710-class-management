@@ -7,7 +7,7 @@
         "id": "score_center",            # 唯一标识
         "name": "积分分析中心",
         "version": "1.0.0",
-        "api_version": 1,                # 兼容的框架版本（<= API_VERSION）
+        "api_version": 2,                # 兼容的框架版本（<= API_VERSION）
         "description": "...",
         "author": "...",
         "requires": [],                  # 依赖的其他插件 id（按顺序加载）
@@ -21,6 +21,7 @@
         ctx.ball.register_skin("默认头像", image_path, default=True)
         ctx.events.on("score_changed", on_score_changed)
         ctx.scores.set_parser(parse_decimal)   # 可选：改写分值录入规则
+        ctx.schedule.set_periods({...})        # 可选：改时间表 / 课表（v2）
 
 设计要点（保证与别的插件兼容）：
 - 每个插件注册时拿到的都是同一个 ctx，各自的异常会被捕获，不会影响其他插件
