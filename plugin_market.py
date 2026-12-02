@@ -48,9 +48,10 @@ FALLBACK_URLS = [
 MARKET_PAGE = "https://710-class-management.pages.dev/plugins/"
 UA = "ClassSchedulePluginMarket/1.0"
 
-STATUS_INSTALLED = "已安装"
+STATUS_INSTALLED = "已启用"
 STATUS_UPDATE = "可更新"
 STATUS_NEW = "未安装"
+STATUS_DISABLED = "已禁用"
 
 
 # ===================== 基础工具 =====================
@@ -287,6 +288,8 @@ def item_status(item: dict, installed: dict) -> str:
         return STATUS_NEW
     if version_tuple(item.get("version")) > version_tuple(current.get("version", "0")):
         return STATUS_UPDATE
+    if not current.get("enabled", True):
+        return STATUS_DISABLED
     return STATUS_INSTALLED
 
 
@@ -300,8 +303,8 @@ class MarketWindow:
         self.win = tk.Toplevel(root)
         self.win.title("插件市场 · 课程表")
         self.win.configure(bg=theme.BG_MAIN)
-        self.win.geometry("880x620")
-        self.win.minsize(760, 520)
+        theme.center_window(self.win, root, 900, 650)
+        self.win.minsize(780, 540)
         try:
             self.win.transient(root)
         except Exception:
@@ -360,11 +363,12 @@ class MarketWindow:
         body = tk.Frame(self.win, bg=theme.BG_MAIN)
         body.pack(fill=tk.BOTH, expand=True, padx=18, pady=(0, 10))
 
-        columns = ("name", "version", "category", "status", "author")
+        columns = ("name", "version", "category", "status", "usage", "author")
         self.tree = ttk.Treeview(body, columns=columns, show="headings", height=10)
         titles = {"name": "名称", "version": "版本", "category": "分类",
-                  "status": "状态", "author": "作者"}
-        widths = {"name": 260, "version": 80, "category": 100, "status": 90, "author": 110}
+                  "status": "状态", "usage": "使用方式", "author": "作者"}
+        widths = {"name": 230, "version": 70, "category": 80, "status": 80,
+                  "usage": 90, "author": 90}
         for key in columns:
             self.tree.heading(key, text=titles[key])
             self.tree.column(key, width=widths[key], anchor=tk.W)
@@ -373,7 +377,7 @@ class MarketWindow:
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scroll.pack(side=tk.LEFT, fill=tk.Y)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._show_detail())
-        self.tree.bind("<Double-1>", lambda e: self._primary_action())
+        self.tree.bind("<Double-1>", lambda e: self._activate_row())
 
         detail = tk.Frame(self.win, bg=theme.BG_PANEL,
                           highlightbackground=theme.BG_CELL, highlightthickness=1)
@@ -406,6 +410,16 @@ class MarketWindow:
                                        fg=theme.FG_DANGER, relief=tk.FLAT, padx=12,
                                        cursor="hand2")
         self.uninstall_btn.pack(side=tk.RIGHT, padx=8)
+        self.toggle_btn = tk.Button(actions, text="禁用", command=self._toggle_enabled,
+                                    font=(font_family, 9), bg=theme.BG_CELL,
+                                    fg=theme.FG_TEXT, relief=tk.FLAT, padx=12,
+                                    cursor="hand2")
+        self.toggle_btn.pack(side=tk.RIGHT, padx=8)
+        self.open_btn = tk.Button(actions, text="打开", command=self._open_plugin,
+                                  font=(font_family, 9), bg=theme.FG_ACCENT,
+                                  fg="#101018", relief=tk.FLAT, padx=14,
+                                  cursor="hand2")
+        self.open_btn.pack(side=tk.RIGHT)
         tk.Button(actions, text="打开市场网页",
                   command=lambda: webbrowser.open(MARKET_PAGE),
                   font=(font_family, 9), bg=theme.BG_CELL, fg=theme.FG_TEXT,
@@ -477,7 +491,8 @@ class MarketWindow:
         self.busy = busy
         self.status.config(text=text, fg=self.theme.FG_WARN if busy else self.theme.FG_DIM)
         state = tk.DISABLED if busy else tk.NORMAL
-        for widget in (self.refresh_btn, self.install_btn):
+        for widget in (self.refresh_btn, self.install_btn,
+                       self.open_btn, self.toggle_btn):
             try:
                 widget.config(state=state)
             except tk.TclError:
@@ -503,7 +518,15 @@ class MarketWindow:
                                 ("id", "name", "description", "author", "category"))
             if keyword and keyword not in haystack.lower():
                 continue
-            rows.append(dict(item, _status=status))
+            current = self.installed.get(str(item.get("id", ""))) or {}
+            installed = bool(current)
+            has_entry = bool(current.get("has_entry"))
+            rows.append(dict(
+                item, _status=status, _installed=installed,
+                _enabled=bool(current.get("enabled", True)) if installed else False,
+                _has_entry=has_entry,
+                _usage=("点击进入" if has_entry else "启用 / 禁用") if installed else "—",
+            ))
         rows.sort(key=lambda i: (i["_status"] == STATUS_NEW, str(i.get("name", ""))))
         return rows
 
@@ -516,6 +539,7 @@ class MarketWindow:
                 item.get("version", ""),
                 item.get("category", "其他"),
                 item["_status"],
+                item["_usage"],
                 item.get("author", ""),
             ))
         if self.visible:
@@ -525,7 +549,7 @@ class MarketWindow:
             self.detail_text.config(text="试试切换筛选条件或刷新清单。")
             self.link_home.config(text="")
             self.link_source.config(text="")
-            self.install_btn.config(text="安装")
+            self._update_action_buttons(None)
 
     def _selected(self):
         selection = self.tree.selection()
@@ -559,16 +583,95 @@ class MarketWindow:
             if url:
                 label.pack(side=tk.LEFT, padx=(0, 14))
                 label.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
-        self.install_btn.config(
-            text="更新" if item["_status"] == STATUS_UPDATE else
-            ("已安装" if item["_status"] == STATUS_INSTALLED else "安装"))
-        self.install_btn.config(state=tk.DISABLED if item["_status"] == STATUS_INSTALLED
-                                else (tk.DISABLED if self.busy else tk.NORMAL))
+        self._update_action_buttons(item)
+
+    def _update_action_buttons(self, item):
+        """按插件的使用方式切换按钮：可打开的给「打开」，纯能力型给「启用 / 禁用」。"""
+        state = tk.DISABLED if self.busy else tk.NORMAL
+        if item is None:
+            self.install_btn.config(text="安装", state=tk.DISABLED)
+            self.open_btn.pack_forget()
+            self.toggle_btn.pack_forget()
+            self.uninstall_btn.pack_forget()
+            return
+
+        installed = item.get("_installed")
+        enabled = item.get("_enabled")
+        has_entry = item.get("_has_entry")
+        status = item["_status"]
+
+        if status == STATUS_UPDATE:
+            self.install_btn.config(text="更新", state=state)
+        elif not installed:
+            self.install_btn.config(text="安装", state=state)
+        else:
+            self.install_btn.config(text="已安装", state=tk.DISABLED)
+
+        self.open_btn.pack_forget()
+        self.toggle_btn.pack_forget()
+        self.uninstall_btn.pack_forget()
+        if installed:
+            if has_entry:
+                self.open_btn.config(state=state if enabled else tk.DISABLED)
+                self.open_btn.pack(side=tk.RIGHT)
+            self.toggle_btn.config(text="禁用" if enabled else "启用", state=state)
+            self.toggle_btn.pack(side=tk.RIGHT, padx=8)
+            self.uninstall_btn.config(state=state)
+            self.uninstall_btn.pack(side=tk.RIGHT, padx=8)
+
+    def _activate_row(self):
+        """双击行为：未安装 → 安装；可打开 → 进入；已禁用 → 启用。"""
+        item = self._selected()
+        if not item or self.busy:
+            return
+        if item["_status"] in (STATUS_NEW, STATUS_UPDATE):
+            self._primary_action()
+        elif not item.get("_enabled"):
+            self._toggle_enabled()
+        elif item.get("_has_entry"):
+            self._open_plugin()
+        else:
+            self._toggle_enabled()
+
+    def _open_plugin(self):
+        item = self._selected()
+        if not item or not item.get("_has_entry") or not item.get("_enabled"):
+            return
+        plugin_id = str(item.get("id", ""))
+        try:
+            import plugin_api
+            opened = plugin_api.open_plugin_entry(plugin_id)
+        except Exception as exc:
+            messagebox.showerror("插件市场", f"打开失败：{exc}", parent=self.win)
+            return
+        if not opened:
+            messagebox.showinfo("插件市场", "该插件没有可打开的功能窗口，可在插件菜单中启停。",
+                                parent=self.win)
+
+    def _toggle_enabled(self):
+        item = self._selected()
+        if not item or not item.get("_installed") or self.busy:
+            return
+        plugin_id = str(item.get("id", ""))
+        enable = not item.get("_enabled")
+        try:
+            import plugin_api
+            plugin_api.set_plugin_enabled(plugin_id, enable)
+        except Exception as exc:
+            messagebox.showerror("插件市场", f"操作失败：{exc}", parent=self.win)
+            return
+        self._refresh_installed()
+        self._render()
+        name = item.get("name", plugin_id)
+        self.status.config(text=f"插件「{name}」已{'启用' if enable else '禁用'}",
+                           fg=self.theme.FG_DIM)
 
     # ---------- 操作 ----------
     def _primary_action(self):
         item = self._selected()
-        if not item or item["_status"] == STATUS_INSTALLED or self.busy:
+        if not item or self.busy:
+            return
+        if item.get("_installed") and item["_status"] != STATUS_UPDATE:
             return
         self._set_busy(True, f"正在下载 {item.get('name', '')}…")
 
@@ -583,7 +686,7 @@ class MarketWindow:
 
     def _uninstall(self):
         item = self._selected()
-        if not item or item["_status"] == STATUS_NEW:
+        if not item or not item.get("_installed"):
             return
         name = item.get("name", item.get("id", ""))
         if not messagebox.askyesno("卸载插件", f"确定卸载「{name}」吗？\n插件数据会保留。",

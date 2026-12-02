@@ -584,6 +584,8 @@ class ScheduleUI:
 
         if not infos:
             menu.add_command(label="（未发现插件）", state="disabled")
+        else:
+            menu.add_command(label="── 插件开关（启用 / 禁用）──", state="disabled")
         for info in infos:
             pid = info["id"]
             var = self._plugin_vars.get(pid)
@@ -604,6 +606,7 @@ class ScheduleUI:
                 command=lambda i=pid, v=var, n=info["name"]: self._toggle_plugin(i, v, n))
         if entries:
             menu.add_separator()
+            menu.add_command(label="── 打开插件功能 ──", state="disabled")
             for label, callback in entries:
                 menu.add_command(label=label,
                                  command=lambda cb=callback: self._run_plugin_entry(cb))

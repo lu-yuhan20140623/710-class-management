@@ -797,6 +797,11 @@ class UIBridge:
         return [(i["text"], i["callback"]) for i in self._top_buttons
                 if self._active(i)]
 
+    def entry_count(self, owner: str) -> int:
+        """该插件注册的可打开入口数量（主界面 / 积分窗口）。"""
+        return sum(1 for i in list(self._main_menus) + list(self._score_menus)
+                   if i.get("owner") == owner)
+
     def remove_owner(self, owner: str):
         for items in (self._main_menus, self._score_menus, self._top_buttons):
             items[:] = [i for i in items if i.get("owner") != owner]
@@ -1354,7 +1359,7 @@ def plugin_summary() -> str:
 
 
 def plugin_infos() -> list:
-    """给主界面插件菜单用：[{id, name, version, description, enabled, ok}]。"""
+    """给主界面插件菜单用：[{id, name, version, description, enabled, ok, has_entry}]。"""
     if _manager is None:
         return []
     return [{
@@ -1366,7 +1371,21 @@ def plugin_infos() -> list:
         "ok": r.ok,
         "error": r.error,
         "path": str(r.path),
+        "has_entry": bool(r.id in _manager.contexts
+                          and _manager.ui.entry_count(r.id)),
     } for r in _manager.records]
+
+
+def open_plugin_entry(plugin_id: str) -> bool:
+    """打开插件注册的功能窗口；没有可打开入口时返回 False。"""
+    if _manager is None:
+        return False
+    plugin_id = str(plugin_id)
+    for item in list(_manager.ui._main_menus) + list(_manager.ui._score_menus):
+        if item.get("owner") == plugin_id and _manager.is_enabled(plugin_id):
+            item["callback"]()
+            return True
+    return False
 
 
 def is_plugin_enabled(plugin_id: str) -> bool:
