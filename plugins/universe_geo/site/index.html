@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#04060d">
+<title>微缩宇宙沙盘 · 相对论融合版</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/panels.css">
+<link rel="stylesheet" href="css/controls.css">
+<link rel="stylesheet" href="css/responsive.css">
+</head>
+<canvas id="scene"></canvas>
+
+<!-- SECTION: topbar -->
+<header id="topbar">
+  <div class="brand">
+    <div class="logo"></div>
+    <div>
+      <h1>RELATIVITY SANDBOX</h1>
+      <p>微缩宇宙沙盘 · 相对论融合版 · 纯手写 3D 引擎</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="ghost mobile-only" id="btnPanelLeft">场景</button>
+    <button class="ghost mobile-only" id="btnPanelRight">读数</button>
+    <button class="ghost" id="btnEngine">引擎</button>
+    <button class="ghost" id="btnHelp">操作</button>
+  </div>
+</header>
+
+<!-- SECTION: left panel -->
+<aside id="leftPanel" class="panel">
+  <div class="panel-title">场景预设 <button class="mini-close" data-close="leftPanel">×</button></div>
+  <div class="preset-grid" id="presetGrid"></div>
+  <div class="save-row">
+    <button id="btnExport" class="save-btn">导出宇宙</button>
+    <button id="btnImport" class="save-btn">导入宇宙</button>
+  </div>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+  <div class="panel-title">天体列表 <span class="count" id="bodyCount">0</span></div>
+  <ul class="body-list" id="bodyList"></ul>
+</aside>
+
+<!-- SECTION: right panel -->
+<aside id="rightPanel" class="panel">
+  <div class="panel-title">选中天体 <button class="mini-close" data-close="rightPanel">×</button></div>
+  <div id="inspector">
+    <div class="insp-empty" id="inspEmpty">点击场景中的任意天体<br>查看质量、速度与轨道</div>
+    <div id="inspBody" class="hidden">
+      <div class="insp-title"><i id="inspDot"></i><span id="inspName">—</span></div>
+      <div class="kv"><span>演化类型</span><b id="inspType">—</b></div>
+      <div class="kv"><span>质量</span><b id="inspMass">—</b></div>
+      <div class="kv"><span>太阳质量</span><b id="inspSolar">—</b></div>
+      <div class="kv"><span>半径</span><b id="inspRadius">—</b></div>
+      <div class="kv"><span>速度</span><b id="inspSpeed">—</b></div>
+      <div class="kv"><span>密度</span><b id="inspDensity">—</b></div>
+      <div class="kv"><span>距原点</span><b id="inspDist">—</b></div>
+      <div class="panel-sub">相对论读数</div>
+      <div class="kv"><span>β = v/c</span><b id="inspBeta" class="rel">—</b></div>
+      <div class="kv"><span>洛伦兹因子 γ</span><b id="inspGamma" class="rel">—</b></div>
+      <div class="kv"><span>时间膨胀 τ/t</span><b id="inspTau" class="rel">—</b></div>
+      <div class="kv"><span>史瓦西半径 rₛ</span><b id="inspRs">—</b></div>
+      <div class="kv"><span>致密度 rₛ/R</span><b id="inspCompact">—</b></div>
+      <div class="kv"><span>自身固有时</span><b id="inspProper" class="rel">—</b></div>
+      <div class="panel-sub">演化读数</div>
+      <div class="kv"><span>阶段</span><b id="inspStage">—</b></div>
+      <div class="kv"><span>阶段年龄</span><b id="inspStageAge">—</b></div>
+      <div class="kv"><span>总年龄</span><b id="inspTotalAge">—</b></div>
+      <div class="kv"><span>核心温度</span><b id="inspCoreTemp">—</b></div>
+      <div class="kv"><span>光度</span><b id="inspLuminosity">—</b></div>
+      <div class="kv"><span>剩余燃料 H / 总量</span><b id="inspFuel">—</b></div>
+      <div class="kv"><span>下一阶段</span><b id="inspNextStage">—</b></div>
+      <div class="kv"><span>预计还需</span><b id="inspEta">—</b></div>
+      <label class="mass-edit">质量调节 10⁻³—10⁹ · 1 M☉=5000<input type="range" id="inspMassSlider" min="-3" max="9" step="0.01" value="2"></label>
+      <label class="mass-edit">密度调节 10⁻⁶—10¹²<input type="range" id="inspDensitySlider" min="-6" max="12" step="0.01" value="0.5"></label>
+      <div class="panel-sub">速度矢量</div>
+      <div class="vec-inputs">
+        <input id="velX" type="number" step="0.5" inputmode="decimal" aria-label="速度 X">
+        <input id="velY" type="number" step="0.5" inputmode="decimal" aria-label="速度 Y">
+        <input id="velZ" type="number" step="0.5" inputmode="decimal" aria-label="速度 Z">
+      </div>
+      <div class="panel-sub">轨道共振</div>
+      <div class="ratio-row">
+        <input id="resP" type="number" min="1" max="9" step="1" value="2" aria-label="自身周期">
+        <span>:</span>
+        <input id="resQ" type="number" min="1" max="9" step="1" value="1" aria-label="参考周期">
+        <span class="ratio-hint">自身周期 / 参考</span>
+      </div>
+      <div class="ratio-chips" id="ratioChips">
+        <button data-p="1" data-q="1">1:1</button>
+        <button data-p="2" data-q="1" class="on">2:1</button>
+        <button data-p="3" data-q="2">3:2</button>
+        <button data-p="4" data-q="3">4:3</button>
+      </div>
+      <label class="mass-edit">参考天体<select id="resRef"></select></label>
+      <button id="btnResonate" class="wide-btn">一键共振 · 自动配置稳定轨道</button>
+      <div class="insp-actions">
+        <button id="btnFocus">聚焦</button>
+        <button id="btnDelete" class="danger">删除</button>
+      </div>
+    </div>
+  </div>
+  <div class="panel-title">系统读数</div>
+  <div class="stat-grid">
+    <div class="stat"><span>天体</span><b id="statBodies">0</b></div>
+    <div class="stat"><span>碎片</span><b id="statDebris">0</b></div>
+    <div class="stat"><span>碰撞合并</span><b id="statColl">0</b></div>
+    <div class="stat"><span>总质量</span><b id="statMass">0</b></div>
+    <div class="stat"><span>总动能</span><b id="statKE">0</b></div>
+    <div class="stat"><span>模拟时间</span><b id="statTime">0</b></div>
+    <div class="stat"><span>引力对 / 步</span><b id="statPairs">0</b></div>
+    <div class="stat"><span>帧率</span><b id="statFPS">0</b></div>
+    <div class="stat"><span>超新星</span><b id="statSupernovae">0</b></div>
+    <div class="stat"><span>恒星诞生</span><b id="statBirths">0</b></div>
+    <div class="stat"><span>致密残骸</span><b id="statRemnants">0</b></div>
+  </div>
+  <div class="panel-sub">演化事件</div>
+  <ul class="event-log" id="evolutionLog"></ul>
+  <div class="panel-sub">洛伦兹因子 γ — β 曲线</div>
+  <canvas id="relChart" aria-label="洛伦兹因子与速度比关系曲线"></canvas>
+</aside>
+
+<!-- SECTION: dock -->
+<div id="dock">
+  <button id="btnPlay">暂停</button>
+  <div class="speed-box">
+    <div class="speed-label"><span>时间流速</span><b id="speedVal">1.0×</b></div>
+    <input id="speedRange" type="range" min="0.1" max="8" step="0.1" value="1">
+  </div>
+  <div class="evolve-box">
+    <div class="speed-label"><span>演化速</span><b id="evolveVal">1× · ≈500 kyr/s</b></div>
+    <input id="evolveRange" type="range" min="0" max="9" step="0.1" value="0" aria-label="演化倍率">
+    <button id="btnInstantEvolve" class="mini-evolve" title="执行一步瞬时演化，完成后自动恢复当前倍率">瞬时演化</button>
+  </div>
+  <div class="toggle-row">
+    <button class="toggle on" data-flag="trails">轨迹</button>
+    <button class="toggle on" data-flag="orbits">预测</button>
+    <button class="toggle on" data-flag="rings">定轨</button>
+    <button class="toggle on" data-flag="labels">标签</button>
+    <button class="toggle on" data-flag="grid">网格</button>
+    <button class="toggle on" data-flag="fragments">碎片</button>
+    <button class="toggle on" data-flag="lens">透镜</button>
+    <button class="toggle on" data-flag="tidal">潮汐</button>
+    <button class="toggle on" data-flag="reltime">固有时间</button>
+    <button class="toggle" data-flag="vectors">引力矢量</button>
+    <button class="toggle on" data-flag="evolution">演化</button>
+  </div>
+  <button id="btnSpawn" class="spawn-btn">＋ 投放</button>
+  <div class="spawn-types hidden" id="spawnTypes"></div>
+</div>
+
+<!-- SECTION: engine card -->
+<div id="enginePanel" class="float-card hidden">
+  <div class="fc-head">自研引擎组件 <span class="live"><i></i>LIVE</span></div>
+  <div class="eng-row"><span>Vector3</span><b id="statVec">0</b><em>三维向量 · 加减/点乘/叉乘</em></div>
+  <div class="eng-row"><span>Transform</span><b id="statTransform">0</b><em>位置/旋转/缩放 → TRS 矩阵</em></div>
+  <div class="eng-row"><span>Rigidbody</span><b id="statRigid">0</b><em>半隐式积分 · 速度 Verlet</em></div>
+  <div class="eng-row"><span>Raycast</span><b id="statRay">0</b><em>射线-球 / 射线-平面求交</em></div>
+  <div class="eng-row"><span>Camera</span><b id="statProj">0</b><em>视空间变换 · 透视投影</em></div>
+  <div class="eng-row"><span>N-Body</span><b id="statNB">0</b><em>O(n²) 软化引力 · 动量守恒合并</em></div>
+  <div class="fc-foot">零依赖 / 零引擎 / Canvas 2D 软件光栅化<br>数值为自启动以来的累计调用量</div>
+</div>
+
+<!-- SECTION: help modal -->
+<div id="helpModal" class="modal hidden">
+  <div class="modal-card">
+    <h2>操作指南</h2>
+    <p class="sub">一个完全手写的微型 Unity —— 没有 three.js，没有物理库。Vector3 / Transform / Rigidbody / Ray / Camera 全部从零实现：O(n²) 软化引力、速度 Verlet 积分、动量守恒的碰撞合并、自研透视投影与射线拾取。</p>
+    <div class="help-row"><kbd>左键拖拽</kbd><span>环绕旋转视角（Orbit）</span></div>
+    <div class="help-row"><kbd>右键 / Shift + 拖拽</kbd><span>平移视野（Pan）</span></div>
+    <div class="help-row"><kbd>滚轮 / 双指捏合</kbd><span>推进与拉远镜头（Zoom）</span></div>
+    <div class="help-row"><kbd>点击天体</kbd><span>选中并查看实时物理数据</span></div>
+    <div class="help-row"><kbd>双击天体</kbd><span>锁定跟随该天体</span></div>
+    <div class="help-row"><kbd>空格</kbd><span>暂停 / 继续模拟</span></div>
+    <div class="help-row"><kbd>R</kbd><span>重置当前场景</span></div>
+    <div class="help-row"><kbd>F / Delete</kbd><span>聚焦选中天体 / 删除它</span></div>
+    <div class="help-row"><kbd>投放天体</kbd><span>在场景中按下并拖拽：起点为位置，拖拽方向与长度决定初速度；松手前会实时画出轨道预测</span></div>
+    <div class="help-row"><kbd>一键共振</kbd><span>选中天体后设置「自身 : 参考」周期比，自动把它放到稳定的共振轨道上</span></div>
+    <div class="help-row"><kbd>碰撞碎裂</kbd><span>较重的天体相撞会按动量守恒抛洒碎片，可用底部「碎片」开关关闭</span></div>
+    <div class="help-row"><kbd>导出 / 导入</kbd><span>左侧「导出宇宙」把天体、速度、视角与参数存成 JSON；「导入宇宙」可原样恢复当时的状态</span></div>
+    <div class="help-row"><kbd>预测与共振</kbd><span>两者都把主要天体一起积分：双星等质心剧烈变化的场景会按真实质心运动计算</span></div>
+    <div class="help-row"><kbd>定轨轨道环</kbd><span>天体在相对质心的轨道上稳定运行约 1 秒后，会画出随质心一起移动的椭圆轨道；明显偏离后自动隐藏</span></div>
+    <div class="help-row"><kbd>流浪清理</kbd><span>天体贴合“未束缚 + 距离系统 1500 单位外”并持续 6 秒，会自动移除，避免一直占用算力</span></div>
+    <div class="help-row"><kbd>相对论读数</kbd><span>右侧显示 β、γ、时间膨胀 τ/t、史瓦西半径和每个天体自己的固有时；靠近黑洞或高速运动时钟会变慢</span></div>
+    <div class="help-row"><kbd>透镜 / 潮汐</kbd><span>“透镜”弯折时空网格并把黑洞附近的背景星推开；“潮汐”让小天体进入黑洞潮汐半径后被撕碎并抛洒碎片</span></div>
+    <div class="help-row"><kbd>黑洞场景</kbd><span>新增“黑洞合并”与“黑洞潮汐”预设：观察吸积盘、双极喷流和引力波涟漪</span></div>
+    <div class="help-row"><kbd>V / L / T</kbd><span>切换引力矢量 / 透镜网格 / 潮汐撕裂；空格暂停，R 重置，F 聚焦</span></div>
+    <div class="help-row"><kbd>天体演化模块</kbd><span>底部「演化」开关可冻结阶段，质量/密度滑块与碰撞合并的静态重分类仍然保留。独立「演化倍率」默认 1 模拟秒≈5×10⁵ 真实年，滑块拉到最高才是持续瞬时演化；「瞬时演化」按钮只执行一步并自动恢复原倍率。阶段只读取已有 τ/t，不重复计算相对论。</span></div>
+    <div class="help-row"><kbd>演化路径 v2.0</kbd><span>1 M☉=5000 模拟单位。&lt;0.08 M☉ 不点火；0.08—0.5 M☉ 红矮星缓慢冷却；0.5—8 M☉ 主序星→红巨星→行星状星云→白矮星；8—20 M☉ 红超巨星→超新星→中子星；&gt;20 M☉ 红超巨星→超新星→黑洞。白矮星超过 1.44 M☉（钱德拉塞卡）仅告警 Ia 型暴发，核心超过 3 M☉（TOV）坍缩为黑洞。全部质量分档合并进同一张表。</span></div>
+    <button class="modal-close" data-close-modal>开始探索</button>
+  </div>
+</div>
+
+<div id="subtitles"></div>
+<div id="toast"></div>
+
+<script src="js/01-core.js"></script>
+<script src="js/02-world.js"></script>
+<script src="js/02b-evolution.js"></script>
+<script src="js/03-physics.js"></script>
+<script src="js/04-render.js"></script>
+<script src="js/05-ui.js"></script>
+<script src="js/06-main.js"></script>
+</body>
+</html>

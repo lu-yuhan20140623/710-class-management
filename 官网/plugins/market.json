@@ -99,29 +99,6 @@
       "artifact": "class_timer.pyc"
     },
     {
-      "id": "homework_board",
-      "name": "作业记录板",
-      "version": "1.0.0",
-      "api_version": 1,
-      "description": "按日期与科目记录作业，一键复制成文本发到班级群",
-      "author": "710",
-      "category": "课堂",
-      "tags": [
-        "作业",
-        "记录",
-        "班级管理"
-      ],
-      "requires": [],
-      "homepage": "",
-      "open_source": "",
-      "open": false,
-      "min_app_version": "2.4.0",
-      "package": "packages/homework_board-1.0.0.zip",
-      "sha256": "9e982cabb423c28b4891b83b5fda285bcb0d94e0dfefbb2e757ce6a546f1ed9c",
-      "size": 7397,
-      "artifact": "homework_board.pyc"
-    },
-    {
       "id": "weekly_digest",
       "name": "周报速成",
       "version": "1.0.0",

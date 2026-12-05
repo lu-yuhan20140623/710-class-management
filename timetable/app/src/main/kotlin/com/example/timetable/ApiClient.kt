@@ -102,6 +102,17 @@ object ApiStore {
     fun setActive(ctx: Context, id: String) {
         prefs(ctx).edit().putString("api_active_pc", id).apply()
     }
+
+    /** 作业布置给谁：默认跟“接收谁的数据”一致（当前激活电脑）。 */
+    fun homeworkTarget(ctx: Context): String {
+        val stored = prefs(ctx).getString("api_homework_target", "") ?: ""
+        if (stored.isNotBlank() && find(ctx, stored) != null) return stored
+        return activeId(ctx)
+    }
+
+    fun setHomeworkTarget(ctx: Context, id: String) {
+        prefs(ctx).edit().putString("api_homework_target", id).apply()
+    }
 }
 
 /**
@@ -193,6 +204,26 @@ class ApiClient(
             )
             ApiStore.saveDevice(ctx, res.getString("deviceId"), res.getString("secret"))
             RelayLog.log("官网云端：手机端已注册")
+        }
+
+        /**
+         * 布置作业：把作业加密后发到已绑定的电脑（与确认消息同一条通道）。
+         * 未绑定电脑时直接报错，符合“任何同步都必须绑定”的规则。
+         */
+        fun sendHomework(ctx: Context, pcId: String, payload: JSONObject): JSONObject {
+            val targetId = pcId.ifBlank { ApiStore.activeId(ctx) }
+            if (targetId.isBlank()) throw IllegalStateException("尚未绑定电脑，无法布置作业")
+            val pc = ApiStore.find(ctx, targetId)
+                ?: throw IllegalStateException("尚未绑定该电脑")
+            if (pc.pub.isBlank()) throw IllegalStateException("电脑公钥缺失，请重新绑定")
+            ensureDevice(ctx)
+            val key = RelayCrypto.deriveKey(
+                BigInteger(pc.pub, 16), ApiStore.priv(ctx), P
+            )
+            val body = JSONObject().put(
+                "cipher", RelayCrypto.encrypt(key, payload.toString())
+            )
+            return request(ctx, "POST", "/api/pc/$targetId/actions", body)
         }
     }
 

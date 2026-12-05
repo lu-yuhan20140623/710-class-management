@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 import lan_server
+import homework
 import cloud_relay
 from cloud_relay import (
     _aes_key, _digest, _public_value, _shared_secret,
@@ -374,6 +375,7 @@ class CloudApiService:
             data = _call("GET", base, f'/api/pc/{cfg["device_id"]}/actions',
                          device=device)
             applied = 0
+            homework_added = 0
             for act in data.get("actions", []):
                 key = self._keys.get(act.get("phoneId"))
                 if key is not None:
@@ -384,13 +386,28 @@ class CloudApiService:
                                     str(item.get("id", "")),
                                     bool(item.get("approve"))):
                                 applied += 1
+                        for item in payload.get("homework", []) or []:
+                            if not isinstance(item, dict):
+                                continue
+                            ok, _msg, _row = homework.add_homework(
+                                str(item.get("date") or ""),
+                                str(item.get("subject") or ""),
+                                str(item.get("content") or ""),
+                                item.get("images") or [],
+                                source="phone",
+                                author=str(item.get("author") or "手机端"),
+                            )
+                            if ok:
+                                homework_added += 1
                     except Exception as e:
-                        self._set_status(last_error=f"确认消息无法解析: {e}")
+                        self._set_status(last_error=f"手机端消息无法解析: {e}")
                 _call("DELETE", base,
                       f'/api/pc/{cfg["device_id"]}/actions/{act["id"]}',
                       device=device)
             if applied:
                 self.log(f"云同步：已应用手机确认 {applied} 条")
+            if homework_added:
+                self.log(f"云同步：收到作业 {homework_added} 条")
 
     def _set_status(self, **kwargs):
         with _lock:

@@ -96,6 +96,14 @@ class EntryActivity : Activity() {
             setPadding(0, edp(16), 0, 0)
         })
         askOverlayPermissionOnFirstLaunch()
+        if (savedInstanceState == null) {
+            when (intent.component?.className?.substringAfterLast('.')) {
+                "TeacherEntry" -> teacherLogin()
+                "StudentEntry" -> studentLogin()
+                "DutyEntry" -> dutyLogin()
+                "ViewerEntry" -> viewer()
+            }
+        }
     }
 
     override fun onResume() {

@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var schedulePage: View
     private lateinit var scorePage: View
     private lateinit var hygienePage: View
+    private lateinit var homeworkPage: View
     private lateinit var tabButtons: List<Button>
     private lateinit var classLabel: TextView
     private lateinit var statusLabel: TextView
@@ -148,16 +149,18 @@ class MainActivity : Activity() {
         rebuildPages()
     }
 
-    // 数据变化后重建三个页面（当前 Tab 保持不变）
+    // 数据变化后重建页面（当前 Tab 保持不变）
     private fun rebuildPages() {
         val index = currentTab
         pageContainer.removeAllViews()
         schedulePage = buildSchedulePage(this)
         scorePage = buildScorePage(this)
         hygienePage = buildHygienePage(this)
+        // 作业页是表单：保持同一个实例，避免刷新快照时清空正在填写的内容
         pageContainer.addView(schedulePage)
         pageContainer.addView(scorePage)
         pageContainer.addView(hygienePage)
+        pageContainer.addView(homeworkPage)
         switchPage(index)
     }
 
@@ -283,9 +286,9 @@ class MainActivity : Activity() {
         val eToken = field("Gitee 访问令牌", cfg.token)
         listOf(eLan, eRepo, eBranch, eToken).forEach { layout.addView(it) }
         layout.addView(TextView(this).apply {
-            text = "优先尝试局域网直连，探测 1.2 秒不通就自动走云同步。\n" +
-                    "官网云端（推荐）：先点下面「云端绑定」，用电脑端的设备 ID 发起申请，\n" +
-                    "电脑会弹窗确认；Gitee 令牌留空即可，配了则作为后端不可达时的备用通道。"
+            text = "所有同步都必须先绑定电脑：先在电脑端「设置 → 手机绑定」输入本机设备 ID 发起，" +
+                    "手机上点「同意」后才开始同步。\n" +
+                    "绑定后可选「接收谁的数据」，作业页里可选「作业布置给谁」。"
             setTextColor(Color.parseColor("#707080"))
             textSizeSp(11)
             setPadding(pad, dp2px(8), pad, 0)
@@ -374,7 +377,7 @@ class MainActivity : Activity() {
                 pcBox.addView(tip("还没有绑定任何电脑"))
                 return
             }
-            pcBox.addView(tip("已绑定电脑（点一下切换）"))
+            pcBox.addView(tip("接收谁的数据（点一下切换）"))
             val active = ApiStore.activeId(this)
             pcs.forEach { pc ->
                 val label = pc.name.ifBlank { pc.id.take(8) }
@@ -543,6 +546,7 @@ class MainActivity : Activity() {
             makeTabButton("📅 课表", 0),
             makeTabButton("⭐ 积分", 1),
             makeTabButton("🧹 卫生", 2),
+            makeTabButton("📝 作业", 3),
         )
         tabButtons.forEach { tabBar.addView(it) }
         root.addView(tabBar)
@@ -556,9 +560,11 @@ class MainActivity : Activity() {
         schedulePage = buildSchedulePage(ctx)
         scorePage    = buildScorePage(ctx)
         hygienePage  = buildHygienePage(ctx)
+        homeworkPage = buildHomeworkPage(ctx)
         pageContainer.addView(schedulePage)
         pageContainer.addView(scorePage)
         pageContainer.addView(hygienePage)
+        pageContainer.addView(homeworkPage)
 
         switchPage(0)
         return root
@@ -581,6 +587,7 @@ class MainActivity : Activity() {
         schedulePage.visibility = if (index == 0) View.VISIBLE else View.GONE
         scorePage.visibility    = if (index == 1) View.VISIBLE else View.GONE
         hygienePage.visibility  = if (index == 2) View.VISIBLE else View.GONE
+        homeworkPage.visibility = if (index == 3) View.VISIBLE else View.GONE
         tabButtons.forEachIndexed { i, btn ->
             val selected = i == index
             btn.setTextColor(if (selected) Color.parseColor("#FFD54F") else Color.parseColor("#C0DBEE"))
@@ -592,6 +599,19 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == HomeworkPicker.REQ_IMAGES && resultCode == Activity.RESULT_OK) {
+            val uris = ArrayList<android.net.Uri>()
+            val clip = data?.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i)?.uri?.let { uris.add(it) }
+                }
+            } else {
+                data?.data?.let { uris.add(it) }
+            }
+            HomeworkPicker.onPicked?.invoke(uris)
+            return
+        }
         if (requestCode == REQ_EXPORT_DIR && resultCode == Activity.RESULT_OK) {
             val uri = data?.data ?: return
             try {

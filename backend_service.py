@@ -9,6 +9,7 @@
 import os
 import sys
 import time
+import json
 import signal
 import subprocess
 import threading
@@ -21,18 +22,22 @@ import instance_guard
 import score_records
 import lan_server
 import cloud_api
+import homework
 import update_checker
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).parent.resolve()
     OVERLAY_SCRIPT = APP_DIR / "ClassSchedule_Overlay.exe"
     BALL_SCRIPT = APP_DIR / "ClassSchedule_Ball.exe"
+    HOMEWORK_SCRIPT = APP_DIR / "ClassSchedule_Homework.exe"
 else:
     APP_DIR = Path(__file__).parent.resolve()
     OVERLAY_SCRIPT = APP_DIR / "overlay_window.py"
     BALL_SCRIPT = APP_DIR / "floating_ball_service.py"
+    HOMEWORK_SCRIPT = APP_DIR / "homework_overlay.py"
 PID_FILE = APP_DIR / ".backend.pid"    # 自己的 PID 文件（可选）
 LOG_FILE = APP_DIR / "backend.log"     # 简易日志
+HOMEWORK_SHOWN = APP_DIR / "homework_shown.json"   # 记录今天是否已弹过作业
 
 
 # ---------- 日志 ----------
@@ -127,6 +132,63 @@ def kill_overlay():
     except Exception as e:
         log(f"kill overlay 异常: {e}")
     overlay_proc = None
+
+
+# ---------- 作业弹窗 ----------
+# 晚辅结束后把当天作业全屏展示一次；同一天只弹一次（状态记在 homework_shown.json）
+homework_proc: subprocess.Popen | None = None
+
+
+def _homework_shown_today(day: str) -> bool:
+    try:
+        with open(HOMEWORK_SHOWN, "r", encoding="utf-8") as f:
+            return str(json.load(f).get("date") or "") == day
+    except (OSError, ValueError):
+        return False
+
+
+def _mark_homework_shown(day: str):
+    try:
+        with open(HOMEWORK_SHOWN, "w", encoding="utf-8") as f:
+            json.dump({"date": day}, f, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def ensure_homework(info: dict):
+    """晚辅结束后（当天）弹一次作业窗口；没有作业就不弹。"""
+    global homework_proc
+    now = datetime.now()
+    if info.get("day", -1) < 0 or info.get("disabled"):
+        return
+    if now.time() < sch.EVENING_END:
+        return
+    day = now.strftime("%Y-%m-%d")
+    if _homework_shown_today(day):
+        return
+    if not homework.today_items():
+        return
+    if homework_proc is not None and homework_proc.poll() is None:
+        return
+    _mark_homework_shown(day)
+    try:
+        homework_proc = subprocess.Popen(_child_cmd(HOMEWORK_SCRIPT), cwd=str(APP_DIR))
+        log(f"作业窗口已启动  PID={homework_proc.pid}")
+    except Exception as e:
+        log(f"spawn 作业窗口失败: {e}")
+        homework_proc = None
+
+
+def kill_homework():
+    global homework_proc
+    if homework_proc is None:
+        return
+    try:
+        subprocess.run(["taskkill", "/F", "/PID", str(homework_proc.pid), "/T"],
+                       capture_output=True, timeout=5)
+    except Exception:
+        pass
+    homework_proc = None
 
 
 # ---------- 悬浮球进程管理 ----------
@@ -299,10 +361,14 @@ def main():
             elif should_have:
                 ensure_overlay()      # 窗口被误关时自动拉起
 
+            # 晚辅结束后展示当天作业（每天一次），交给独立进程，不阻塞这里
+            ensure_homework(info)
+
             time.sleep(0.5)
     finally:
         kill_overlay()
         kill_ball()
+        kill_homework()
         cloud_api.stop()
         auth.unlock_password_file()
         clean_pid()

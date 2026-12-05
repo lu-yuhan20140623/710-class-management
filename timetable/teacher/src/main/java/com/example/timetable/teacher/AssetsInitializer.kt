@@ -7,7 +7,7 @@ import java.io.File
 object AssetsInitializer {
     fun copyIfNeeded(context: Context) {
         val names = runCatching { context.assets.list("") }.getOrNull() ?: return
-        names.filter { it.endsWith(".json") || it.endsWith(".txt") }.forEach { name ->
+        names.filter { it.endsWith(".json") || it.endsWith(".txt") || it.endsWith(".apk") }.forEach { name ->
             val target = File(context.filesDir, name)
             if (target.exists()) return@forEach
             runCatching {

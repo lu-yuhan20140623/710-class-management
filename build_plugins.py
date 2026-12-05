@@ -37,7 +37,6 @@ MARKET_IDS = [
     "schedule_editor",
     "universe_geo",
     "class_timer",
-    "homework_board",
     "weekly_digest",
 ]
 
@@ -58,11 +57,17 @@ def read_manifest(path: Path) -> dict:
 
 
 def locate(plugin_id: str) -> tuple[Path, bool]:
-    """返回 (源文件, 是否开源)。开源插件放 plugins/，闭源放 plugins_closed/。"""
+    """返回 (源文件, 是否开源)。开源插件放 plugins/，闭源放 plugins_closed/。
+
+    支持单文件插件（<id>.py）和目录插件（<id>/plugin.py，可带站点/资源文件）。
+    """
     for base, is_open in ((PLUGIN_DIR, True), (CLOSED_DIR, False)):
         candidate = base / f"{plugin_id}.py"
         if candidate.exists():
             return candidate, is_open
+        packaged = base / plugin_id / "plugin.py"
+        if packaged.exists():
+            return packaged, is_open
     raise FileNotFoundError(f"找不到插件源码：{plugin_id}")
 
 
@@ -122,8 +127,18 @@ def build_package(plugin_id: str) -> dict:
     version = str(manifest.get("version", "1.0.0"))
     PACKAGE_DIR.mkdir(parents=True, exist_ok=True)
     package = PACKAGE_DIR / f"{plugin_id}-{version}.zip"
+    package_dir = source.parent if source.parent.name == plugin_id else None
 
-    if is_open or SOURCE_MODE:
+    if package_dir and (is_open or SOURCE_MODE):
+        # 目录插件：整包压缩，保留 id/plugin.py + 资源文件
+        with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as zf:
+            for file in sorted(package_dir.rglob("*")):
+                if not file.is_file() or "__pycache__" in file.parts:
+                    continue
+                arc = f"{plugin_id}/{file.relative_to(package_dir).as_posix()}"
+                zf.write(file, arc)
+        arcname = f"{plugin_id}/"
+    elif is_open or SOURCE_MODE:
         artifact = source
         arcname = source.name
     else:
@@ -136,8 +151,9 @@ def build_package(plugin_id: str) -> dict:
             artifact = compile_with_bytecode(source, plugin_id)
         arcname = artifact.name
 
-    with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.write(artifact, arcname)
+    if not package_dir or not (is_open or SOURCE_MODE):
+        with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.write(artifact, arcname)
 
     item = {
         "id": plugin_id,

@@ -21,6 +21,7 @@ import schedule_core as schedule
 from ui import (
     BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
     FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK, dpi_scale,
+    make_free_window,
 )
 
 PLUGIN = {
@@ -52,6 +53,7 @@ def _place(win, width, height):
     x = max(10, (sw - w) // 2)
     y = max(20, (sh - h) // 3)
     win.geometry(f"{w}x{h}+{x}+{y}")
+    make_free_window(win)
 
 
 def _btn(parent, text, command, primary=False, width=None):

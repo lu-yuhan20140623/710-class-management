@@ -12,7 +12,7 @@ from . import store
 import score_records as sr
 from ui import (
     BG_MAIN, BG_PANEL, BG_CELL, FG_TEXT, FG_DIM, FG_ACCENT, FG_OK,
-    center_window, dpi_scale, fit_geometry,
+    center_window, dpi_scale, fit_geometry, make_free_window,
 )
 
 FONT = "Microsoft YaHei UI"
@@ -39,6 +39,7 @@ class GrowthArchiveWindow:
         self.win = tk.Toplevel(parent)
         self.win.title("成长档案 · 积分榜单与德育台账")
         fit_geometry(self.win, 1180, 740, 980, 620)
+        make_free_window(self.win)
         self.win.configure(bg=BG_MAIN)
         self.win.transient(parent.winfo_toplevel())
 
@@ -338,6 +339,7 @@ class GrowthArchiveWindow:
         win = tk.Toplevel(self.win)
         win.title(f"成长档案 · {name}")
         center_window(win, self.win, 860, 620)
+        make_free_window(win)
         win.configure(bg=BG_MAIN)
 
         head = tk.Frame(win, bg=BG_MAIN)

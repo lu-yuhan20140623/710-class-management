@@ -154,9 +154,13 @@ class TeacherActivity : Activity() {
                 ParityScorePage(this, canManage = false, readOnly = true),
                 ParityHygienePage(this, readOnly = true),
             )
-            else -> listOf("课程表", "积分管理", "卫生管理", "设置") to listOf(
-                ParitySchedulePage(this), ParityScorePage(this), ParityHygienePage(this), ParitySettingsPage(this, this)
-            )
+            else -> {
+                PluginManager.ensureLoaded()
+                listOf("课程表", "积分管理", "卫生管理", "设置", "插件", "文档") to listOf(
+                    ParitySchedulePage(this), ParityScorePage(this), ParityHygienePage(this),
+                    ParitySettingsPage(this, this), PluginPage(this, this), DocsPage(this)
+                )
+            }
         }
 
         tabGroup.orientation = RadioGroup.HORIZONTAL
@@ -200,12 +204,7 @@ class TeacherActivity : Activity() {
         if (DataStore.settings().flag("lan_autostart")) {
             LanServer.start(LanServer.configuredPort())
         }
-        Thread({
-            while (true) {
-                runCatching { CloudService.tick() }
-                Thread.sleep(2000)
-            }
-        }, "cloud-teacher").apply { isDaemon = true }.start()
+        TeacherService.start(this)
 
         Timer(true).scheduleAtFixedRate(timerTask {
             LanServer.checkAndPublish()
@@ -215,6 +214,7 @@ class TeacherActivity : Activity() {
                     val info = ScheduleService.state()
                     reminder.update(info)
                     SystemBall.update(info)
+                    ScheduleOverlay.update(info)
                     if (::ball.isInitialized) ball.update(info)
                 }
             }
@@ -223,6 +223,16 @@ class TeacherActivity : Activity() {
 
     private fun showPage(index: Int) {
         pages.forEachIndexed { i, page -> page.visibility = if (i == index) View.VISIBLE else View.GONE }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PluginPage.REQUEST_INSTALL_PLUGIN && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val result = PluginManager.install(this, uri)
+            android.widget.Toast.makeText(this, result.second, android.widget.Toast.LENGTH_SHORT).show()
+            pages.filterIsInstance<PluginPage>().forEach { it.refresh() }
+        }
     }
 
     override fun onResume() {

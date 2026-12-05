@@ -52,6 +52,7 @@ class TimeTableEditor:
         self.win.configure(bg=theme.BG_MAIN)
         self.win.geometry("560x680")
         self.win.minsize(520, 560)
+        theme.make_free_window(self.win)
         self.period_rows = {}
         self.practice_subject_rows = {}
         self._build()

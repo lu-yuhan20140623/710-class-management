@@ -167,6 +167,95 @@ def _show_update_error(root, msg: str, release_url: str):
     threading.Thread(target=worker, daemon=True).start()
 
 
+def _boot_update(root, backend) -> bool:
+    """开机时处理自动更新：有待安装的直接装；发现新版本先询问再下载。
+
+    返回 True 表示已进入安装/重启流程，调用方应立即退出。
+    """
+    if not getattr(sys, "frozen", False):
+        return False
+
+    pending = update_checker.load_pending()
+    if pending:
+        ok, msg = _apply_pending_update(pending)
+        if ok:
+            print(f"[课程表] {msg}")
+            backend.stop()
+            root.destroy()
+            _restart_after_update(pending)
+            return True
+        update_checker.clear_pending()
+        _show_update_error(root, msg, update_checker.manual_download_hint())
+        return False
+
+    try:
+        manifest = update_checker.check(force=True)
+    except Exception as exc:
+        print(f"[课程表] 开机检查更新异常：{exc}")
+        return False
+    if not manifest:
+        return False
+
+    version = str(manifest.get("version", ""))
+    notes = str(manifest.get("notes", "") or "").strip()
+    text = f"课程表 {version} 已发布（当前 {update_checker.VERSION}）。"
+    if notes:
+        text += f"\n\n{notes}"
+    text += "\n\n是否现在下载并安装？"
+    if not messagebox.askyesno("发现新版本", text, parent=root):
+        return False
+
+    # 下载期间显示等待窗口，避免开机长时间无反馈
+    wait = tk.Toplevel(root)
+    wait.title("正在更新")
+    wait.configure(bg="#141422")
+    wait.resizable(False, False)
+    tk.Label(wait, text=f"正在下载课程表 {version}…", bg="#141422", fg="#e8e8f0",
+             font=("Microsoft YaHei UI", 12)).pack(padx=40, pady=(26, 8))
+    tk.Label(wait, text="下载完成后会自动安装并重启", bg="#141422", fg="#9a9ab0",
+             font=("Microsoft YaHei UI", 9)).pack(padx=40, pady=(0, 24))
+    wait.update_idletasks()
+    sw, sh = wait.winfo_screenwidth(), wait.winfo_screenheight()
+    wait.geometry(f"+{(sw - wait.winfo_reqwidth()) // 2}+{(sh - wait.winfo_reqheight()) // 3}")
+
+    result = {}
+
+    def worker():
+        try:
+            result["r"] = update_checker.prepare(manifest)
+        except Exception as exc:
+            result["r"] = (False, f"下载失败：{exc}")
+        try:
+            root.after(0, wait.destroy)
+        except Exception:
+            pass
+
+    threading.Thread(target=worker, name="boot-update", daemon=True).start()
+    try:
+        root.wait_window(wait)
+    except tk.TclError:
+        pass
+
+    ok, msg = result.get("r", (False, "下载被中断"))
+    if not ok:
+        _show_update_error(root, msg, update_checker.manual_download_hint())
+        return False
+
+    downloaded = update_checker.load_pending()
+    if not downloaded:
+        _show_update_error(root, "更新文件丢失，请重试", update_checker.manual_download_hint())
+        return False
+    ok, msg = _apply_pending_update(downloaded)
+    if ok:
+        print(f"[课程表] {msg}")
+        backend.stop()
+        root.destroy()
+        _restart_after_update(downloaded)
+        return True
+    _show_update_error(root, msg, update_checker.manual_download_hint(downloaded))
+    return False
+
+
 def main():
     try:
         import touch_keyboard
@@ -187,6 +276,19 @@ def main():
     else:
         print(f"[课程表] 开机自启：{msg}")
 
+    # 1.6 GUI 启动时确认后台常驻进程；不在就自动唤醒
+    def _ensure_backend():
+        try:
+            if autostart.is_backend_running():
+                print(f"[课程表] 后台服务运行中  PID={autostart.backend_pid()}")
+                return
+            ok, m = autostart.start_backend()
+            print(f"[课程表] 后台服务未运行，{'已自动唤醒：' if ok else '唤醒失败：'}{m}")
+        except Exception as exc:
+            print(f"[课程表] 后台服务检查失败：{exc}")
+
+    threading.Thread(target=_ensure_backend, name="backend-wake", daemon=True).start()
+
     # 1.5 上次改过系统时间但没恢复（崩溃/断电/强杀）→ 启动时自动校正
     if time_debug.time_was_modified():
         print("[课程表] 上次修改的系统时间未恢复，正在后台尝试校正…")
@@ -203,34 +305,24 @@ def main():
     root = tk.Tk()
     enable_high_dpi(root)          # 按实际 DPI 调整字体缩放
     _apply_ttk_theme(root)
+    root.withdraw()                # 开机弹窗期间不显示空白主窗
 
-    # 2.5 自动更新：后台已下载好的更新，在进入身份选择前静默应用
-    update_error = None
-    if getattr(sys, "frozen", False):
-        pending = update_checker.load_pending()
-        if pending:
-            ok, msg = _apply_pending_update(pending)
-            if ok:
-                print(f"[课程表] {msg}")
-                backend.stop()
-                root.destroy()
-                _restart_after_update(pending)
-                return
-            update_checker.clear_pending()
-            update_error = msg
+    # 2.5 自动更新：开机时检查并安装（不再等进入教师端）
+    if _boot_update(root, backend):
+        return
 
-        # GUI 启动时也强制检查一次：后台线程检查+下载，不阻塞界面；
-        # 下载好后由 _update_tick 自动应用（或下次启动应用）。
-        def _gui_update_check():
-            try:
-                ok, msg = update_checker.check_and_prepare(force=True)
-                if ok:
-                    print(f"[课程表] GUI 更新检查：{msg}")
-            except Exception as e:
-                print(f"[课程表] GUI 更新检查异常：{e}")
-
-        threading.Thread(target=_gui_update_check, name="gui-update-check",
-                         daemon=True).start()
+    # 2.6 开机统计：前一工作日卫生（跨周加积分），并补做错过的定时重置
+    try:
+        from hygiene import maybe_show_boot_report
+        maybe_show_boot_report(root)
+    except Exception as e:
+        print(f"[课程表] 开机统计展示失败：{e}")
+    try:
+        import score_records
+        for msg in score_records.run_scheduled_resets():
+            print(f"[课程表] {msg}")
+    except Exception as e:
+        print(f"[课程表] 定时重置检查失败：{e}")
 
     # 3. 身份选择（教师端 / 学生端 / 值日生端 / 查看信息）
     root.withdraw()
@@ -267,14 +359,6 @@ def main():
     root.deiconify()
     ui._system_time_modified = False   # 给关闭时恢复北京时间用
 
-    # 提示 backend_service.py 状态
-    if autostart.is_backend_running():
-        pid = autostart.backend_pid()
-        print(f"[课程表] backend_service.py 运行中  PID={pid}")
-    else:
-        print("[课程表] backend_service.py 未运行 —— 倒计时全屏不会自动弹出")
-        print("[课程表]   点主界面右侧 '▶ 启动后台服务' 或让开机自启来启动它")
-
     # 4. 关闭钩子
     def on_close():
         # 若调时间工具改过系统时间，关窗时恢复
@@ -299,46 +383,6 @@ def main():
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", on_close)
-
-    # 6. 当天第一次启动：全屏展示卫生（周一上午同时展示上周积分）；并补做错过的定时重置
-    def _show_hygiene_report():
-        try:
-            import score_records
-            for msg in score_records.run_scheduled_resets():
-                print(f"[课程表] {msg}")
-        except Exception as e:
-            print(f"[课程表] 定时重置检查失败：{e}")
-        try:
-            from hygiene import maybe_show_first_boot_report
-            maybe_show_first_boot_report(root)
-        except Exception as e:
-            print(f"[课程表] 卫生扣分日报展示失败：{e}")
-
-    root.after(600, _show_hygiene_report)
-
-    # 7. 自动更新：后台下载完成后静默应用并重启；失败则提示重试或手动下载
-    if update_error:
-        root.after(2000, lambda: _show_update_error(
-            root, update_error, update_checker.manual_download_hint()))
-
-    def _update_tick():
-        if not getattr(sys, "frozen", False):
-            return
-        p = update_checker.load_pending()
-        if p:
-            ok, msg = _apply_pending_update(p)
-            if ok:
-                print(f"[课程表] {msg}")
-                backend.stop()
-                root.destroy()
-                _restart_after_update(p)
-                return
-            update_checker.clear_pending()
-            _show_update_error(root, msg, update_checker.manual_download_hint(p))
-            return
-        root.after(20_000, _update_tick)
-
-    root.after(20_000, _update_tick)
 
     print("[课程表] 已启动 · 七年级10班 · 2026-2027 第一学期")
     try:

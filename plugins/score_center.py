@@ -24,7 +24,7 @@ from score_records import fmt_delta
 from ui import (
     BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
     FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK,
-    center_window, dpi_scale,
+    center_window, dpi_scale, make_free_window,
 )
 
 PLUGIN = {
@@ -115,9 +115,8 @@ class ScoreCenterWindow:
         self._show_page("trend")
         self.win.bind("<Escape>", lambda e: self.win.destroy())
         k = dpi_scale(self.win)
-        self.win.after_idle(
-            lambda: center_window(self.win, ctx.app, int(1140 * k), int(730 * k))
-            if self.win.winfo_exists() else None)
+        self.win.minsize(int(940 * k), int(600 * k))
+        make_free_window(self.win)
 
     # ---------- 布局 ----------
     def _build(self):

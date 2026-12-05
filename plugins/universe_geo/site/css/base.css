@@ -1,0 +1,38 @@
+/* 微缩宇宙沙盘 · 相对论融合版 — base */
+/* ================= SECTION: base ================= */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%;overflow:hidden;color:#e6efff;
+  background:
+    radial-gradient(1200px 820px at 18% 18%, rgba(50,80,200,.14), rgba(0,0,0,0) 62%),
+    radial-gradient(1000px 760px at 86% 80%, rgba(120,50,180,.10), rgba(0,0,0,0) 60%),
+    linear-gradient(180deg,#05070f 0%,#04060c 55%,#020308 100%);
+  background-attachment:fixed;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;}
+body{position:fixed;inset:0}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#scene.grabbing{cursor:grabbing}
+#scene.spawning{cursor:crosshair}
+button{font-family:inherit;color:inherit;border:none;background:none;cursor:pointer}
+.hidden{display:none !important}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+
+/* ================= SECTION: topbar ================= */
+#topbar{position:fixed;top:0;left:0;right:0;z-index:25;display:flex;align-items:flex-start;
+  justify-content:space-between;gap:12px;padding:14px 16px 30px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(3,5,12,.85) 0%,rgba(3,5,12,.45) 55%,rgba(3,5,12,0) 100%)}
+#topbar>*{pointer-events:auto}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:30px;height:30px;border-radius:50%;flex:none;position:relative;
+  background:radial-gradient(circle at 34% 32%,#fff 0%,#8fe4ff 22%,#2b7bd4 58%,#101a3a 100%);
+  box-shadow:0 0 18px rgba(95,216,255,.4),0 0 40px rgba(60,120,255,.18)}
+.logo::after{content:"";position:absolute;left:50%;top:50%;width:52px;height:14px;border-radius:50%;
+  border:1px solid rgba(140,220,255,.45);transform:translate(-50%,-50%) rotate(-24deg)}
+.brand h1{margin:0;font-size:12px;letter-spacing:.22em;font-weight:600;color:#eaf5ff;white-space:nowrap}
+.brand p{margin:2px 0 0;font-size:10px;letter-spacing:.06em;color:#6f88a6;white-space:nowrap}
+.top-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ghost{background:rgba(10,18,32,.72);border:1px solid rgba(120,200,255,.18);color:#cfe6ff;
+  padding:7px 12px;border-radius:9px;font-size:11px;letter-spacing:.04em;
+  transition:.18s}
+.ghost:hover{background:rgba(95,216,255,.12);border-color:rgba(95,216,255,.4)}
+.mobile-only{display:none}
+

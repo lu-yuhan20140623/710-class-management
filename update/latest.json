@@ -1,18 +1,19 @@
 {
-  "version": "2.4.0",
-  "published_at": "2026-12-02",
-  "previous_version": "2.3.3",
+  "version": "2.5.0",
+  "published_at": "2026-12-05",
+  "previous_version": "2.4.0",
   "exe_changed": true,
-  "notes": "新增插件市场：课表编辑、时间表编辑、宇宙模拟器、课堂计时器、作业记录板、周报速成等插件支持在官网插件页在线安装；插件菜单按类型分组，可单独启用/禁用；内置核心插件保持开箱即用。",
+  "notes": "新增作业系统：作业只能在手机 App 或电脑网页端布置，支持文字与图片，加密同步到已绑定的电脑；晚辅结束后自动全屏展示当天作业。电脑端移除作业记录板插件。所有同步改为强制绑定，未绑定不同步；手机端可分别选择接收谁的数据、作业布置给谁。",
   "site": {
-    "android_version": "1.2.0",
-    "apk": "downloads/ClassSchedule_Android_1.2.0.apk",
+    "android_version": "1.3.0",
+    "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.0/ClassSchedule_Android_1.3.0.apk",
     "android_pc_version": "1.1.0",
     "android_pc_apk": "downloads/ClassSchedule_AndroidPC_1.1.0.apk",
     "setup_size": "17 MB",
-    "hero_badge": "新增插件市场，支持在线扩展",
+    "hero_badge": "手机布置作业，晚辅后自动展示",
     "term": "2026–2027 第一学期",
     "versions": [
+      "2.5.0",
       "2.4.0",
       "2.3.3",
       "2.3.2",
@@ -39,10 +40,9 @@
       "更早"
     ]
   },
-  "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.4.0",
+  "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.5.0",
   "setup": {
-    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.4.0/ClassSchedule_Setup_2.4.0.exe",
-    "fallback_url": "https://github.com/lu-yuhan20140623/710-class-management/releases/download/v2.4.0/ClassSchedule_Setup_2.4.0.exe",
-    "sha256": "7f996a1c75feb7e90a74179aee781a5d68880aa75aa4b8ffb63179b8a9728b05"
+    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.0/ClassSchedule_Setup_2.5.0.exe",
+    "sha256": "82DE779B09A357242C6854138B29D20F9B809DE1C99791478012B6045BED2728"
   }
 }

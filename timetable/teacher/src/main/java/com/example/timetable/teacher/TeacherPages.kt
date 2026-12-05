@@ -39,19 +39,19 @@ import java.util.Timer
 import kotlin.concurrent.timerTask
 import kotlin.random.Random
 
-private val W_PANEL = Color.rgb(0x2A, 0x2A, 0x3A)
-private val W_CELL = Color.rgb(0x3A, 0x3A, 0x4A)
-private val W_CELL_ALT = Color.rgb(0x44, 0x44, 0x58)
-private val W_TEXT = Color.rgb(0xE8, 0xE8, 0xF0)
-private val W_DIM = Color.rgb(0x90, 0x90, 0xA0)
-private val W_ACCENT = Color.rgb(0x7A, 0xB8, 0xFF)
-private val W_WARN = Color.rgb(0xFF, 0xCC, 0x66)
-private val W_OK = Color.rgb(0x66, 0xCC, 0x88)
-private val W_DANGER = Color.rgb(0xFF, 0x6B, 0x6B)
+val W_PANEL = Color.rgb(0x2A, 0x2A, 0x3A)
+val W_CELL = Color.rgb(0x3A, 0x3A, 0x4A)
+val W_CELL_ALT = Color.rgb(0x44, 0x44, 0x58)
+val W_TEXT = Color.rgb(0xE8, 0xE8, 0xF0)
+val W_DIM = Color.rgb(0x90, 0x90, 0xA0)
+val W_ACCENT = Color.rgb(0x7A, 0xB8, 0xFF)
+val W_WARN = Color.rgb(0xFF, 0xCC, 0x66)
+val W_OK = Color.rgb(0x66, 0xCC, 0x88)
+val W_DANGER = Color.rgb(0xFF, 0x6B, 0x6B)
 
-private fun Context.wdp(v: Int) = (v * resources.displayMetrics.density).toInt()
+fun Context.wdp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-private fun Context.wText(text: String, size: Int = 15, color: Int = W_TEXT, bold: Boolean = false) =
+fun Context.wText(text: String, size: Int = 15, color: Int = W_TEXT, bold: Boolean = false) =
     TextView(this).apply {
         this.text = text
         textSize = size.toFloat()
@@ -59,7 +59,7 @@ private fun Context.wText(text: String, size: Int = 15, color: Int = W_TEXT, bol
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
-private fun Context.wButton(label: String, click: () -> Unit) = Button(this).apply {
+fun Context.wButton(label: String, click: () -> Unit) = Button(this).apply {
     text = label
     textSize = 13f
     setBackgroundColor(W_CELL)
@@ -67,7 +67,7 @@ private fun Context.wButton(label: String, click: () -> Unit) = Button(this).app
     setOnClickListener { click() }
 }
 
-private fun Context.wEdit(hint: String, value: String = "", number: Boolean = false) = EditText(this).apply {
+fun Context.wEdit(hint: String, value: String = "", number: Boolean = false) = EditText(this).apply {
     this.hint = hint
     setText(value)
     setTextColor(W_TEXT)
@@ -76,13 +76,13 @@ private fun Context.wEdit(hint: String, value: String = "", number: Boolean = fa
     if (number) inputType = InputType.TYPE_CLASS_NUMBER
 }
 
-private fun Context.wSpinner(items: List<String>) = Spinner(this).apply {
+fun Context.wSpinner(items: List<String>) = Spinner(this).apply {
     adapter = ArrayAdapter(this@wSpinner, android.R.layout.simple_spinner_item, items).apply {
         setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
     }
 }
 
-private fun Context.wSection(title: String) = LinearLayout(this).apply {
+fun Context.wSection(title: String) = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     setBackgroundColor(W_PANEL)
     setPadding(wdp(10), wdp(8), wdp(10), wdp(10))
@@ -253,6 +253,7 @@ class ParityScorePage(context: Context, private val canManage: Boolean = true, p
             row.addView(reasonEdit, ww(1.2f)); row.addView(scoreEdit, ww(0.4f))
             row.addView(context.wButton("加分") { add(1) }, ww(0.5f))
             row.addView(context.wButton("扣分") { add(-1) }, ww(0.5f))
+            row.addView(context.wButton("插件") { showPluginScoreMenus(context) }, ww(0.4f))
             top.addView(row)
             body.addView(top)
         }
@@ -653,6 +654,32 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
             SystemBall.toggle(context)
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         floatSec.addView(floatRow); body.addView(floatSec)
+
+        val bg = context.wSection("后台服务与浮窗")
+        val bgRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        bgRow.addView(context.wButton("启动常驻服务") { TeacherService.start(activity) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bgRow.addView(context.wButton("停止常驻服务") { TeacherService.stop(activity) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bg.addView(bgRow)
+        bg.addView(context.wButton("显示/隐藏课表浮窗") { ScheduleOverlay.toggle(context) })
+        body.addView(bg)
+
+        val updateSec = context.wSection("更新")
+        val updateUrl = context.wEdit("版本接口（留空用云端 base）")
+        updateSec.addView(updateUrl)
+        updateSec.addView(context.wButton("检查更新") {
+            UpdateService.check(activity, updateUrl.text.toString().trim().ifBlank { null }) { info, error ->
+                if (info == null) {
+                    Toast.makeText(context, error ?: "检查失败", Toast.LENGTH_LONG).show()
+                } else {
+                    AlertDialog.Builder(context)
+                        .setTitle("发现新版本 ${info.version}")
+                        .setMessage("当前 ${UpdateService.currentVersion()}\n${info.notes}")
+                        .setPositiveButton("下载并安装") { _, _ -> UpdateService.downloadAndInstall(activity, info) }
+                        .setNegativeButton("取消", null).show()
+                }
+            }
+        })
+        body.addView(updateSec)
 
         val status = context.wSection("运行状态")
         status.addView(statusText); body.addView(status)
