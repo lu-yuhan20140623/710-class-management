@@ -193,6 +193,8 @@ class CloudApiService:
         self._last_approvals = None
         self._last_actions = 0.0
         self._last_phones = 0.0
+        self._last_pub = 0.0
+        self._reset_phone = ""       # 重置密钥确认设备（电脑端绑定的那台手机）
         self._unreachable_since = 0.0
         self._relay_running = False
         self._net = False
@@ -321,12 +323,20 @@ class CloudApiService:
         device = {"device_id": cfg["device_id"], "secret": cfg["secret"]}
         now = time.time()
 
-        # 1) 已绑定手机列表：决定给谁加密上传
+        # 0) 公布本机公钥：手机端输入电脑 ID 主动订阅时要用它解密
+        if now - self._last_pub >= 120:
+            self._last_pub = now
+            self._net = True
+            _call("POST", base, f'/api/pc/{cfg["device_id"]}/pub',
+                  {"pub": format(_public_value(self._priv), "x")}, device=device)
+
+        # 1) 已订阅手机列表：决定给谁加密上传
         if now - self._last_phones >= PHONES_REFRESH_GAP:
             self._last_phones = now
             self._net = True
             data = _call("GET", base, f'/api/pc/{cfg["device_id"]}/phones',
                          device=device)
+            self._reset_phone = str(data.get("resetPhoneId") or "")
             phones = {}
             for item in data.get("phones", []):
                 pub = str(item.get("pub") or "")
@@ -381,7 +391,13 @@ class CloudApiService:
                 if key is not None:
                     try:
                         payload = json.loads(decrypt_text(key, act.get("cipher", "")))
+                        # 只有“重置密钥确认设备”发来的确认才生效；
+                        # 其他手机即使订阅了数据，也不能确认密钥重置
+                        is_reset_device = (bool(self._reset_phone)
+                                           and act.get("phoneId") == self._reset_phone)
                         for item in payload.get("decisions", []):
+                            if not is_reset_device:
+                                continue
                             if lan_server.decide_approval(
                                     str(item.get("id", "")),
                                     bool(item.get("approve"))):

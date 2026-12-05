@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
@@ -844,14 +844,22 @@
       <section id="about">
         <h2><span class="no">13</span>版本信息</h2>
         <dl class="kv">
-          <dt>当前版本</dt><dd>2.5.0</dd>
+          <dt>当前版本</dt><dd>2.5.1</dd>
           <dt>适用班级</dt><dd>七年级10班 · 2026–2027 第一学期</dd>
-          <dt>手机端</dt><dd>1.3.0 · 最低 Android 7.0，已适配 Android 15 / 16；必须先绑定电脑，之后自动走局域网或加密云同步</dd>
+          <dt>手机端</dt><dd>1.3.1 · 最低 Android 7.0，已适配 Android 15 / 16；可输入电脑 ID 订阅，也可由电脑端绑定为重置密钥确认设备</dd>
           <dt>安卓一体机版</dt><dd>1.0.0 · 适用于 x64 架构的 Android 教学一体机，完整教师端功能，数据保存在本机</dd>
           <dt>开发者</dt><dd>陆瑜瀚、杨皓文、刘骁、Trae-Solo-Agent、DeepSeek-V4.1-Flash</dd>
           <dt>项目地址</dt><dd><a href="https://gitee.com/lu-yuhan20140623/710" target="_blank" rel="noreferrer">gitee.com/lu-yuhan20140623/710</a></dd>
           <dt>开源许可</dt><dd>MIT License</dd>
         </dl>
+        <h3>2.5.1 主要变化</h3>
+        <ul>
+          <li>手机端可输入电脑 ID 直接订阅任意一台电脑的数据与作业，可保存多台、随时切换。</li>
+          <li>电脑端“手机绑定”输入的手机现在是重置密钥确认设备，修改需要教师密钥；其他订阅手机只读接收，不能确认密钥重置。</li>
+          <li>电脑端启动后自动公布本机公钥，手机订阅成功后下一轮即开始加密同步。</li>
+          <li>手机端新增自动更新检查：发现新版本会提示，并直接给出官网下载链接。</li>
+          <li>手机端版本更新至 1.3.1。</li>
+        </ul>
         <h3>2.5.0 主要变化</h3>
         <ul>
           <li>新增作业系统：作业只能在手机 App 或电脑网页端布置，支持文字与图片，加密同步到已绑定的电脑。</li>

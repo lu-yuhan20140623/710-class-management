@@ -591,10 +591,9 @@ class SettingsDialog:
         tk.Label(tab, text="官网后端", font=("Microsoft YaHei UI", 12, "bold"),
                  bg=BG_PANEL, fg=FG_ACCENT).pack(anchor=tk.W, padx=14, pady=(14, 2))
         tk.Label(tab,
-                 text="在电脑上输入手机端「云端绑定」里显示的设备 ID 发起绑定，\n"
-                      "手机会弹窗确认；换绑需要输入教师密钥，成功后原手机立即失效。\n"
-                      "绑定成功的手机会成为接收数据、布置作业、确认重置密钥的设备，\n"
-                      "未绑定前电脑端不会与任何设备同步。",
+                 text="这里输入的是「重置密钥确认设备」：只有这台手机能确认密钥重置，换绑需先输入教师密钥。\n"
+                      "其他手机可以在手机端输入本机电脑 ID 自行订阅数据与作业，可添加多台、随时切换，\n"
+                      "不会影响这里的确认设备；订阅设备同样需要电脑端在线才会收到数据。",
                  font=("Microsoft YaHei UI", 9), bg=BG_PANEL, fg=FG_DIM,
                  justify=tk.LEFT).pack(anchor=tk.W, padx=14, pady=(0, 10))
 

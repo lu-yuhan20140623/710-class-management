@@ -87,6 +87,7 @@ class MainActivity : Activity() {
             val root = buildRoot()
             setContentView(root)
             applyWindowInsets(root)
+            UpdateChecker.check(this, BuildConfig.VERSION_NAME)
         } catch (t: Throwable) {
             showCrash(t)
         }
@@ -286,9 +287,9 @@ class MainActivity : Activity() {
         val eToken = field("Gitee 访问令牌", cfg.token)
         listOf(eLan, eRepo, eBranch, eToken).forEach { layout.addView(it) }
         layout.addView(TextView(this).apply {
-            text = "所有同步都必须先绑定电脑：先在电脑端「设置 → 手机绑定」输入本机设备 ID 发起，" +
-                    "手机上点「同意」后才开始同步。\n" +
-                    "绑定后可选「接收谁的数据」，作业页里可选「作业布置给谁」。"
+            text = "所有同步都必须先绑定电脑：\n" +
+                    "· 手机端可输入电脑 ID 直接订阅它的数据与作业，可添加多台、随时切换；\n" +
+                    "· 电脑端「手机绑定」里填本机设备 ID 后，本机成为重置密钥确认设备，修改需教师密钥。"
             setTextColor(Color.parseColor("#707080"))
             textSizeSp(11)
             setPadding(pad, dp2px(8), pad, 0)
@@ -397,7 +398,7 @@ class MainActivity : Activity() {
 
         layout.addView(tip("服务器地址"))
         layout.addView(eBase)
-        layout.addView(tip("本机设备 ID（在电脑端「设置 → 手机绑定」输入它发起绑定）"))
+        layout.addView(tip("本机设备 ID（电脑端输入它后，本机成为该电脑的重置密钥确认设备）"))
         layout.addView(idView)
         layout.addView(Button(this).apply {
             text = "复制设备 ID"
@@ -411,6 +412,46 @@ class MainActivity : Activity() {
                 val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("deviceId", id))
                 progress.text = "已复制，去电脑端粘贴即可"
+            }
+        })
+        val ePcId = EditText(this).apply {
+            hint = "输入电脑 ID（订阅它的数据与作业）"
+            setSingleLine()
+            setTextColor(Color.parseColor("#1A1A2E"))
+            setPadding(pad, dp2px(6), pad, dp2px(6))
+        }
+        layout.addView(tip("添加电脑：输入电脑端「设置 → 手机绑定」里显示的电脑 ID，可添加多台并随时切换"))
+        layout.addView(ePcId)
+        layout.addView(Button(this).apply {
+            text = "添加这台电脑"
+            isAllCaps = false
+            setOnClickListener {
+                val pcId = ePcId.text.toString().trim()
+                if (pcId.isBlank()) {
+                    progress.text = "请先输入电脑 ID"
+                    return@setOnClickListener
+                }
+                progress.text = "正在添加…"
+                Thread({
+                    try {
+                        val res = ApiClient.subscribe(this@MainActivity, pcId)
+                        val realId = res.optString("pcId").ifBlank { pcId }
+                        runOnUiThread {
+                            ApiStore.upsertPc(this@MainActivity, BoundPc(
+                                realId,
+                                res.optString("pcName"),
+                                res.optString("pcPub"),
+                            ))
+                            ApiStore.setActive(this@MainActivity, realId)
+                            ePcId.setText("")
+                            progress.text = "已添加，开始接收它的数据与作业"
+                            manager.restart()
+                            renderPcs()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { progress.text = "添加失败：${e.message}" }
+                    }
+                }, "api-subscribe").apply { isDaemon = true; start() }
             }
         })
         layout.addView(Button(this).apply {

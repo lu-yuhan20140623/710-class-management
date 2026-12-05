@@ -209,11 +209,14 @@ async function createBind(request, env) {
     createdAt: Date.now(),
     phones: [],
   };
+  meta.pub = pub;                       // 电脑端 DH 公钥，供手机输入电脑 ID 主动订阅时获取
   const bound = findPhone(meta, phoneId);
   if (bound) {
-    // 这台手机之前就绑定过：直接更新公钥，不用再确认
+    // 这台手机之前就绑定过：直接更新公钥，不用再确认，并设为本机的重置密钥确认设备
     bound.pub = pub;
     bound.confirm = true;
+    meta.resetPhoneId = phoneId;
+    for (const p of meta.phones) p.confirm = p.phoneId === phoneId;
     await dbSet(env, `pc/${auth.id}/meta`, meta);
     return json({
       ok: true, requestId: "", status: "approved",
@@ -221,8 +224,7 @@ async function createBind(request, env) {
     });
   }
 
-  const confirmPhone = meta.phones.find((p) => p && p.confirm);
-  if (confirmPhone && confirmPhone.phoneId !== phoneId && body.replace !== true) {
+  if (meta.resetPhoneId && meta.resetPhoneId !== phoneId && body.replace !== true) {
     return fail("已有确认设备，换绑需先在电脑端验证教师密钥", 409);
   }
 
@@ -314,21 +316,25 @@ async function decideBind(request, env, requestId) {
     createdAt: Date.now(),
     phones: [],
   };
-  // 一台电脑只保留一台手机：其余设备连同快照、指令一起清掉
-  for (const p of meta.phones) {
-    if (p.phoneId === auth.id) continue;
-    await dbDelete(env, `snap/${pcId}/${p.phoneId}`);
-    for (const item of await listJson(env, `act/${pcId}/`)) {
-      if (item.data.phoneId === p.phoneId) await dbDelete(env, item.key);
-    }
+  // 允许一台电脑被多台手机订阅；这次确认的手机成为“重置密钥确认设备”。
+  // 其他订阅手机继续接收数据与作业，但不能再确认密钥重置。
+  const name = auth.dev.name || requestInfo.phoneName || "";
+  const existing = findPhone(meta, auth.id);
+  if (existing) {
+    existing.pub = pub;
+    existing.name = name || existing.name || "";
+    existing.confirm = true;
+  } else {
+    meta.phones.push({
+      phoneId: auth.id,
+      name,
+      pub,
+      confirm: true,
+      addedAt: Date.now(),
+    });
   }
-  meta.phones = [{
-    phoneId: auth.id,
-    name: auth.dev.name || requestInfo.phoneName || "",
-    pub,
-    confirm: true,
-    addedAt: Date.now(),
-  }];
+  meta.resetPhoneId = auth.id;
+  for (const p of meta.phones) p.confirm = p.phoneId === auth.id;
   await dbSet(env, `pc/${pcId}/meta`, meta);
 
   requestInfo.status = "approved";
@@ -348,7 +354,11 @@ async function listPhones(request, env, pcId) {
   const list = meta && Array.isArray(meta.phones) ? meta.phones : [];
   // pub 是手机端的 DH 公钥，电脑要靠它派生各自的会话密钥
   const phones = list.map((p) => ({ ...publicPhone(p), pub: (p && p.pub) || "" }));
-  return json({ ok: true, phones });
+  return json({
+    ok: true,
+    phones,
+    resetPhoneId: (meta && meta.resetPhoneId) || "",
+  });
 }
 
 async function revokePhone(request, env, pcId, phoneId) {
@@ -364,6 +374,85 @@ async function revokePhone(request, env, pcId, phoneId) {
     if (item.data.phoneId === phoneId) await dbDelete(env, item.key);
   }
   return json({ ok: true });
+}
+
+// ---------------- 电脑公钥 / 手机主动订阅 ----------------
+async function savePcPub(request, env, pcId) {
+  const guard = await requirePc(request, env, pcId);
+  if (guard.error) return guard.error;
+
+  const body = await readJson(request);
+  if (!body) return fail("请求体不是合法 JSON");
+  const pub = String(body.pub || "").trim();
+  if (!pub) return fail("缺少 pub");
+
+  const meta = (await pcMeta(env, pcId)) || {
+    name: guard.auth.dev.name || "",
+    createdAt: Date.now(),
+    phones: [],
+  };
+  meta.pub = pub;
+  await dbSet(env, `pc/${pcId}/meta`, meta);
+  return json({ ok: true });
+}
+
+async function pcInfo(request, env, pcId) {
+  const guard = await requirePhone(request, env);
+  if (guard.error) return guard.error;
+
+  const dev = await dbGet(env, `dev/${pcId}`);
+  if (!dev || dev.kind !== "pc") return fail("电脑 ID 不存在", 404);
+  const meta = await pcMeta(env, pcId);
+  return json({
+    ok: true,
+    pcId,
+    pcName: (meta && meta.name) || dev.name || "",
+    pub: (meta && meta.pub) || "",
+  });
+}
+
+// 手机输入电脑 ID 主动订阅：加入该电脑的接收列表，电脑端下一轮就会给它加密上传
+async function subscribe(request, env, pcId) {
+  const guard = await requirePhone(request, env);
+  if (guard.error) return guard.error;
+
+  const body = await readJson(request);
+  if (!body) return fail("请求体不是合法 JSON");
+  const pub = String(body.pub || "").trim();
+  if (!pub) return fail("缺少手机公钥");
+
+  const dev = await dbGet(env, `dev/${pcId}`);
+  if (!dev || dev.kind !== "pc") return fail("电脑 ID 不存在", 404);
+
+  const meta = (await pcMeta(env, pcId)) || {
+    name: dev.name || "",
+    createdAt: Date.now(),
+    phones: [],
+  };
+  if (!meta.pub) return fail("电脑尚未上线：请先在电脑端打开一次程序再添加", 409);
+
+  const name = String(body.name || "").slice(0, 32);
+  const existing = findPhone(meta, guard.auth.id);
+  if (existing) {
+    existing.pub = pub;
+    if (name) existing.name = name;
+  } else {
+    // 主动订阅只接收数据/作业，不自动成为“重置密钥确认设备”
+    meta.phones.push({
+      phoneId: guard.auth.id,
+      name: name || guard.auth.dev.name || "",
+      pub,
+      confirm: false,
+      addedAt: Date.now(),
+    });
+  }
+  await dbSet(env, `pc/${pcId}/meta`, meta);
+  return json({
+    ok: true,
+    pcId,
+    pcName: meta.name || dev.name || "",
+    pcPub: meta.pub,
+  });
 }
 
 // ---------------- 快照 ----------------
@@ -487,6 +576,13 @@ export async function onRequest(context) {
       }
       if (seg[2] === "phones" && seg.length === 4 && method === "DELETE") {
         return await revokePhone(request, env, pcId, seg[3]);
+      }
+      if (seg[2] === "pub" && seg.length === 3) {
+        if (method === "POST") return await savePcPub(request, env, pcId);
+        if (method === "GET") return await pcInfo(request, env, pcId);
+      }
+      if (seg[2] === "subscribe" && seg.length === 3 && method === "POST") {
+        return await subscribe(request, env, pcId);
       }
       if (seg[2] === "snapshot" && seg.length === 4 && method === "PUT") {
         return await putSnapshot(request, env, pcId, seg[3]);

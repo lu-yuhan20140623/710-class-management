@@ -207,6 +207,20 @@ class ApiClient(
         }
 
         /**
+         * 手机主动订阅：输入电脑端设备 ID，把自己的公钥登记到那台电脑，
+         * 电脑下一轮就会开始给本机加密上传数据与作业。可添加多台、随时切换。
+         */
+        fun subscribe(ctx: Context, pcIdInput: String): JSONObject {
+            val pcId = pcIdInput.trim()
+            if (pcId.isBlank()) throw IllegalArgumentException("请输入电脑 ID")
+            ensureDevice(ctx)
+            val body = JSONObject()
+                .put("pub", RelayCrypto.publicValue(ApiStore.priv(ctx), P).toString(16))
+                .put("name", android.os.Build.MODEL)
+            return request(ctx, "POST", "/api/pc/$pcId/subscribe", body)
+        }
+
+        /**
          * 布置作业：把作业加密后发到已绑定的电脑（与确认消息同一条通道）。
          * 未绑定电脑时直接报错，符合“任何同步都必须绑定”的规则。
          */
