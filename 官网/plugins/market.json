@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-02 22:16:14",
+  "updated_at": "2026-12-05 21:18:43",
   "plugins": [
     {
       "id": "time_table_editor",
@@ -20,10 +20,10 @@
       "homepage": "",
       "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/time_table_editor.py",
       "open": true,
-      "min_app_version": "2.4.0",
+      "min_app_version": "2.5.0",
       "package": "packages/time_table_editor-1.0.0.zip",
-      "sha256": "97ea5ca19625ca39e04ad3af245a611a903932d18913b402ca9cbe8f9bdfa9f8",
-      "size": 2763,
+      "sha256": "2dc4fc3117cc475142bebf373bc724bf1bd7ce565d3b1d421b010c0912b772c7",
+      "size": 2776,
       "artifact": "time_table_editor.py"
     },
     {
@@ -44,18 +44,18 @@
       "homepage": "",
       "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/schedule_editor.py",
       "open": true,
-      "min_app_version": "2.4.0",
+      "min_app_version": "2.5.0",
       "package": "packages/schedule_editor-1.0.0.zip",
-      "sha256": "00d475767840d0393ae99f7de9422ba78cb32f6407e028828b552c6dd72751b0",
-      "size": 2385,
+      "sha256": "806a833e4485b37337a70e5a22d527ad0eb2055a85a9e36374980a48f71d55e2",
+      "size": 2398,
       "artifact": "schedule_editor.py"
     },
     {
       "id": "universe_geo",
       "name": "宇宙模拟器-地理",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "api_version": 1,
-      "description": "一键打开宇宙模拟器，用于地理与物理课堂演示（含开源地址）",
+      "description": "内置宇宙模拟器，在应用窗口里直接演示（离线可用）",
       "author": "710",
       "category": "课堂",
       "tags": [
@@ -69,11 +69,11 @@
       "homepage": "https://relativity-sandbox.pages.dev/",
       "open_source": "https://github.com/lu-yuhan20140623/relativity-sandbox/",
       "open": true,
-      "min_app_version": "2.4.0",
-      "package": "packages/universe_geo-1.0.0.zip",
-      "sha256": "e4700f919242f3abf89346cf95a542d6b3768b7e85182d157f1deb1c2b5fa088",
-      "size": 1625,
-      "artifact": "universe_geo.py"
+      "min_app_version": "2.5.0",
+      "package": "packages/universe_geo-1.1.0.zip",
+      "sha256": "3964adf293ff66b75905d973aeb48468ffc0a974305b73222959e8c44faffb6d",
+      "size": 69394,
+      "artifact": "universe_geo/"
     },
     {
       "id": "class_timer",
@@ -92,9 +92,9 @@
       "homepage": "",
       "open_source": "",
       "open": false,
-      "min_app_version": "2.4.0",
+      "min_app_version": "2.5.0",
       "package": "packages/class_timer-1.0.0.zip",
-      "sha256": "71309507c95a40faa23571d410e98e0bfd79deb4fdb58f4729a642945022a0c7",
+      "sha256": "61026846a70719fae4f895901829cfb45d011905a7bffbfbf71a57718b5fac4c",
       "size": 5860,
       "artifact": "class_timer.pyc"
     },
@@ -116,9 +116,9 @@
       "homepage": "",
       "open_source": "",
       "open": false,
-      "min_app_version": "2.4.0",
+      "min_app_version": "2.5.0",
       "package": "packages/weekly_digest-1.0.0.zip",
-      "sha256": "36cfc7793b429a96fa3a973e5f82605e0b32b4c6a2d21004f07955f52ebedc66",
+      "sha256": "d0f477fd308e2d7b403e9e9a2a7d8411a1dc883e5080ff686b36550dc4529072",
       "size": 7020,
       "artifact": "weekly_digest.pyc"
     }

@@ -168,7 +168,7 @@ def build_package(plugin_id: str) -> dict:
         "homepage": manifest.get("homepage", ""),
         "open_source": manifest.get("open_source", "") if is_open else "",
         "open": is_open,
-        "min_app_version": "2.4.0",
+        "min_app_version": "2.5.0",
         "package": f"packages/{package.name}",
         "sha256": sha256_file(package),
         "size": package.stat().st_size,
