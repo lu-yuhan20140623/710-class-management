@@ -6,7 +6,7 @@
   "notes": "新增作业系统：作业只能在手机 App 或电脑网页端布置，支持文字与图片，加密同步到已绑定的电脑；晚辅结束后自动全屏展示当天作业。电脑端移除作业记录板插件。所有同步改为强制绑定，未绑定不同步；手机端可分别选择接收谁的数据、作业布置给谁。",
   "site": {
     "android_version": "1.3.0",
-    "apk": "downloads/ClassSchedule_Android_1.3.0.apk",
+    "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.0/ClassSchedule_Android_1.3.0.apk",
     "android_pc_version": "1.1.0",
     "android_pc_apk": "downloads/ClassSchedule_AndroidPC_1.1.0.apk",
     "setup_size": "17 MB",
