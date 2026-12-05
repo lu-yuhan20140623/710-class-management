@@ -592,7 +592,9 @@ class SettingsDialog:
                  bg=BG_PANEL, fg=FG_ACCENT).pack(anchor=tk.W, padx=14, pady=(14, 2))
         tk.Label(tab,
                  text="在电脑上输入手机端「云端绑定」里显示的设备 ID 发起绑定，\n"
-                      "手机会弹窗确认；换绑需要输入教师密钥，成功后原手机立即失效。",
+                      "手机会弹窗确认；换绑需要输入教师密钥，成功后原手机立即失效。\n"
+                      "绑定成功的手机会成为接收数据、布置作业、确认重置密钥的设备，\n"
+                      "未绑定前电脑端不会与任何设备同步。",
                  font=("Microsoft YaHei UI", 9), bg=BG_PANEL, fg=FG_DIM,
                  justify=tk.LEFT).pack(anchor=tk.W, padx=14, pady=(0, 10))
 

@@ -21,12 +21,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import webbrowser
 import zipfile
 from pathlib import Path
 
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+
+import html_view
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).parent.resolve()
@@ -305,6 +306,7 @@ class MarketWindow:
         self.win.configure(bg=theme.BG_MAIN)
         theme.center_window(self.win, root, 900, 650)
         self.win.minsize(780, 540)
+        theme.make_free_window(self.win)
         try:
             self.win.transient(root)
         except Exception:
@@ -421,7 +423,7 @@ class MarketWindow:
                                   cursor="hand2")
         self.open_btn.pack(side=tk.RIGHT)
         tk.Button(actions, text="打开市场网页",
-                  command=lambda: webbrowser.open(MARKET_PAGE),
+                  command=lambda: html_view.open_url(MARKET_PAGE, title_hint="插件市场"),
                   font=(font_family, 9), bg=theme.BG_CELL, fg=theme.FG_TEXT,
                   relief=tk.FLAT, padx=12, cursor="hand2").pack(side=tk.LEFT)
 
@@ -582,7 +584,7 @@ class MarketWindow:
             label.pack_forget()
             if url:
                 label.pack(side=tk.LEFT, padx=(0, 14))
-                label.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
+                label.bind("<Button-1>", lambda e, u=url: html_view.open_url(u))
         self._update_action_buttons(item)
 
     def _update_action_buttons(self, item):

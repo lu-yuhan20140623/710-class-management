@@ -20,6 +20,7 @@
 
 import ipaddress
 import json
+import os
 import queue
 import socket
 import sys
@@ -32,6 +33,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import schedule_core as schedule
 import score_records as store
+import homework
 from version import VERSION
 
 if getattr(sys, "frozen", False):
@@ -52,6 +54,7 @@ WATCH_FILES = [
     APP_DIR / "overrides.json",
     APP_DIR / "disabled_ranges.json",
     APP_DIR / "settings.json",
+    APP_DIR / "homework_data.json",
 ]
 
 _server: ThreadingHTTPServer | None = None
@@ -429,6 +432,7 @@ def snapshot() -> dict:
         "groups": _group_scores(cls),
         "hygiene": _hygiene_view(cls),
         "approvals": pending_approvals(),
+        "homework": homework.snapshot_view(),
     }
 
 
@@ -502,26 +506,167 @@ INDEX_HTML = """<!DOCTYPE html>
 <title>课程表 · 局域网数据</title>
 <style>
 body{margin:0;background:#0f1117;color:#e8eaf1;font-family:"Microsoft YaHei UI",sans-serif;line-height:1.8}
-.wrap{max-width:640px;margin:0 auto;padding:36px 22px}
+.wrap{max-width:680px;margin:0 auto;padding:36px 22px}
 h1{font-size:24px;margin:0 0 6px}
+h2{font-size:17px;margin:0 0 12px}
 p{color:#9aa3b8;font-size:14px}
 .card{background:#171b26;border:1px solid #2a3042;border-radius:12px;padding:16px 18px;margin-top:18px}
 a{color:#7ab8ff;text-decoration:none}
 code{background:#232a3a;border-radius:5px;padding:2px 7px;font-family:Consolas,monospace;font-size:13px}
+label{display:block;color:#9aa3b8;font-size:13px;margin:10px 0 4px}
+input,select,textarea{width:100%;box-sizing:border-box;background:#232a3a;color:#e8eaf1;border:1px solid #2a3042;border-radius:8px;padding:9px 11px;font-size:14px;font-family:inherit}
+textarea{min-height:84px;resize:vertical}
+button{margin-top:14px;background:#4b8bff;color:#0b1020;border:0;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+.hint{font-size:12px;color:#707a90;margin-top:6px}
+.preview{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.preview img{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid #2a3042}
+.item{border-top:1px solid #232a3a;padding:10px 0}
+.item:first-child{border-top:0}
+.item .sub{color:#7ab8ff;font-weight:bold;font-size:14px}
+.item .body{font-size:14px;white-space:pre-wrap;word-break:break-word}
+.item .imgs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.item .imgs img{width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #2a3042}
+.status{font-size:13px;margin-top:10px}
 </style></head><body><div class="wrap">
 <h1>课程表 · 局域网数据接口</h1>
 <p>电脑端服务运行正常。手机和电脑连接同一个 Wi-Fi 后，可直接读取下面的地址。</p>
 <div class="card">
-<p><a href="/api/snapshot">/api/snapshot</a> · 完整数据（课表、状态、积分、卫生）</p>
+<p><a href="/api/snapshot">/api/snapshot</a> · 完整数据（课表、状态、积分、卫生、作业）</p>
 <p><a href="/api/state">/api/state</a> · 当前课节与倒计时</p>
 <p><a href="/api/schedule">/api/schedule</a> · 本周课表</p>
 <p><a href="/api/scores">/api/scores</a> · 小组积分</p>
 <p><a href="/api/hygiene">/api/hygiene</a> · 卫生扣分</p>
+<p><a href="/api/homework">/api/homework</a> · 今日作业</p>
 <p><a href="/api/events">/api/events</a> · SSE 实时推送</p>
 <p><a href="/api/approvals/pending">/api/approvals/pending</a> · 待手机确认的重置请求</p>
 </div>
+
+<div class="card">
+<h2>布置作业</h2>
+<label>日期</label>
+<input id="date" type="date">
+<label>科目</label>
+<input id="subject" list="subjects" placeholder="如：数学">
+<datalist id="subjects">
+<option>语文</option><option>数学</option><option>英语</option><option>生物</option>
+<option>历史</option><option>地理</option><option>道法</option><option>音乐</option>
+<option>美术</option><option>体育</option><option>信息</option><option>劳动</option>
+</datalist>
+<label>作业内容</label>
+<textarea id="content" placeholder="填写今天的作业（最多 2000 字）"></textarea>
+<label>图片（可选，最多 4 张）</label>
+<input id="files" type="file" accept="image/*" multiple>
+<div class="preview" id="preview"></div>
+<button id="submit">布置作业</button>
+<div class="status" id="status"></div>
+<p class="hint">布置后会自动同步到已绑定的手机，并在晚辅结束后于电脑上弹出展示。</p>
+</div>
+
+<div class="card">
+<h2>今天的作业</h2>
+<div id="todayList"><p>加载中…</p></div>
+</div>
+
 <p style="margin-top:18px">提示：手机 App 可先请求 <code>/api/ping</code> 判断电脑是否在线，再订阅 <code>/api/events</code> 接收实时数据。</p>
-</div></body></html>"""
+</div>
+<script>
+(function(){
+  var images = [];
+  var dateEl = document.getElementById('date');
+  var statusEl = document.getElementById('status');
+  var previewEl = document.getElementById('preview');
+  var filesEl = document.getElementById('files');
+  var btn = document.getElementById('submit');
+  var today = new Date();
+  var pad = function(n){return (n<10?'0':'')+n;};
+  dateEl.value = today.getFullYear()+'-'+pad(today.getMonth()+1)+'-'+pad(today.getDate());
+
+  function renderPreview(){
+    previewEl.innerHTML = '';
+    images.forEach(function(src){
+      var img = document.createElement('img');
+      img.src = src;
+      previewEl.appendChild(img);
+    });
+  }
+  filesEl.addEventListener('change', function(){
+    images = [];
+    var picked = Array.prototype.slice.call(filesEl.files, 0, 4);
+    var pending = picked.length;
+    if (!pending) { renderPreview(); return; }
+    picked.forEach(function(file){
+      var reader = new FileReader();
+      reader.onload = function(){
+        images.push(String(reader.result || ''));
+        pending -= 1;
+        if (pending === 0) renderPreview();
+      };
+      reader.onerror = function(){ pending -= 1; if (pending === 0) renderPreview(); };
+      reader.readAsDataURL(file);
+    });
+  });
+
+  function esc(text){
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  function loadToday(){
+    fetch('/api/homework').then(function(r){ return r.json(); }).then(function(data){
+      var box = document.getElementById('todayList');
+      var items = data.items || [];
+      if (!items.length) { box.innerHTML = '<p>今天还没有布置作业。</p>'; return; }
+      box.innerHTML = items.map(function(it){
+        var imgs = (it.images || []).map(function(src){
+          return '<img src="/'+esc(src)+'">';
+        }).join('');
+        return '<div class="item"><div class="sub">'+esc(it.subject||'作业')+'</div>'+
+          '<div class="body">'+esc(it.content||'')+'</div>'+
+          (imgs ? '<div class="imgs">'+imgs+'</div>' : '')+'</div>';
+      }).join('');
+    }).catch(function(){ document.getElementById('todayList').innerHTML = '<p>读取失败。</p>'; });
+  }
+
+  btn.addEventListener('click', function(){
+    var subject = document.getElementById('subject').value.trim();
+    var content = document.getElementById('content').value.trim();
+    if (!content && images.length === 0) { statusEl.textContent = '请填写作业内容或选择图片'; return; }
+    btn.disabled = true;
+    statusEl.textContent = '正在提交…';
+    fetch('/api/homework', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        date: dateEl.value,
+        subject: subject,
+        content: content,
+        images: images,
+        author: '网页端'
+      })
+    }).then(function(r){ return r.json(); }).then(function(data){
+      btn.disabled = false;
+      if (data.ok) {
+        statusEl.textContent = '✓ 已布置';
+        document.getElementById('content').value = '';
+        filesEl.value = '';
+        images = [];
+        renderPreview();
+        loadToday();
+      } else {
+        statusEl.textContent = '✗ ' + (data.message || '提交失败');
+      }
+    }).catch(function(err){
+      btn.disabled = false;
+      statusEl.textContent = '✗ 提交失败：' + err;
+    });
+  });
+
+  loadToday();
+})();
+</script>
+</body></html>"""
 
 
 class _LanServer(ThreadingHTTPServer):
@@ -570,6 +715,29 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_image(self, name: str):
+        """作业图片：只读 homework_images/ 下的文件。"""
+        path = homework.image_path(name)
+        if path is None:
+            self._send_json({"ok": False, "error": "not found"}, 404)
+            return
+        try:
+            body = path.read_bytes()
+        except OSError:
+            self._send_json({"ok": False, "error": "read failed"}, 500)
+            return
+        ctype = {
+            ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+            ".gif": "image/gif", ".webp": "image/webp",
+        }.get(path.suffix.lower(), "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=3600")
+        self._cors()
+        self.end_headers()
+        self.wfile.write(body)
+
     # ---- 路由 ----
     def do_OPTIONS(self):
         self.send_response(204)
@@ -608,6 +776,13 @@ class _Handler(BaseHTTPRequestHandler):
                 self._serve_events()
             elif path == "/api/approvals/pending":
                 self._send_json({"items": pending_approvals()})
+            elif path == "/api/homework":
+                day = parse_qs(urlsplit(self.path).query).get("date", [""])[0]
+                items = homework.items_for(day) if day else homework.today_items()
+                self._send_json({"type": "homework", "date": day or datetime.now().strftime("%Y-%m-%d"),
+                                 "items": items})
+            elif path.startswith("/homework_images/"):
+                self._send_image(os.path.basename(path))
             elif path == "/api/approvals/status":
                 rid = parse_qs(urlsplit(self.path).query).get("id", [""])[0]
                 self._send_json({"id": rid, "status": approval_status(rid)})
@@ -644,6 +819,19 @@ class _Handler(BaseHTTPRequestHandler):
                 ok = decide_approval(str(payload.get("id") or ""),
                                      bool(payload.get("approve")))
                 self._send_json({"ok": ok}, 200 if ok else 404)
+            elif path == "/api/homework":
+                ok, msg, item = homework.add_homework(
+                    str(payload.get("date") or ""),
+                    str(payload.get("subject") or ""),
+                    str(payload.get("content") or ""),
+                    payload.get("images") or [],
+                    source="web",
+                    author=str(payload.get("author") or "网页端"),
+                )
+                if ok:
+                    _publish("snapshot", snapshot())
+                self._send_json({"ok": ok, "message": msg, "item": item},
+                                200 if ok else 400)
             else:
                 self._send_json({"ok": False, "error": "not found", "path": path}, 404)
         except (BrokenPipeError, ConnectionResetError):

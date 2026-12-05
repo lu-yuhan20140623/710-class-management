@@ -23,7 +23,7 @@ from ui_theme import (  # noqa: F401  —— 保持原有导入路径可用
     BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_COUNTING,
     BG_PREBELL, BG_DANGER, FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_PREBELL,
     FG_DANGER, FG_OK, FG_SUBJECT, enable_high_dpi, work_area, dpi_scale,
-    fit_geometry, center_window, _apply_ttk_theme,
+    fit_geometry, make_free_window, center_window, _apply_ttk_theme,
 )
 from ui_dialogs import (  # noqa: F401  —— 保持原有导入路径可用
     TimeDebugDialog, SettingsDialog, LanDialog, AskPasswordDialog,
@@ -36,8 +36,9 @@ class ScheduleUI:
         self.backend = backend
 
         root.title("课程表 · 七年级10班")
-        # 按 DPI 放大窗口，避免高分屏下界面又小又模糊
+        # 按 DPI 放大窗口，避免高分屏下界面又小又模糊；主界面默认最大化
         fit_geometry(root, 1100, 680, 1000, 600)
+        make_free_window(root)
         root.configure(bg=BG_MAIN)
 
         self._cell_map = {}
@@ -584,9 +585,13 @@ class ScheduleUI:
 
         if not infos:
             menu.add_command(label="（未发现插件）", state="disabled")
-        else:
+
+        # 能直接进入的插件不给开关入口；只有禁用/加载失败的才需要开关
+        switchable = [i for i in infos
+                      if not (i["enabled"] and i["ok"] and i["has_entry"])]
+        if switchable:
             menu.add_command(label="── 插件开关（启用 / 禁用）──", state="disabled")
-        for info in infos:
+        for info in switchable:
             pid = info["id"]
             var = self._plugin_vars.get(pid)
             if var is None:

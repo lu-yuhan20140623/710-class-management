@@ -89,6 +89,24 @@ def fit_geometry(root, width, height, min_width=0, min_height=0):
     root.minsize(mw, mh)
 
 
+def make_free_window(win, maximize: bool = True):
+    """把窗口改为自由窗口（可拖动缩放），默认最大化。"""
+    try:
+        win.resizable(True, True)
+    except tk.TclError:
+        return
+    if not maximize:
+        return
+    try:
+        win.state("zoomed")
+    except tk.TclError:
+        try:
+            wl, wt, wr, wb = work_area(win)
+            win.geometry(f"{wr - wl}x{wb - wt}+{wl}+{wt}")
+        except Exception:
+            pass
+
+
 def center_window(win: tk.Toplevel, parent, width: int, height: int, auto: bool = True):
     """把弹窗居中到父窗口，并按内容实际需要的最小尺寸放大（避免高 DPI 下裁切）。"""
     try:

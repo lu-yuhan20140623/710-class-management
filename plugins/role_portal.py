@@ -17,7 +17,7 @@ from score_records import fmt_delta
 from ui import (
     BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
     FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK,
-    dpi_scale,
+    dpi_scale, make_free_window,
 )
 
 PLUGIN = {
@@ -45,7 +45,7 @@ THEMES = {
 _PORTALS = {}
 
 
-def _place(win, width, height):
+def _place(win, width, height, maximize=False):
     k = dpi_scale(win)
     w, h = int(width * k), int(height * k)
     sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
@@ -53,6 +53,7 @@ def _place(win, width, height):
     x = max(8, (sw - w) // 2)
     y = max(16, (sh - h) // 3)
     win.geometry(f"{w}x{h}+{x}+{y}")
+    make_free_window(win, maximize)
 
 
 def _btn(parent, text, command, primary=False):
@@ -128,7 +129,7 @@ class StudentPortalWindow:
         self.footer.pack(fill=tk.X, padx=20, pady=(4, 8))
 
         self.win.bind("<Escape>", lambda e: self.close())
-        _place(self.win, 1160, 720)
+        _place(self.win, 1160, 720, maximize=True)
         self.show_page(page)
 
     # ---------- 头部 ----------
@@ -707,7 +708,7 @@ class ProfileEditor:
         _btn(footer, "取消", self.win.destroy).pack(side=tk.RIGHT, padx=8)
 
         self.win.bind("<Escape>", lambda e: self.win.destroy())
-        _place(self.win, 580, 470)
+        _place(self.win, 580, 470, maximize=True)
 
     def save(self):
         nickname = self.nickname.get().strip()[:12] or self.profile["nickname"]

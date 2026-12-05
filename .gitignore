@@ -201,6 +201,8 @@ timetable/.platform/
 timetable/.kotlin/
 timetable/local.properties
 timetable/teacher/build/
+timetable/plugin-api/build/
+timetable/sample-plugin/build/
 desktop-kotlin/build/
 desktop-kotlin/.gradle/
 desktop-kotlin/.idea/
@@ -208,6 +210,9 @@ desktop-kotlin/local.properties
 
 # 云同步运行状态（含设备 ID，不入库）
 cloud_status.json
+relay_status.json
+# 历史版本清单快照
+/version_*.json
 
 # 官网后端（Netlify Functions）
 node_modules/

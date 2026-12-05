@@ -115,18 +115,20 @@ class ConnectionManager(
         // 没绑定电脑时也要连官网：电脑端发起的绑定申请要在收件箱里收到
         startCloud(cfg)
 
+        // 任何数据同步都必须先绑定电脑：未绑定时只保持官网在线等待绑定
+        val bound = ApiStore.activeId(ctx).isNotBlank()
         val target = lanCandidate()
-        if (target.isNotBlank()) {
+        if (bound && target.isNotBlank()) {
             Thread({
                 if (probe(target) && running) {
                     switchToLan(target)
-                } else if (!cfg.configured && ApiStore.activeId(ctx).isBlank() &&
-                    running && mode == MODE_NONE
-                ) {
+                } else if (!cfg.configured && running && mode == MODE_NONE) {
                     onStatus("局域网连接失败 · 点此设置", false)
                 }
             }, "lan-probe").apply { isDaemon = true; start() }
-        } else if (!cfg.configured && ApiStore.activeId(ctx).isBlank()) {
+        } else if (!bound) {
+            onStatus("未绑定电脑 · 点此设置", false)
+        } else if (!cfg.configured) {
             onStatus("未连接 · 点此设置电脑地址或云同步", false)
         }
         startProbeLoop()
@@ -253,6 +255,11 @@ class ConnectionManager(
     }
 
     private fun startGiteeLocked(cfg: CloudConfig) {
+        // Gitee 中继没有绑定环节，按“任何同步都必须绑定”的要求，未绑定时不启用
+        if (ApiStore.activeId(ctx).isBlank()) {
+            onStatus("未绑定电脑 · 点此设置", false)
+            return
+        }
         mode = MODE_CLOUD
         cloud = CloudClient(
             cfg = cfg,
@@ -283,6 +290,8 @@ class ConnectionManager(
                 }
                 if (!running) return@Thread
                 if (mode == MODE_LAN) continue
+                // 未绑定电脑时不做任何同步（包括局域网直连）
+                if (ApiStore.activeId(ctx).isBlank()) continue
                 val target = lanCandidate()
                 if (target.isNotBlank() && probe(target)) switchToLan(target)
             }

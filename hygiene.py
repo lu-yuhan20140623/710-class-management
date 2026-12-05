@@ -3,15 +3,15 @@
 - 卫生扣分记到每个学生头上，数据单独存放在 hygiene_data.txt（不进学生积分）
 - 统计按小组汇总，点击小组可查看组员明细与每条记录
 - 条形图单向（只有扣分），饼图统计扣分理由分布
-- 每天中午 12:00 由后台进程自动归档并重置；每天第一次开机全屏展示
-- 周一上午同时展示“上周积分（按小组）”与“卫生（按小组）”，一左一右
+- 每天中午 12:00 由后台进程自动归档并重置；每次开机（进入身份选择前）展示
+- 展示内容为“前一工作日”（上次开机那天）的卫生统计；跨周时同时展示上周小组积分
 """
 
 import json
 import sys
 import tkinter as tk
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -433,33 +433,81 @@ def show_points_report(parent, geometry: str | None = None):
     return _build_report(parent, "⭐ 小组积分", subtitle, items, "points", geometry)
 
 
-def maybe_show_first_boot_report(parent) -> None:
-    """每天第一次开机展示卫生统计；周一开机同时展示上周积分，两者并排。
+def _load_boot_state() -> dict:
+    state = _load_json(BOOT_STATE, {})
+    return state if isinstance(state, dict) else {}
 
-    没有数据时也会弹窗，并在报表里写明原因，避免用户以为没触发。
-    """
-    today = date.today().strftime("%Y-%m-%d")
+
+def _save_boot_state(state: dict) -> None:
     try:
-        state = _load_json(BOOT_STATE, {})
-        if not isinstance(state, dict):
-            state = {}
-        if state.get("last_boot_date") == today:
-            return
-        state["last_boot_date"] = today
         BOOT_STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
 
-    if datetime.now().weekday() == 0:
-        # 周一：积分统计（左）+ 卫生统计（右）并排
+
+def boot_report_plan() -> dict | None:
+    """判断本次开机要不要弹统计，并把这次开机写进历史。
+
+    返回 None 表示今天已经开过机（不重复弹）；否则返回
+    {"day": 前一工作日, "points": 是否同时展示上周积分}。
+
+    “前一工作日”不按星期几推算（有调休），而是取上一次真正开机的日期：
+    中间一次都没开过机，说明中间没上课，上次开机那天就是前一工作日。
+    """
+    today = date.today()
+    today_str = today.isoformat()
+    state = _load_boot_state()
+    last = str(state.get("last_boot_date") or "")
+    dates = state.get("boot_dates")
+    if not isinstance(dates, list):
+        dates = []
+    if today_str not in dates:
+        dates.append(today_str)
+    state["boot_dates"] = dates[-90:]
+    state["last_boot_date"] = today_str
+    state["last_boot_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _save_boot_state(state)
+
+    if not last or last == today_str:
+        return None
+    try:
+        prev = date.fromisoformat(last)
+    except ValueError:
+        return None
+    # 跨过本周一才需要展示上周积分（周末/调休连休后开机也适用）
+    this_monday = today - timedelta(days=today.weekday())
+    return {"day": last, "points": prev < this_monday}
+
+
+def maybe_show_boot_report(parent) -> bool:
+    """开机（进入身份选择前）展示统计报表，阻塞到用户关闭后返回。
+
+    - 卫生：展示“前一工作日”（上次开机那天）的扣分统计
+    - 跨周：左右并排再展示上周小组积分
+    没有数据也会弹窗并说明原因；今天已开过机则直接返回 False。
+    """
+    plan = boot_report_plan()
+    if not plan:
+        return False
+
+    day = plan["day"]
+    windows = []
+    if plan["points"]:
         sw = parent.winfo_screenwidth()
         sh = parent.winfo_screenheight()
         half = sw // 2
-        show_points_report(parent, geometry=f"{half}x{sh}+0+0")
-        show_daily_report(parent, geometry=f"{sw - half}x{sh}+{half}+0")
+        windows.append(show_points_report(parent, geometry=f"{half}x{sh}+0+0"))
+        windows.append(show_daily_report(parent, day=day,
+                                         geometry=f"{sw - half}x{sh}+{half}+0"))
     else:
-        # 其他日子：每天一次卫生统计
-        show_daily_report(parent)
+        windows.append(show_daily_report(parent, day=day))
+
+    for win in windows:
+        try:
+            parent.wait_window(win)
+        except tk.TclError:
+            break
+    return True
 
 
 # ===================== 卫生管理窗口 =====================

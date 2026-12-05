@@ -51,6 +51,7 @@ class ScheduleEditor:
         self.win.configure(bg=theme.BG_MAIN)
         self.win.geometry("900x560")
         self.win.minsize(760, 480)
+        theme.make_free_window(self.win)
         self.cells = {}
         self._build()
 

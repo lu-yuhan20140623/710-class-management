@@ -3,11 +3,12 @@
 ; 生成 Setup.exe 安装程序
 ; ============================================================
 #define MyAppName "课程表"
-#define MyAppVersion "2.3.3"
+#define MyAppVersion "2.5.0"
 #define MyAppPublisher "七年级10班"
 #define MyAppExeName "ClassSchedule.exe"
 #define MyBackendName "ClassSchedule_Backend.exe"
 #define MyOverlayName "ClassSchedule_Overlay.exe"
+#define MyHomeworkName "ClassSchedule_Homework.exe"
 #define MyBallName "ClassSchedule_Ball.exe"
 #define MyAppRegName "ClassSchedule"
 
@@ -49,6 +50,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Source: "dist\{#MyAppExeName}";         DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\{#MyBackendName}";        DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\{#MyOverlayName}";        DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\{#MyHomeworkName}";       DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\{#MyBallName}";           DestDir: "{app}"; Flags: ignoreversion
 ; 四个 EXE 共用的 Python 运行时，只打包一份
 Source: "dist\_internal\*";             DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -97,6 +99,7 @@ begin
   Exec('taskkill.exe', '/F /IM ClassSchedule.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Backend.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Overlay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM ClassSchedule_Homework.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Ball.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(600);
   Result := True;
@@ -112,6 +115,7 @@ begin
   Exec('taskkill.exe', '/F /IM ClassSchedule.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Backend.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Overlay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM ClassSchedule_Homework.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Ball.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(500);
 end;

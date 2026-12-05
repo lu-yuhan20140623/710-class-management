@@ -39,9 +39,12 @@ APP_FILES = [
     "ui.py",
     "ui_theme.py",
     "ui_dialogs.py",
+    "html_view.py",
     "backend.py",
     "backend_service.py",
     "overlay_window.py",
+    "homework_overlay.py",
+    "homework.py",
     "schedule_core.py",
     "auth.py",
     "autostart.py",
@@ -82,11 +85,16 @@ DATA_FILES = [
     "group_data.txt",
 ]
 
+# 已改为官网插件市场在线安装的插件，不随安装包发布
+PLUGIN_EXCLUDE = {"schedule_editor.py", "time_table_editor.py",
+                  "universe_geo.py", "universe_geo"}
+
 # (exe 名, 启动器, 是否隐藏控制台) —— 全部窗口模式，不弹黑色控制台
 SPECS = [
     ("ClassSchedule", "launcher_main.py", True),
     ("ClassSchedule_Backend", "launcher_backend.py", True),
     ("ClassSchedule_Overlay", "launcher_overlay.py", True),
+    ("ClassSchedule_Homework", "launcher_homework.py", True),
     ("ClassSchedule_Ball", "launcher_ball.py", True),
 ]
 
@@ -227,9 +235,16 @@ def main():
         plugin_dst = DIST / "plugins"
         if plugin_dst.exists():
             shutil.rmtree(plugin_dst)
-        shutil.copytree(plugin_src, plugin_dst,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "data"))
-        print(f"  发布插件：{len(list(plugin_dst.rglob('*.py')))} 个文件")
+
+        def _ignore_plugins(dirname, names):
+            ignored = {n for n in names if n in ("__pycache__", "data") or n.endswith(".pyc")}
+            if Path(dirname).resolve() == plugin_src.resolve():
+                ignored |= {n for n in names if n in PLUGIN_EXCLUDE}
+            return ignored
+
+        shutil.copytree(plugin_src, plugin_dst, ignore=_ignore_plugins)
+        print(f"  发布插件：{len(list(plugin_dst.rglob('*.py')))} 个文件"
+              f"（排除市场插件 {', '.join(sorted(PLUGIN_EXCLUDE))}）")
 
     # 默认名单：目标目录已有数据时不覆盖，避免升级冲掉真实积分
     for name in DATA_FILES:
