@@ -26,6 +26,9 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
+# 重启/静默安装用的 cmd 一律不开控制台窗口（否则会闪一个 ping 的黑框）
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 import tkinter as tk
 from tkinter import messagebox
 
@@ -77,7 +80,7 @@ def _relaunch_main(delay: int = 3):
     cmd = f'cmd /c ping -n {delay} 127.0.0.1 >nul & start "" "{exe}"'
     try:
         subprocess.Popen(cmd, shell=True, cwd=str(exe.parent),
-                         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+                         creationflags=_NO_WINDOW)
     except Exception as e:
         print(f"[课程表] 重启失败：{e}")
 
@@ -110,7 +113,7 @@ def _apply_pending_update(pending: dict) -> tuple:
                f'start "" "{backend_exe}" & start "" "{exe}"')
         try:
             subprocess.Popen(cmd, shell=True, cwd=str(exe.parent),
-                             creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+                             creationflags=_NO_WINDOW)
         except Exception as e:
             return False, f"启动安装程序失败：{e}"
         update_checker.clear_pending()

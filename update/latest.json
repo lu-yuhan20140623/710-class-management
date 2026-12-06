@@ -1,9 +1,9 @@
 {
-  "version": "2.5.5",
+  "version": "2.5.6",
   "published_at": "2026-12-06",
-  "previous_version": "2.5.4",
+  "previous_version": "2.5.5",
   "exe_changed": true,
-  "notes": "教师端悬浮球菜单和「查看信息」新增「查看作业」入口，随时可查看当天作业；晚辅结束后的作业弹窗改为默认全屏显示。",
+  "notes": "自动更新安装时不再弹出 cmd/ping 黑色控制台窗口，安装与重启全程在后台完成。",
   "site": {
     "android_version": "1.3.2",
     "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.2/ClassSchedule_Android_1.3.2.apk",
@@ -13,6 +13,7 @@
     "hero_badge": "自动更新带进度条，手机可直接安装",
     "term": "2026–2027 第一学期",
     "versions": [
+      "2.5.6",
       "2.5.5",
       "2.5.4",
       "2.5.3",
@@ -45,9 +46,9 @@
       "更早"
     ]
   },
-  "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.5.5",
+  "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.5.6",
   "setup": {
-    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.5/ClassSchedule_Setup_2.5.5.exe",
-    "sha256": "EBB2A209EFCE732042D74015216A14B038B9233DBB4CF9C88FB7EF01F548C21D"
+    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.6/ClassSchedule_Setup_2.5.6.exe",
+    "sha256": "D8ADDEC08B7C2DE8450306495A1F5D07849CAE2E1CD3A42253FA6E2439D3AB5E"
   }
 }
