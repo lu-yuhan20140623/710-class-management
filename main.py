@@ -106,7 +106,7 @@ def _apply_pending_update(pending: dict) -> tuple:
         exe = Path(sys.executable)
         backend_exe = exe.parent / "ClassSchedule_Backend.exe"
         cmd = (f'cmd /c ping -n 4 127.0.0.1 >nul & '
-               f'start /wait "" "{path}" /SILENT /CLOSEAPPLICATIONS /NORESTART & '
+               f'start /wait "" "{path}" /VERYSILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS /NORESTART & '
                f'start "" "{backend_exe}" & start "" "{exe}"')
         try:
             subprocess.Popen(cmd, shell=True, cwd=str(exe.parent),
@@ -132,13 +132,26 @@ def _apply_pending_update(pending: dict) -> tuple:
     return ok, msg
 
 
+def _hide_close_button(win):
+    """去掉标题栏关闭按钮（保留最小化）；任务栏关闭仍会发 WM_CLOSE 走取消逻辑。"""
+    try:
+        import ctypes
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
+        menu = ctypes.windll.user32.GetSystemMenu(hwnd, False)
+        if menu:
+            ctypes.windll.user32.DeleteMenu(menu, 0xF060, 0x00000000)  # SC_CLOSE
+            ctypes.windll.user32.DrawMenuBar(hwnd)
+    except Exception:
+        pass
+
+
 def _download_with_progress(root, manifest: dict, version: str) -> tuple:
-    """下载更新并显示进度条；超时或失败返回 (False, 原因)。"""
+    """下载更新并显示进度条；只保留最小化与取消，取消后保留断点。"""
     import queue
     from tkinter import ttk
 
     win = tk.Toplevel(root)
-    win.title("正在更新")
+    win.title(f"正在下载课程表 {version}")
     win.configure(bg="#141422")
     win.resizable(False, False)
     tk.Label(win, text=f"正在下载课程表 {version}…", bg="#141422", fg="#e8e8f0",
@@ -149,8 +162,31 @@ def _download_with_progress(root, manifest: dict, version: str) -> tuple:
     bar.start(12)
     tip = tk.Label(win, text="正在连接下载服务器…", bg="#141422", fg="#9a9ab0",
                    font=("Microsoft YaHei UI", 9))
-    tip.pack(padx=40, pady=(0, 24))
+    tip.pack(padx=40, pady=(0, 14))
+    cancelled = threading.Event()
+
+    def request_cancel():
+        if cancelled.is_set():
+            return
+        cancelled.set()
+        try:
+            cancel_btn.config(state="disabled", text="正在取消…")
+            tip.config(text="已暂停下载，已下载部分会保留，下次启动可继续")
+        except tk.TclError:
+            pass
+
+    btn_bar = tk.Frame(win, bg="#141422")
+    btn_bar.pack(fill="x", padx=40, pady=(0, 20))
+    cancel_btn = tk.Button(btn_bar, text="取消", command=request_cancel,
+                           bg="#2a2a3e", fg="#e8e8f0", activebackground="#3a3a52",
+                           activeforeground="#ffffff", relief="flat",
+                           font=("Microsoft YaHei UI", 9), padx=18, pady=4,
+                           cursor="hand2")
+    cancel_btn.pack(side="right")
+    # 点 X、Alt+F4、任务栏“关闭”都只触发取消，不直接关闭进程
+    win.protocol("WM_DELETE_WINDOW", request_cancel)
     win.update_idletasks()
+    _hide_close_button(win)
     sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
     win.geometry(f"+{(sw - win.winfo_reqwidth()) // 2}+{(sh - win.winfo_reqheight()) // 3}")
 
@@ -162,7 +198,8 @@ def _download_with_progress(root, manifest: dict, version: str) -> tuple:
 
     def worker():
         try:
-            result["r"] = update_checker.prepare(manifest, progress=on_progress)
+            result["r"] = update_checker.prepare(
+                manifest, progress=on_progress, should_cancel=cancelled.is_set)
         except Exception as exc:
             result["r"] = (False, f"下载失败：{exc}")
         events.put(None)
@@ -215,44 +252,63 @@ def _download_with_progress(root, manifest: dict, version: str) -> tuple:
     return result.get("r", (False, "下载被中断"))
 
 
-def _show_update_error(root, msg: str, release_url: str):
-    """更新失败：可重试下载，或打开发布页手动安装。"""
-    retry = messagebox.askretrycancel(
-        "自动更新失败",
-        f"{msg}\n\n点「重试」重新下载；点「取消」打开发布页手动下载安装包。",
-        parent=root)
-    if not retry:
-        webbrowser.open(release_url or update_checker.manual_download_hint())
-        return
+def _show_update_error(root, msg: str, release_url: str) -> bool:
+    """更新失败：重试会真正重新下载（支持断点续传）。
 
-    def worker():
+    返回 True 表示已进入安装/重启流程，调用方应立即退出。
+    """
+    while True:
+        retry = messagebox.askretrycancel(
+            "自动更新失败",
+            f"{msg}\n\n点「重试」继续下载（支持断点续传）；点「取消」打开发布页手动下载。",
+            parent=root)
+        if not retry:
+            webbrowser.open(release_url or update_checker.manual_download_hint())
+            return False
+
+        try:
+            root.config(cursor="watch")
+            root.update_idletasks()
+        except tk.TclError:
+            pass
         try:
             manifest = update_checker.check(force=True)
             err = "" if manifest else "暂时没有可用的新版本"
         except Exception as exc:
-            manifest, err = None, f"重新下载失败：{exc}"
+            manifest, err = None, f"重新检查更新失败：{exc}"
+        finally:
+            try:
+                root.config(cursor="")
+            except tk.TclError:
+                pass
+        if not manifest:
+            msg = err
+            continue
 
-        def start():
-            if not manifest:
-                messagebox.showerror("自动更新失败", err, parent=root)
-                return
-            ok, text = _download_with_progress(
-                root, manifest, str(manifest.get("version", "")))
-            if not ok:
-                messagebox.showerror("自动更新失败", text, parent=root)
-                return
-            pending = update_checker.load_pending()
-            ok2, msg2 = _apply_pending_update(pending) if pending else (False, "下载结果丢失")
-            if ok2:
-                print(f"[课程表] {msg2}")
-                root.destroy()
-                _restart_after_update(pending)
-            else:
-                _show_update_error(root, msg2, update_checker.manual_download_hint(pending))
+        ok, text = _download_with_progress(
+            root, manifest, str(manifest.get("version", "")))
+        if not ok:
+            if text == update_checker.CANCEL_MESSAGE:
+                return False
+            msg = text
+            continue
 
-        root.after(0, start)
-
-    threading.Thread(target=worker, daemon=True).start()
+        pending = update_checker.load_pending()
+        if not pending:
+            msg = "下载结果丢失"
+            continue
+        # 重试路径没有外部 backend 对象，先按 PID 结束后台，避免安装时文件被占用
+        try:
+            autostart.stop_backend()
+        except Exception:
+            pass
+        ok2, msg2 = _apply_pending_update(pending)
+        if ok2:
+            print(f"[课程表] {msg2}")
+            root.destroy()
+            _restart_after_update(pending)
+            return True
+        msg = msg2
 
 
 def _boot_update(root, backend) -> bool:
@@ -273,7 +329,8 @@ def _boot_update(root, backend) -> bool:
             _restart_after_update(pending)
             return True
         update_checker.clear_pending()
-        _show_update_error(root, msg, update_checker.manual_download_hint())
+        if _show_update_error(root, msg, update_checker.manual_download_hint()):
+            return True
         return False
 
     try:
@@ -295,12 +352,16 @@ def _boot_update(root, backend) -> bool:
 
     ok, msg = _download_with_progress(root, manifest, version)
     if not ok:
-        _show_update_error(root, msg, update_checker.manual_download_hint())
+        if msg == update_checker.CANCEL_MESSAGE:
+            return False
+        if _show_update_error(root, msg, update_checker.manual_download_hint()):
+            return True
         return False
 
     downloaded = update_checker.load_pending()
     if not downloaded:
-        _show_update_error(root, "更新文件丢失，请重试", update_checker.manual_download_hint())
+        if _show_update_error(root, "更新文件丢失，请重试", update_checker.manual_download_hint()):
+            return True
         return False
     ok, msg = _apply_pending_update(downloaded)
     if ok:
@@ -309,7 +370,8 @@ def _boot_update(root, backend) -> bool:
         root.destroy()
         _restart_after_update(downloaded)
         return True
-    _show_update_error(root, msg, update_checker.manual_download_hint(downloaded))
+    if _show_update_error(root, msg, update_checker.manual_download_hint(downloaded)):
+        return True
     return False
 
 
