@@ -234,13 +234,13 @@ def kill_ball():
 
 # ---------- 自动更新（开机自启时检查） ----------
 def _update_worker():
-    """开机强制检查一次，之后每 6 小时检查；提前下载，失败只记日志。"""
+    """开机检查一次，之后每 6 小时检查；只检查不下载，下载由主界面显示进度。"""
     first = True
     while running:
         try:
-            ok, msg = update_checker.auto_check_background(force=first)
-            if ok:
-                log(f"更新：{msg}")
+            manifest = update_checker.check(force=first)
+            if manifest:
+                log(f"发现新版本 {manifest.get('version')}")
         except Exception as e:
             log(f"更新检查异常: {e}")
         first = False

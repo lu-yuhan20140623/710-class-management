@@ -25,8 +25,10 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -36,6 +38,7 @@ REPO = "lu-yuhan20140623/710"
 MANIFEST_URL = f"https://gitee.com/{REPO}/raw/master/update/latest.json"
 CHECK_INTERVAL = 6 * 3600      # 每 6 小时最多检查一次
 HTTP_TIMEOUT = 10
+DOWNLOAD_TIMEOUT = 300         # 单次下载总时限（秒），超时按失败处理
 MAX_DOWNLOAD = 300 * 1024 * 1024
 
 
@@ -176,16 +179,36 @@ def choose_kind(manifest: dict) -> str | None:
 
 
 # ---------------- 下载 ----------------
-def _download(url: str, dest: Path, expect_sha: str) -> tuple:
-    if expect_sha and len(expect_sha) != 64:
+def _report(progress, done: int, total: int):
+    """把下载进度回调给界面；回调异常不能影响下载本身。"""
+    if not progress:
+        return
+    try:
+        progress(done, total)
+    except Exception:
+        pass
+
+
+def _download(url: str, dest: Path, expect_sha: str, progress=None) -> tuple:
+    # 清单里的 sha256 可能是大写（Gitee 发布页显示的格式），统一转小写再比较
+    expect = (expect_sha or "").strip().lower()
+    if expect and len(expect) != 64:
         return False, "清单里的 sha256 无效（可能还没上传附件）"
     tmp = dest.with_suffix(dest.suffix + ".part")
     got = hashlib.sha256()
     size = 0
+    deadline = time.time() + DOWNLOAD_TIMEOUT
     try:
         req = urllib.request.Request(url, headers={"User-Agent": f"ClassSchedule/{VERSION}"})
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp, open(tmp, "wb") as f:
+            try:
+                total = int(resp.headers.get("Content-Length") or 0)
+            except (TypeError, ValueError):
+                total = 0
+            _report(progress, 0, total)
             while True:
+                if time.time() > deadline:
+                    raise TimeoutError("超过 5 分钟仍未下载完成")
                 chunk = resp.read(1 << 16)
                 if not chunk:
                     break
@@ -194,10 +217,27 @@ def _download(url: str, dest: Path, expect_sha: str) -> tuple:
                     raise RuntimeError("安装包超过 300MB，已中止")
                 got.update(chunk)
                 f.write(chunk)
-        if expect_sha and got.hexdigest() != expect_sha:
+                _report(progress, size, total)
+        if expect and got.hexdigest() != expect:
             raise RuntimeError("sha256 校验失败，文件可能损坏")
         os.replace(tmp, dest)
         return True, ""
+    except (socket.timeout, TimeoutError) as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        detail = str(exc) or "连接超时"
+        return False, f"下载超时（{detail}），请检查网络后重试"
+    except urllib.error.URLError as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, (socket.timeout, TimeoutError)):
+            return False, "下载超时（连接中断），请检查网络后重试"
+        return False, str(exc)
     except Exception as exc:
         try:
             tmp.unlink(missing_ok=True)
@@ -206,8 +246,11 @@ def _download(url: str, dest: Path, expect_sha: str) -> tuple:
         return False, str(exc)
 
 
-def prepare(manifest: dict) -> tuple:
-    """按清单下载合适的更新文件，并写入 pending.json。"""
+def prepare(manifest: dict, progress=None) -> tuple:
+    """按清单下载合适的更新文件，并写入 pending.json。
+
+    progress(done, total)：下载进度回调，total 为 0 表示服务器未提供大小。
+    """
     kind = choose_kind(manifest)
     if not kind:
         return False, "清单里没有可用的下载地址"
@@ -215,13 +258,14 @@ def prepare(manifest: dict) -> tuple:
     version = str(manifest["version"])
     suffix = ".zip" if kind == "renew" else ".exe"
     dest = updates_dir() / f"{version}_{kind}{suffix}"
-    if dest.exists() and sha256_file(dest) == item.get("sha256"):
+    want = (item.get("sha256") or "").strip().lower()
+    if dest.exists() and sha256_file(dest) == want:
         ok, err = True, ""
     else:
-        ok, err = _download(item["url"], dest, item.get("sha256", ""))
+        ok, err = _download(item["url"], dest, item.get("sha256", ""), progress)
         if not ok and item.get("fallback_url"):
             # 主通道（Gitee Release）没找到对应版本或下载失败，退回官网自建下载
-            ok, err = _download(item["fallback_url"], dest, item.get("sha256", ""))
+            ok, err = _download(item["fallback_url"], dest, item.get("sha256", ""), progress)
     if not ok:
         return False, f"下载{('补丁' if kind == 'renew' else '安装包')}失败：{err}"
     _write_json(pending_path(), {
