@@ -132,6 +132,89 @@ def _apply_pending_update(pending: dict) -> tuple:
     return ok, msg
 
 
+def _download_with_progress(root, manifest: dict, version: str) -> tuple:
+    """下载更新并显示进度条；超时或失败返回 (False, 原因)。"""
+    import queue
+    from tkinter import ttk
+
+    win = tk.Toplevel(root)
+    win.title("正在更新")
+    win.configure(bg="#141422")
+    win.resizable(False, False)
+    tk.Label(win, text=f"正在下载课程表 {version}…", bg="#141422", fg="#e8e8f0",
+             font=("Microsoft YaHei UI", 12)).pack(padx=40, pady=(26, 8))
+    bar = ttk.Progressbar(win, orient="horizontal", length=340,
+                          mode="indeterminate", maximum=100)
+    bar.pack(padx=40, pady=(0, 10))
+    bar.start(12)
+    tip = tk.Label(win, text="正在连接下载服务器…", bg="#141422", fg="#9a9ab0",
+                   font=("Microsoft YaHei UI", 9))
+    tip.pack(padx=40, pady=(0, 24))
+    win.update_idletasks()
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    win.geometry(f"+{(sw - win.winfo_reqwidth()) // 2}+{(sh - win.winfo_reqheight()) // 3}")
+
+    events = queue.Queue()
+    result = {}
+
+    def on_progress(done: int, total: int):
+        events.put((done, total))
+
+    def worker():
+        try:
+            result["r"] = update_checker.prepare(manifest, progress=on_progress)
+        except Exception as exc:
+            result["r"] = (False, f"下载失败：{exc}")
+        events.put(None)
+
+    def poll():
+        try:
+            if not win.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        latest = None
+        finished = False
+        while True:
+            try:
+                item = events.get_nowait()
+            except queue.Empty:
+                break
+            if item is None:
+                finished = True
+                break
+            latest = item
+        if latest:
+            done, total = latest
+            if total > 0:
+                pct = max(0, min(100, done * 100 // total))
+                try:
+                    if str(bar.cget("mode")) != "determinate":
+                        bar.stop()
+                        bar.configure(mode="determinate")
+                except tk.TclError:
+                    return
+                bar["value"] = pct
+                tip.config(text=f"{done / 1048576:.1f} / {total / 1048576:.1f} MB（{pct}%）")
+            else:
+                tip.config(text=f"已下载 {done / 1048576:.1f} MB")
+        if finished:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+            return
+        win.after(100, poll)
+
+    threading.Thread(target=worker, name="boot-update", daemon=True).start()
+    win.after(100, poll)
+    try:
+        root.wait_window(win)
+    except tk.TclError:
+        pass
+    return result.get("r", (False, "下载被中断"))
+
+
 def _show_update_error(root, msg: str, release_url: str):
     """更新失败：可重试下载，或打开发布页手动安装。"""
     retry = messagebox.askretrycancel(
@@ -145,13 +228,18 @@ def _show_update_error(root, msg: str, release_url: str):
     def worker():
         try:
             manifest = update_checker.check(force=True)
-            ok, text = (False, "暂时没有可用的新版本") if not manifest else update_checker.prepare(manifest)
+            err = "" if manifest else "暂时没有可用的新版本"
         except Exception as exc:
-            ok, text = False, f"重新下载失败：{exc}"
+            manifest, err = None, f"重新下载失败：{exc}"
 
-        def done():
+        def start():
+            if not manifest:
+                messagebox.showerror("自动更新失败", err, parent=root)
+                return
+            ok, text = _download_with_progress(
+                root, manifest, str(manifest.get("version", "")))
             if not ok:
-                messagebox.showerror("重试失败", text, parent=root)
+                messagebox.showerror("自动更新失败", text, parent=root)
                 return
             pending = update_checker.load_pending()
             ok2, msg2 = _apply_pending_update(pending) if pending else (False, "下载结果丢失")
@@ -162,7 +250,7 @@ def _show_update_error(root, msg: str, release_url: str):
             else:
                 _show_update_error(root, msg2, update_checker.manual_download_hint(pending))
 
-        root.after(0, done)
+        root.after(0, start)
 
     threading.Thread(target=worker, daemon=True).start()
 
@@ -205,38 +293,7 @@ def _boot_update(root, backend) -> bool:
     if not messagebox.askyesno("发现新版本", text, parent=root):
         return False
 
-    # 下载期间显示等待窗口，避免开机长时间无反馈
-    wait = tk.Toplevel(root)
-    wait.title("正在更新")
-    wait.configure(bg="#141422")
-    wait.resizable(False, False)
-    tk.Label(wait, text=f"正在下载课程表 {version}…", bg="#141422", fg="#e8e8f0",
-             font=("Microsoft YaHei UI", 12)).pack(padx=40, pady=(26, 8))
-    tk.Label(wait, text="下载完成后会自动安装并重启", bg="#141422", fg="#9a9ab0",
-             font=("Microsoft YaHei UI", 9)).pack(padx=40, pady=(0, 24))
-    wait.update_idletasks()
-    sw, sh = wait.winfo_screenwidth(), wait.winfo_screenheight()
-    wait.geometry(f"+{(sw - wait.winfo_reqwidth()) // 2}+{(sh - wait.winfo_reqheight()) // 3}")
-
-    result = {}
-
-    def worker():
-        try:
-            result["r"] = update_checker.prepare(manifest)
-        except Exception as exc:
-            result["r"] = (False, f"下载失败：{exc}")
-        try:
-            root.after(0, wait.destroy)
-        except Exception:
-            pass
-
-    threading.Thread(target=worker, name="boot-update", daemon=True).start()
-    try:
-        root.wait_window(wait)
-    except tk.TclError:
-        pass
-
-    ok, msg = result.get("r", (False, "下载被中断"))
+    ok, msg = _download_with_progress(root, manifest, version)
     if not ok:
         _show_update_error(root, msg, update_checker.manual_download_hint())
         return False
