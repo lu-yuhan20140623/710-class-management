@@ -40,6 +40,7 @@ CHECK_INTERVAL = 6 * 3600      # 每 6 小时最多检查一次
 HTTP_TIMEOUT = 10
 DOWNLOAD_TIMEOUT = 300         # 单次下载总时限（秒），超时按失败处理
 MAX_DOWNLOAD = 300 * 1024 * 1024
+CANCEL_MESSAGE = "已取消下载"   # 下载窗口点“取消”时返回，已下部分保留供续传
 
 
 # ---------------- 路径 ----------------
@@ -189,67 +190,82 @@ def _report(progress, done: int, total: int):
         pass
 
 
-def _download(url: str, dest: Path, expect_sha: str, progress=None) -> tuple:
+def _download(url: str, dest: Path, expect_sha: str, progress=None,
+              should_cancel=None) -> tuple:
+    """下载到 dest，支持断点续传；用户取消时保留 .part 供下次继续。"""
     # 清单里的 sha256 可能是大写（Gitee 发布页显示的格式），统一转小写再比较
     expect = (expect_sha or "").strip().lower()
     if expect and len(expect) != 64:
         return False, "清单里的 sha256 无效（可能还没上传附件）"
     tmp = dest.with_suffix(dest.suffix + ".part")
-    got = hashlib.sha256()
-    size = 0
+    existing = tmp.stat().st_size if tmp.exists() else 0
     deadline = time.time() + DOWNLOAD_TIMEOUT
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": f"ClassSchedule/{VERSION}"})
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp, open(tmp, "wb") as f:
+        headers = {"User-Agent": f"ClassSchedule/{VERSION}"}
+        if existing > 0:
+            headers["Range"] = f"bytes={existing}-"
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            status = getattr(resp, "status", 200)
+            if existing > 0 and status == 206:
+                mode, base = "ab", existing
+            else:
+                mode, base, existing = "wb", 0, 0
             try:
-                total = int(resp.headers.get("Content-Length") or 0)
+                length = int(resp.headers.get("Content-Length") or 0)
             except (TypeError, ValueError):
-                total = 0
-            _report(progress, 0, total)
-            while True:
-                if time.time() > deadline:
-                    raise TimeoutError("超过 5 分钟仍未下载完成")
-                chunk = resp.read(1 << 16)
-                if not chunk:
-                    break
-                size += len(chunk)
-                if size > MAX_DOWNLOAD:
-                    raise RuntimeError("安装包超过 300MB，已中止")
-                got.update(chunk)
-                f.write(chunk)
-                _report(progress, size, total)
-        if expect and got.hexdigest() != expect:
-            raise RuntimeError("sha256 校验失败，文件可能损坏")
+                length = 0
+            total = base + length if length else 0
+            size = base
+            _report(progress, size, total)
+            with open(tmp, mode) as f:
+                while True:
+                    if should_cancel and should_cancel():
+                        return False, CANCEL_MESSAGE
+                    if time.time() > deadline:
+                        raise TimeoutError("超过 5 分钟仍未下载完成")
+                    chunk = resp.read(1 << 16)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > MAX_DOWNLOAD:
+                        tmp.unlink(missing_ok=True)
+                        raise RuntimeError("安装包超过 300MB，已中止")
+                    f.write(chunk)
+                    _report(progress, size, total)
+        if length and size < total:
+            raise RuntimeError("下载不完整，可稍后重试续传")
+        if expect and sha256_file(tmp) != expect:
+            tmp.unlink(missing_ok=True)
+            return False, "sha256 校验失败，文件可能损坏"
         os.replace(tmp, dest)
         return True, ""
-    except (socket.timeout, TimeoutError) as exc:
-        try:
+    except urllib.error.HTTPError as exc:
+        if exc.code == 416 and tmp.exists():
+            # .part 已经和远端一样大：直接校验收尾
+            if not expect or sha256_file(tmp) == expect:
+                os.replace(tmp, dest)
+                return True, ""
             tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
+        return False, f"HTTP {exc.code}"
+    except (socket.timeout, TimeoutError) as exc:
+        # 保留 .part，下次从断点继续
         detail = str(exc) or "连接超时"
         return False, f"下载超时（{detail}），请检查网络后重试"
     except urllib.error.URLError as exc:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
         reason = getattr(exc, "reason", None)
         if isinstance(reason, (socket.timeout, TimeoutError)):
             return False, "下载超时（连接中断），请检查网络后重试"
         return False, str(exc)
     except Exception as exc:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
         return False, str(exc)
 
 
-def prepare(manifest: dict, progress=None) -> tuple:
+def prepare(manifest: dict, progress=None, should_cancel=None) -> tuple:
     """按清单下载合适的更新文件，并写入 pending.json。
 
     progress(done, total)：下载进度回调，total 为 0 表示服务器未提供大小。
+    should_cancel()：返回 True 时中止下载（已下载部分保留，供断点续传）。
     """
     kind = choose_kind(manifest)
     if not kind:
@@ -262,11 +278,15 @@ def prepare(manifest: dict, progress=None) -> tuple:
     if dest.exists() and sha256_file(dest) == want:
         ok, err = True, ""
     else:
-        ok, err = _download(item["url"], dest, item.get("sha256", ""), progress)
-        if not ok and item.get("fallback_url"):
+        ok, err = _download(item["url"], dest, item.get("sha256", ""), progress,
+                            should_cancel)
+        if not ok and err != CANCEL_MESSAGE and item.get("fallback_url"):
             # 主通道（Gitee Release）没找到对应版本或下载失败，退回官网自建下载
-            ok, err = _download(item["fallback_url"], dest, item.get("sha256", ""), progress)
+            ok, err = _download(item["fallback_url"], dest, item.get("sha256", ""),
+                                progress, should_cancel)
     if not ok:
+        if err == CANCEL_MESSAGE:
+            return False, CANCEL_MESSAGE
         return False, f"下载{('补丁' if kind == 'renew' else '安装包')}失败：{err}"
     _write_json(pending_path(), {
         "version": version,
