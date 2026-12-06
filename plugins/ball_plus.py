@@ -158,6 +158,7 @@ def open_quick_panel(ctx):
         ("⏳ 课堂倒计时", lambda: open_countdown(ctx), False),
         ("🏅 班级排行", lambda: open_ranking(ctx), False),
         ("📊 学生积分", lambda: ctx.ball.open_score(), False),
+        ("📋 查看作业", lambda: open_homework_view(ctx), False),
         ("🎨 更换悬浮球皮肤", lambda: choose_skin(ctx), False),
         ("👀 隐藏悬浮球", lambda: ctx.ball.hide(), False),
     ]
@@ -657,6 +658,14 @@ def open_ranking(ctx):
     return _open_singleton("ranking", lambda: RankingWindow(ctx))
 
 
+def open_homework_view(ctx):
+    """查看当天作业：复用晚辅后的作业窗口，改成主程序内普通窗口。"""
+    def factory():
+        from homework_overlay import HomeworkWindow
+        return HomeworkWindow(parent=ctx.app)
+    return _open_singleton("homework", factory)
+
+
 def register(ctx):
     # 默认头像皮肤（用户提供的那张图）
     mascot = ASSET_DIR / "default_ball.png"
@@ -671,6 +680,7 @@ def register(ctx):
     ctx.ball.add_menu("🎲 快捷点名", lambda: open_quick_call(ctx), order=10)
     ctx.ball.add_menu("⏳ 课堂倒计时", lambda: open_countdown(ctx), order=20)
     ctx.ball.add_menu("🏅 班级排行", lambda: open_ranking(ctx), order=30)
+    ctx.ball.add_menu("📋 查看作业", lambda: open_homework_view(ctx), order=40)
     ctx.ball.add_menu("🎨 自定义皮肤…", lambda: choose_skin(ctx), order=80)
     ctx.ball.add_menu("↺ 恢复默认头像", lambda: reset_skin(ctx), order=81)
     ctx.ball.set_click_action(lambda: open_quick_panel(ctx))

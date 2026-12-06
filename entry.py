@@ -722,7 +722,8 @@ class ViewerWindow:
 
         for text, cmd in (("📅 课程表", self._schedule),
                           ("👥 积分（只读）", self._scores),
-                          ("🧹 卫生（只读）", self._hygiene)):
+                          ("🧹 卫生（只读）", self._hygiene),
+                          ("📋 今日作业", self._homework)):
             tk.Button(self.win, text=text, command=cmd, font=(FONT, 12),
                       bg=BG_CELL, fg=FG_TEXT, activebackground=BG_CELL_ALT,
                       activeforeground=FG_TEXT, relief=tk.FLAT, padx=16, pady=12,
@@ -738,6 +739,10 @@ class ViewerWindow:
     def _hygiene(self):
         from hygiene import HygieneWindow
         HygieneWindow(self.win, readonly=True)
+
+    def _homework(self):
+        from homework_overlay import open_homework
+        open_homework(parent=self.win)
 
 
 class ScheduleViewer:
