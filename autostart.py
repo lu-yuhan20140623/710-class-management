@@ -26,6 +26,13 @@ BACKEND_EXE = APP_DIR / "ClassSchedule_Backend.exe"
 PID_FILE = APP_DIR / ".backend.pid"
 
 
+def _no_window_flags() -> int:
+    """子进程不弹出黑色控制台窗口（Windows 专用，其他平台返回 0）。"""
+    if os.name == "nt":
+        return getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return 0
+
+
 # ============================================================
 # 自启动命令
 # ============================================================
@@ -158,7 +165,7 @@ def is_backend_running() -> bool:
             r = subprocess.run(
                 ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                 capture_output=True, text=True, encoding="mbcs", errors="replace",
-                timeout=3,
+                timeout=3, creationflags=_no_window_flags(),
             )
             # 输出第一列是 "xxx"，有值说明存在；"INFO: ..." 开头说明没有
             out = (r.stdout or "").strip()
@@ -195,13 +202,15 @@ def start_backend() -> tuple[bool, str]:
         if getattr(sys, "frozen", False):
             if not BACKEND_EXE.exists():
                 return False, f"后台程序不存在：{BACKEND_EXE}"
-            subprocess.Popen([str(BACKEND_EXE)], cwd=str(APP_DIR))
+            subprocess.Popen([str(BACKEND_EXE)], cwd=str(APP_DIR),
+                             creationflags=_no_window_flags())
         else:
             if not BACKEND_SCRIPT.exists():
                 return False, f"backend_service.py 不存在：{BACKEND_SCRIPT}"
             subprocess.Popen(
                 [_pythonw_true(), str(BACKEND_SCRIPT)],
                 cwd=str(APP_DIR),
+                creationflags=_no_window_flags(),
             )
         # 等 backend 自己写 PID 文件（最权威）
         import time

@@ -38,6 +38,8 @@ else:
 PID_FILE = APP_DIR / ".backend.pid"    # 自己的 PID 文件（可选）
 LOG_FILE = APP_DIR / "backend.log"     # 简易日志
 HOMEWORK_SHOWN = APP_DIR / "homework_shown.json"   # 记录今天是否已弹过作业
+# 子进程一律隐藏控制台，避免启动/结束时闪黑窗
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 # ---------- 日志 ----------
@@ -111,7 +113,8 @@ def ensure_overlay():
         return
     _overlay_last_try = time.time()
     try:
-        overlay_proc = subprocess.Popen(_child_cmd(OVERLAY_SCRIPT), cwd=str(APP_DIR))
+        overlay_proc = subprocess.Popen(_child_cmd(OVERLAY_SCRIPT), cwd=str(APP_DIR),
+                                         creationflags=_NO_WINDOW)
         log(f"overlay 已启动  PID={overlay_proc.pid}")
     except Exception as e:
         log(f"spawn overlay 失败: {e}")
@@ -126,7 +129,7 @@ def kill_overlay():
     try:
         subprocess.run(
             ["taskkill", "/F", "/PID", str(overlay_proc.pid), "/T"],
-            capture_output=True, timeout=5,
+            capture_output=True, timeout=5, creationflags=_NO_WINDOW,
         )
         log(f"overlay 已终止  PID={overlay_proc.pid}")
     except Exception as e:
@@ -172,7 +175,8 @@ def ensure_homework(info: dict):
         return
     _mark_homework_shown(day)
     try:
-        homework_proc = subprocess.Popen(_child_cmd(HOMEWORK_SCRIPT), cwd=str(APP_DIR))
+        homework_proc = subprocess.Popen(_child_cmd(HOMEWORK_SCRIPT), cwd=str(APP_DIR),
+                                         creationflags=_NO_WINDOW)
         log(f"作业窗口已启动  PID={homework_proc.pid}")
     except Exception as e:
         log(f"spawn 作业窗口失败: {e}")
@@ -185,7 +189,7 @@ def kill_homework():
         return
     try:
         subprocess.run(["taskkill", "/F", "/PID", str(homework_proc.pid), "/T"],
-                       capture_output=True, timeout=5)
+                       capture_output=True, timeout=5, creationflags=_NO_WINDOW)
     except Exception:
         pass
     homework_proc = None
@@ -210,7 +214,8 @@ def ensure_ball():
         return
     _ball_last_try = time.time()
     try:
-        ball_proc = subprocess.Popen(_child_cmd(BALL_SCRIPT), cwd=str(APP_DIR))
+        ball_proc = subprocess.Popen(_child_cmd(BALL_SCRIPT), cwd=str(APP_DIR),
+                                     creationflags=_NO_WINDOW)
         log(f"ball 已启动  PID={ball_proc.pid}")
     except Exception as e:
         log(f"spawn ball 失败: {e}")
@@ -224,7 +229,7 @@ def kill_ball():
     try:
         subprocess.run(
             ["taskkill", "/F", "/PID", str(ball_proc.pid), "/T"],
-            capture_output=True, timeout=5,
+            capture_output=True, timeout=5, creationflags=_NO_WINDOW,
         )
         log(f"ball 已终止  PID={ball_proc.pid}")
     except Exception as e:

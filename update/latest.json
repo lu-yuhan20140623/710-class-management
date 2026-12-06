@@ -1,9 +1,9 @@
 {
-  "version": "2.5.2",
+  "version": "2.5.3",
   "published_at": "2026-12-06",
-  "previous_version": "2.5.1",
+  "previous_version": "2.5.2",
   "exe_changed": true,
-  "notes": "自动更新下载时显示进度条，超时或失败会提示「自动更新失败」并可重试；修复 SHA256 大小写不一致导致更新包校验失败的问题。手机端新增 App 内下载 APK 并显示进度条，下载完成后直接安装。",
+  "notes": "启动时不再连续闪出 3 个命令行窗口：后台进程探活、组件拉起与结束全部隐藏控制台，界面打开更干净。",
   "site": {
     "android_version": "1.3.2",
     "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.2/ClassSchedule_Android_1.3.2.apk",
@@ -13,6 +13,7 @@
     "hero_badge": "自动更新带进度条，手机可直接安装",
     "term": "2026–2027 第一学期",
     "versions": [
+      "2.5.3",
       "2.5.2",
       "2.5.1",
       "2.5.0",
@@ -42,9 +43,9 @@
       "更早"
     ]
   },
-  "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.5.2",
+  "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.5.3",
   "setup": {
-    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.2/ClassSchedule_Setup_2.5.2.exe",
-    "sha256": "43F214E7760BC033E2D0CEC8C097E20AE4FA925370D9B82B1AD9A55A2D3F8BB1"
+    "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.3/ClassSchedule_Setup_2.5.3.exe",
+    "sha256": "5349570E99D0D6555A0E90D5017A11E7CAA7D2C062AF53C963844263D5E303BA"
   }
 }
