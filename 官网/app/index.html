@@ -122,6 +122,12 @@
   .chk input{width:16px;height:16px;accent-color:var(--blue);margin:0}
   .fld{display:block;margin:12px 0 0;font-size:12px;color:var(--muted)}
   .fld input{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-family:inherit;color:var(--ink)}
+  .fld textarea{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-family:inherit;color:var(--ink);min-height:86px;resize:vertical}
+  #hwImages{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  #hwImages img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+  .hw-sent{border-top:1px solid var(--line);padding:8px 0}
+  .hw-sent:first-child{border-top:0}
+  .hw-sent .meta{color:var(--muted);font-size:11px;margin-top:3px}
   .idbox{background:#F5F7FB;border:1px dashed #C9D6E8;border-radius:9px;padding:9px 10px;margin-top:5px;word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--ink)}
   .steps{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:12px}
   .steps li{display:flex;gap:10px;font-size:13px;line-height:1.65}
@@ -152,6 +158,7 @@
     <button class="tab active" data-tab="0" type="button">📅 课表</button>
     <button class="tab" data-tab="1" type="button">⭐ 积分</button>
     <button class="tab" data-tab="2" type="button">🧹 卫生</button>
+    <button class="tab" data-tab="3" type="button">📝 作业</button>
   </nav>
 </header>
 
@@ -159,6 +166,25 @@
   <section class="page active" id="pageSchedule"></section>
   <section class="page" id="pageScore"></section>
   <section class="page" id="pageHygiene"></section>
+  <section class="page" id="pageHomework">
+    <div class="card">
+      <h2>布置作业</h2>
+      <div class="hint">作业会加密同步到已绑定的电脑，晚辅结束后在电脑上自动弹出展示。</div>
+      <label class="fld">布置到<div class="idbox" id="hwTarget">未绑定电脑</div></label>
+      <div class="btnrow"><button class="btn" id="hwSwitch" type="button">切换电脑</button></div>
+      <label class="fld">日期<input id="hwDate" type="date"></label>
+      <label class="fld">科目<input id="hwSubject" type="text" placeholder="如：数学" maxlength="20"></label>
+      <label class="fld">作业内容<textarea id="hwContent" maxlength="2000" placeholder="最多 2000 字，也可以只发图片"></textarea></label>
+      <div class="btnrow"><button class="btn" id="hwPick" type="button">选择图片（最多 4 张）</button><input id="hwFile" type="file" accept="image/*" multiple hidden></div>
+      <div id="hwImages"></div>
+      <div class="btnrow"><button class="btn primary" id="hwSubmit" type="button">布置作业</button></div>
+      <div class="hint" id="hwStatus">请先在设置里绑定或订阅电脑。</div>
+    </div>
+    <div class="card">
+      <h3>本机布置记录</h3>
+      <div id="hwSent"></div>
+    </div>
+  </section>
 </main>
 
 <div id="modalRoot"></div>
@@ -204,6 +230,8 @@
     base: ls("base"),
     pcs: readJson("pcs", []),
     active: ls("active"),
+    hwTarget: ls("hwTarget"),
+    homeworkSent: readJson("homeworkSent", []),
     answered: new Set(readJson("answeredApprovals", [])),
     answeredBind: new Set(readJson("answeredBind", [])),
     shownApprovals: new Set(),
@@ -449,7 +477,10 @@
           upsertPc({ id: res.pcId, name: res.pcName || "", pub: res.pcPub || "" });
           S.active = res.pcId;
           setLs("active", S.active);
+          S.hwTarget = res.pcId;
+          setLs("hwTarget", S.hwTarget);
           S.keyCache = { pub: "", key: null };
+          refreshHomeworkTarget();
           toast("已绑定，开始同步");
           tick();
         } else {
@@ -609,11 +640,28 @@
     renderTimer = setTimeout(render, 150);
   }
 
+  // 轮询刷新时内容未变化就不重建 DOM；变化时保留当前标签页的滚动位置，
+  // 避免手机端下拉浏览积分页时被强制弹回顶部。
+  var lastPageHTML = {};
+  function setPageHTML(id, html) {
+    var el = document.getElementById(id);
+    if (!el || lastPageHTML[id] === html) return;
+    var active = el.classList.contains("active");
+    var top = active ? (window.pageYOffset || document.documentElement.scrollTop || 0) : 0;
+    el.innerHTML = html;
+    lastPageHTML[id] = html;
+    if (active && top) {
+      window.requestAnimationFrame(function () {
+        if (el.classList.contains("active")) window.scrollTo(0, top);
+      });
+    }
+  }
+
   function render() {
     document.getElementById("classLabel").textContent = "· " + D.className;
-    document.getElementById("pageSchedule").innerHTML = scheduleHTML();
-    document.getElementById("pageScore").innerHTML = scoreHTML();
-    document.getElementById("pageHygiene").innerHTML = hygieneHTML();
+    setPageHTML("pageSchedule", scheduleHTML());
+    setPageHTML("pageScore", scoreHTML());
+    setPageHTML("pageHygiene", hygieneHTML());
   }
 
   function scheduleHTML() {
@@ -862,6 +910,137 @@
     });
   }
 
+  // ---------------- 作业布置（对应手机端 PagesHomework.kt） ----------------
+  var hwPicked = [];
+
+  function hwToday() {
+    var d = new Date();
+    var m = String(d.getMonth() + 1).padStart(2, "0");
+    var day = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "-" + m + "-" + day;
+  }
+
+  function hwPc() {
+    var id = S.hwTarget || S.active;
+    var pc = S.pcs.filter(function (p) { return p.id === id; })[0];
+    if (!pc && S.pcs.length) pc = S.pcs[0];
+    return pc || null;
+  }
+
+  function refreshHomeworkTarget() {
+    var pc = hwPc();
+    var el = document.getElementById("hwTarget");
+    if (el) el.textContent = pc ? "布置到：" + (pc.name || String(pc.id).slice(0, 8)) : "未绑定电脑";
+  }
+
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      if (file.size > 12 * 1024 * 1024) { reject(new Error("图片过大")); return; }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("读取图片失败")); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error("图片格式不支持")); };
+        img.onload = function () {
+          var scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.6).split(",")[1]);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderHomeworkSent() {
+    var box = document.getElementById("hwSent");
+    if (!box) return;
+    if (!S.homeworkSent.length) {
+      box.innerHTML = '<div class="empty">还没有布置过作业</div>';
+      return;
+    }
+    box.innerHTML = S.homeworkSent.slice(0, 20).map(function (it) {
+      return '<div class="hw-sent"><b>' + esc(it.subject || "其他") + "</b> " +
+        esc(it.date || "") +
+        (it.content ? '<div>' + esc(it.content) + "</div>" : "") +
+        '<div class="meta">' + esc(it.pcName || "电脑") + " · " + esc(it.author || "网页版") +
+        (it.imageCount ? " · " + it.imageCount + " 张图片" : "") + "</div></div>";
+    }).join("");
+  }
+
+  function sendHomework() {
+    var pc = hwPc();
+    if (!pc) { toast("请先在设置里绑定或订阅电脑"); return; }
+    if (!pc.pub) { toast("电脑公钥缺失，请重新绑定"); return; }
+    var content = document.getElementById("hwContent").value.trim();
+    if (!content && !hwPicked.length) { toast("请填写作业内容或选择图片"); return; }
+    var status = document.getElementById("hwStatus");
+    var submit = document.getElementById("hwSubmit");
+    status.textContent = "正在提交…";
+    submit.disabled = true;
+    var day = document.getElementById("hwDate").value.trim() || hwToday();
+    var subject = document.getElementById("hwSubject").value.trim() || "其他";
+    var item = { date: day, subject: subject, content: content, images: [], author: "网页版" };
+    var totalChars = 0;
+    var jobs = [];
+    hwPicked.forEach(function (file) {
+      jobs.push(compressImage(file).then(function (token) {
+        if (totalChars + token.length <= 700000) {
+          item.images.push(token);
+          totalChars += token.length;
+        }
+      }).catch(function () {}));
+    });
+    Promise.all(jobs).then(function () {
+      var payload = { ts: Math.floor(Date.now() / 1000), homework: [item] };
+      return keyFor(pc).then(function (key) {
+        return C.encryptText(key, JSON.stringify(payload));
+      }).then(function (cipher) {
+        return api("POST", "/api/pc/" + encodeURIComponent(pc.id) + "/actions", { cipher: cipher });
+      });
+    }).then(function () {
+      S.homeworkSent.unshift({
+        date: day, subject: subject, content: content,
+        pcName: pc.name || String(pc.id).slice(0, 8), author: "网页版",
+        imageCount: item.images.length,
+      });
+      S.homeworkSent = S.homeworkSent.slice(0, 20);
+      setLs("homeworkSent", JSON.stringify(S.homeworkSent));
+      renderHomeworkSent();
+      document.getElementById("hwContent").value = "";
+      document.getElementById("hwFile").value = "";
+      hwPicked = [];
+      document.getElementById("hwImages").innerHTML = "";
+      status.textContent = "✓ 已布置，稍后会同步到电脑";
+    }).catch(function (err) {
+      status.textContent = "✗ 布置失败：" + (err && err.message ? err.message : "网络异常");
+    }).then(function () { submit.disabled = false; });
+  }
+
+  document.getElementById("hwDate").value = hwToday();
+  document.getElementById("hwSubmit").addEventListener("click", sendHomework);
+  document.getElementById("hwSwitch").addEventListener("click", function () {
+    if (!S.pcs.length) { toast("还没有绑定电脑"); return; }
+    var current = hwPc();
+    var index = S.pcs.indexOf(current);
+    var next = S.pcs[(index + 1) % S.pcs.length];
+    S.hwTarget = next.id;
+    setLs("hwTarget", S.hwTarget);
+    refreshHomeworkTarget();
+  });
+  document.getElementById("hwPick").addEventListener("click", function () {
+    document.getElementById("hwFile").click();
+  });
+  document.getElementById("hwFile").addEventListener("change", function () {
+    hwPicked = Array.from(this.files || []).slice(0, 4);
+    document.getElementById("hwImages").innerHTML = hwPicked.map(function (file) {
+      return '<img src="' + URL.createObjectURL(file) + '" alt="作业图片">';
+    }).join("");
+  });
+
   // ---------------- 设置 / 绑定 ----------------
   function openSettings() {
     var pcs = S.pcs;
@@ -883,6 +1062,8 @@
       '<button class="btn" id="copyId" type="button">复制设备 ID</button>' +
       '<button class="btn" id="saveBase" type="button">保存地址</button>' +
       "</div>" +
+      '<label class="fld">输入电脑 ID 订阅（接收数据并布置作业）<input id="inPcId" type="text" placeholder="电脑端「设置」里显示的电脑 ID"></label>' +
+      '<div class="btnrow"><button class="btn primary" id="subscribePc" type="button">添加这台电脑</button></div>' +
       '<div class="pcs"><div class="hint">已绑定电脑（点一下切换）</div>' + pcList + "</div>" +
       '<div class="btnrow"><button class="btn" id="guideBtn" type="button">添加到桌面（教程）</button></div>' +
       '<div class="btnrow">' +
@@ -913,6 +1094,27 @@
       });
     });
 
+    sheet.querySelector("#subscribePc").addEventListener("click", function () {
+      var pcId = sheet.querySelector("#inPcId").value.trim();
+      if (!pcId) { toast("请先输入电脑 ID"); return; }
+      var body = { pub: C.publicHex(privateKey()), name: deviceName() };
+      api("POST", "/api/pc/" + encodeURIComponent(pcId) + "/subscribe", body)
+        .then(function (res) {
+          var realId = res.pcId || pcId;
+          upsertPc({ id: realId, name: res.pcName || "", pub: res.pcPub || "" });
+          S.active = realId;
+          setLs("active", realId);
+          S.keyCache = { pub: "", key: null };
+          S.hwTarget = realId;
+          setLs("hwTarget", realId);
+          refreshHomeworkTarget();
+          closeModal();
+          toast("已订阅，开始同步数据");
+          tick();
+        })
+        .catch(function (err) { toast("订阅失败：" + (err && err.message ? err.message : "网络异常")); });
+    });
+
     sheet.querySelector("#guideBtn").addEventListener("click", function () {
       closeModal();
       openGuide();
@@ -922,7 +1124,10 @@
       btn.addEventListener("click", function () {
         S.active = btn.getAttribute("data-pc");
         setLs("active", S.active);
+        S.hwTarget = S.active;
+        setLs("hwTarget", S.hwTarget);
         S.keyCache = { pub: "", key: null };
+        refreshHomeworkTarget();
         closeModal();
         toast("已切换电脑");
         tick();
@@ -933,8 +1138,11 @@
       if (!S.active) { toast("当前没有绑定电脑"); return; }
       S.pcs = S.pcs.filter(function (p) { return p.id !== S.active; });
       S.active = "";
+      S.hwTarget = "";
       persistPcs();
       setLs("active", "");
+      setLs("hwTarget", "");
+      refreshHomeworkTarget();
       closeModal();
       toast("已解绑");
       tick();
@@ -945,6 +1153,7 @@
       S.secret = "";
       S.pcs = [];
       S.active = "";
+      S.hwTarget = "";
       S.answered.clear();
       S.answeredBind.clear();
       S.keyCache = { pub: "", key: null };
@@ -952,6 +1161,8 @@
       persistPcs();
       persistAnswered();
       setLs("active", "");
+      setLs("hwTarget", "");
+      refreshHomeworkTarget();
       closeModal();
       toast("已重置，正在重新注册");
       tick();
@@ -1430,7 +1641,7 @@
       var index = Number(btn.getAttribute("data-tab"));
       document.querySelectorAll(".tab").forEach(function (b) { b.classList.remove("active"); });
       btn.classList.add("active");
-      ["pageSchedule", "pageScore", "pageHygiene"].forEach(function (id, i) {
+      ["pageSchedule", "pageScore", "pageHygiene", "pageHomework"].forEach(function (id, i) {
         document.getElementById(id).classList.toggle("active", i === index);
       });
       window.scrollTo({ top: 0 });
@@ -1443,6 +1654,8 @@
 
   // ---------------- 启动 ----------------
   render();
+  refreshHomeworkTarget();
+  renderHomeworkSent();
   tick();
   setTimeout(maybeShowGuide, 1400);
   setTimeout(maybeShowGuide, 6000);

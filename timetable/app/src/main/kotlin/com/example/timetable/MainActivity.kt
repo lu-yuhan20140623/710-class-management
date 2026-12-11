@@ -138,6 +138,16 @@ class MainActivity : Activity() {
         uiHandler.postDelayed(renderPending, 200)
     }
 
+    private fun scrollYOf(view: View?): Int = (view as? ScrollView)?.scrollY ?: 0
+
+    private fun restoreScroll(view: View?, y: Int) {
+        if (y <= 0) return
+        val scroll = view as? ScrollView ?: return
+        scroll.post {
+            if (scroll.isAttachedToWindow) scroll.scrollTo(0, y)
+        }
+    }
+
     private fun renderSnapshot(json: JSONObject) {
         if (!::pageContainer.isInitialized) return
         AppData.applySnapshot(json)
@@ -150,9 +160,12 @@ class MainActivity : Activity() {
         rebuildPages()
     }
 
-    // 数据变化后重建页面（当前 Tab 保持不变）
+    // 数据变化后重建页面（当前 Tab 与滚动位置均保持不变）
     private fun rebuildPages() {
         val index = currentTab
+        val scrollTops = intArrayOf(
+            scrollYOf(schedulePage), scrollYOf(scorePage), scrollYOf(hygienePage)
+        )
         pageContainer.removeAllViews()
         schedulePage = buildSchedulePage(this)
         scorePage = buildScorePage(this)
@@ -163,6 +176,9 @@ class MainActivity : Activity() {
         pageContainer.addView(hygienePage)
         pageContainer.addView(homeworkPage)
         switchPage(index)
+        restoreScroll(schedulePage, scrollTops[0])
+        restoreScroll(scorePage, scrollTops[1])
+        restoreScroll(hygienePage, scrollTops[2])
     }
 
     private fun askApproval(id: String, title: String, detail: String) {
