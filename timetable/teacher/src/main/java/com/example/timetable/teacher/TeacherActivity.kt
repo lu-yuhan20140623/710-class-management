@@ -149,15 +149,17 @@ class TeacherActivity : Activity() {
             MODE_DUTY_HYGIENE -> listOf("卫生管理") to listOf(
                 ParityHygienePage(this, operator = "${intent.getStringExtra(EXTRA_ROLE).orEmpty()} ${intent.getStringExtra(EXTRA_NAME).orEmpty()}".trim())
             )
-            MODE_VIEW -> listOf("课程表", "积分", "卫生") to listOf(
+            MODE_VIEW -> listOf("课程表", "积分", "卫生", "作业") to listOf(
                 ParitySchedulePage(this, readOnly = true),
                 ParityScorePage(this, canManage = false, readOnly = true),
                 ParityHygienePage(this, readOnly = true),
+                HomeworkPage(this),
             )
             else -> {
                 PluginManager.ensureLoaded()
-                listOf("课程表", "积分管理", "卫生管理", "设置", "插件", "文档") to listOf(
+                listOf("课程表", "积分管理", "卫生管理", "作业", "设置", "插件", "文档") to listOf(
                     ParitySchedulePage(this), ParityScorePage(this), ParityHygienePage(this),
+                    HomeworkPage(this),
                     ParitySettingsPage(this, this), PluginPage(this, this), DocsPage(this)
                 )
             }
@@ -189,7 +191,7 @@ class TeacherActivity : Activity() {
             if (SystemBall.canDraw(this)) {
                 SystemBall.show(applicationContext)
             } else {
-                ball = InAppBall(this, content) { showPage(3) }
+                ball = InAppBall(this, content) { showPage(4) }
                 content.addView(ball)
             }
         }
