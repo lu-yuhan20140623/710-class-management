@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -25,6 +27,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
@@ -586,6 +589,73 @@ class ParityHygienePage(context: Context, private val readOnly: Boolean = false,
     }
 }
 
+class HomeworkPage(context: Context) : ParityPage(context) {
+    private val summary = context.wText("正在读取…", 15, W_DIM)
+    private val recentList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private var lastKey = ""
+    private var lastCheck = 0L
+
+    init {
+        val today = context.wSection("今日作业")
+        today.addView(summary)
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(context.wButton("刷新") { refresh(force = true) }, wBtn())
+        row.addView(context.wButton("全屏查看") { HomeworkOverlay.show(context) }, wBtn())
+        today.addView(row)
+        body.addView(today)
+
+        val recent = context.wSection("最近 7 天")
+        recent.addView(recentList)
+        body.addView(recent)
+        refresh(force = true)
+    }
+
+    private fun wBtn() = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(2, 6, 2, 2) }
+
+    override fun tick() {
+        val now = System.currentTimeMillis()
+        if (now - lastCheck < 3000) return
+        lastCheck = now
+        refresh()
+    }
+
+    private fun refresh(force: Boolean = false) {
+        val today = HomeworkService.todayItems()
+        val all = HomeworkService.recentItems(7)
+        val key = all.joinToString("|") { "${it.id}|${it.content}|${it.images.size}" }
+        if (!force && key == lastKey) return
+        lastKey = key
+        summary.text = if (today.isEmpty()) "今天还没有收到作业" else "今天共 ${today.size} 项作业"
+        recentList.removeAllViews()
+        if (all.isEmpty()) {
+            recentList.addView(context.wText("暂无作业记录", 14, W_DIM))
+            return
+        }
+        all.forEach { item ->
+            val card = context.wSection("${item.date} · ${item.subject}")
+            if (item.content.isNotBlank()) card.addView(context.wText(item.content, 14, W_TEXT))
+            card.addView(context.wText(
+                "来源：${if (item.source == "web") "网页端" else "手机端"} · ${item.author}", 12, W_DIM))
+            item.images.forEach { rel ->
+                val path = HomeworkService.imagePath(rel) ?: return@forEach
+                val bitmap = runCatching { BitmapFactory.decodeFile(path.absolutePath) }.getOrNull() ?: return@forEach
+                val maxSide = context.wdp(360)
+                val scale = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height))
+                val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                    bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true
+                ) else bitmap
+                card.addView(ImageView(context).apply {
+                    setImageBitmap(scaled)
+                    adjustViewBounds = true
+                    maxHeight = maxSide
+                    scaleType = ImageView.ScaleType.FIT_START
+                })
+            }
+            recentList.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+    }
+}
+
 class ParitySettingsPage(context: Context, private val activity: Activity) : ParityPage(context) {
     private val portEdit = context.wEdit("端口", LanServer.configuredPort().toString(), true)
     private val lanAuto = CheckBox(context).apply { text = "启动时自动开启局域网服务"; isChecked = DataStore.settings().flag("lan_autostart"); setTextColor(W_TEXT) }
@@ -594,6 +664,7 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
     private val phoneField = context.wEdit("手机设备 ID")
     private val teacherPhone = context.wEdit("教师手机号", RolesService.phone())
     private val dutyText = context.wText("", 13, W_DIM)
+    private val pcIdText = context.wText("", 13, W_DIM)
 
     init {
         val lan = context.wSection("局域网服务")
@@ -617,7 +688,18 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
             else Toast.makeText(context, CloudService.bindPhone(id), Toast.LENGTH_LONG).show()
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         cloudRow.addView(context.wButton("保存设置") { save() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        cloud.addView(cloudRow); body.addView(cloud)
+        cloud.addView(cloudRow)
+        cloud.addView(pcIdText)
+        cloud.addView(context.wButton("复制电脑 ID（供手机/网页订阅）") {
+            val id = DataStore.settings()["cloud_api"].asMap().str("device_id")
+            if (id.isBlank()) Toast.makeText(context, "电脑尚未注册，请稍后重试", Toast.LENGTH_SHORT).show()
+            else {
+                val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                manager.setPrimaryClip(android.content.ClipData.newPlainText("pcId", id))
+                Toast.makeText(context, "已复制电脑 ID", Toast.LENGTH_SHORT).show()
+            }
+        })
+        body.addView(cloud)
 
         val keys = context.wSection("密钥与身份")
         keys.addView(teacherPhone)
@@ -670,6 +752,8 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
             UpdateService.check(activity, updateUrl.text.toString().trim().ifBlank { null }) { info, error ->
                 if (info == null) {
                     Toast.makeText(context, error ?: "检查失败", Toast.LENGTH_LONG).show()
+                } else if (!UpdateService.isNewer(info.version, UpdateService.currentVersion())) {
+                    Toast.makeText(context, "当前已是最新版本", Toast.LENGTH_SHORT).show()
                 } else {
                     AlertDialog.Builder(context)
                         .setTitle("发现新版本 ${info.version}")
@@ -752,6 +836,9 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
     private fun refresh() {
         val s = ScheduleService.state()
         statusText.text = "课节：${ScheduleService.stateLine(s)}\n局域网：${if (LanServer.running) LanServer.url() else "未启动"}\n云端：${CloudService.status}\n数据目录：${DataStore.path("settings.json").parentFile}"
+        val id = DataStore.settings()["cloud_api"].asMap().str("device_id")
+        val text = if (id.isBlank()) "电脑 ID：正在注册…" else "电脑 ID：$id"
+        if (pcIdText.text.toString() != text) pcIdText.text = text
     }
 }
 

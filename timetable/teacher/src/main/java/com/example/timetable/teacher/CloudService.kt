@@ -38,7 +38,12 @@ object CloudService {
     @Volatile
     var pairedPhones: Int = 0
 
+    /** 只有这台手机确认的「重置密钥」才生效，与 Windows 端规则一致。 */
+    @Volatile
+    private var resetPhone = ""
+
     private var lastPhones = 0L
+    private var lastPub = 0L
     private var lastPublish = 0L
     private var lastActions = 0L
     private var lastApprovals = ""
@@ -117,6 +122,12 @@ object CloudService {
                 "device_id" to deviceId, "secret" to secret,
             )
             val now = System.currentTimeMillis()
+            // 公布本机公钥：手机 / 网页输入电脑 ID 主动订阅时要用它派生密钥
+            if (now - lastPub >= 120_000) {
+                lastPub = now
+                val pub = generator.modPow(BigInteger(cfg.str("priv"), 16), prime).toString(16)
+                call("POST", "/api/pc/$deviceId/pub", linkedMapOf("pub" to pub), device)
+            }
             if (now - lastPhones >= 10_000) {
                 lastPhones = now
                 refreshPhones(cfg, device)
@@ -156,6 +167,7 @@ object CloudService {
     private fun refreshPhones(cfg: Map<String, Any?>, device: Map<String, Any?>) {
         val priv = BigInteger(cfg.str("priv"), 16)
         val data = call("GET", "/api/pc/${cfg.str("device_id")}/phones", device = device)
+        resetPhone = data.str("resetPhoneId")
         val phones = data["phones"].asList()
         aesKeys.clear()
         phones.forEach { raw ->
@@ -177,9 +189,23 @@ object CloudService {
             if (key != null) {
                 runCatching {
                     val payload = Json.parse(decrypt(key, action.str("cipher"))).asMap()
-                    payload["decisions"].asList().forEach { item ->
-                        val decision = item.asMap()
-                        Approvals.decide(decision.str("id"), decision.flag("approve"))
+                    // 只有重置密钥确认设备发来的审批才生效；订阅设备仍可布置作业
+                    if (resetPhone.isBlank() || resetPhone == action.str("phoneId")) {
+                        payload["decisions"].asList().forEach { item ->
+                            val decision = item.asMap()
+                            Approvals.decide(decision.str("id"), decision.flag("approve"))
+                        }
+                    }
+                    payload["homework"].asList().forEach { item ->
+                        val row = item.asMap()
+                        HomeworkService.add(
+                            row.str("date"),
+                            row.str("subject"),
+                            row.str("content"),
+                            row["images"].asList(),
+                            source = "phone",
+                            author = row.str("author").ifBlank { "手机端" },
+                        )
                     }
                 }
             }
