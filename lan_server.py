@@ -248,7 +248,8 @@ def parent_snapshot(sid: str) -> dict:
             "name": g.get("name", ""),
             "total": g.get("total", 0),
             "rank": index,
-            "leader": g.get("leader", ""),
+            # 其他小组只给组名与总分用于排名，不暴露组长姓名
+            "leader": g.get("leader", "") if g.get("name") == group else "",
         })
         if g.get("name") == group:
             group_rank = index
