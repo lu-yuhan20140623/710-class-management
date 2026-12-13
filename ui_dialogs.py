@@ -661,6 +661,7 @@ class SettingsDialog:
         e_phone = tk.Entry(row3, font=("Consolas", 10), bg=BG_CELL, fg=FG_TEXT,
                            insertbackground=FG_TEXT, relief=tk.FLAT)
         e_phone.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4)
+        bound_state = {"confirm": ""}
 
         status_label = tk.Label(tab, text="", font=("Microsoft YaHei UI", 9),
                                 bg=BG_PANEL, fg=FG_DIM, justify=tk.LEFT,
@@ -731,6 +732,10 @@ class SettingsDialog:
             if not phone_id:
                 msg.config(text="请先填手机端设备 ID", fg=FG_WARN)
                 return
+            if phone_id == bound_state.get("confirm"):
+                msg.config(text="这台手机已经绑定，无需重复绑定", fg=FG_OK)
+                load_phones()
+                return
             try:
                 bound = int(cloud_api.status().get("phones") or 0) > 0
             except Exception:
@@ -791,6 +796,29 @@ class SettingsDialog:
 
             threading.Thread(target=worker, daemon=True).start()
 
+        def fill_phone_id(items):
+            """绑定成功后把确认设备的 ID 显示在「手机 ID」栏，不再是一片空白。"""
+            target = next(
+                (p for p in items if p.get("confirm") or p.get("memberRole") == "head"),
+                None,
+            )
+            if target is None and len(items) == 1:
+                target = items[0]  # 只有一台手机时直接显示它
+            pid = (target or {}).get("phoneId") or ""
+            bound_state["confirm"] = pid
+            current = e_phone.get().strip()
+            if current and current != bound_state.get("auto"):
+                return  # 用户手动输入的 ID，不覆盖
+            if pid:
+                if current != pid:
+                    e_phone.delete(0, tk.END)
+                    e_phone.insert(0, pid)
+                bound_state["auto"] = pid
+            else:
+                if current:
+                    e_phone.delete(0, tk.END)
+                bound_state["auto"] = ""
+
         def load_phones():
             def worker():
                 try:
@@ -800,9 +828,10 @@ class SettingsDialog:
                     phones, err = [], str(exc)
                 if not alive():
                     return
-                self.win.after(0, lambda: (
-                    render_phones(phones),
+                self.win.after(0, lambda ps=phones: (
+                    render_phones(ps),
                     cls_label.config(text=(cloud_api.status().get("class_id") or "尚未生成")),
+                    fill_phone_id(ps),
                     err and msg.config(text=f"读取手机列表失败：{err}", fg=FG_DANGER)))
 
             threading.Thread(target=worker, daemon=True).start()
