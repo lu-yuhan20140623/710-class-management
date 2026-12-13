@@ -458,7 +458,13 @@ class MainActivity : Activity() {
 
         // —— 其他 ——
         val miscCard = makeCard(ctx)
-        miscCard.addView(sectionTitle("其他"))
+        miscCard.addView(sectionTitle("关于"))
+        miscCard.addView(tipView("当前版本 v${BuildConfig.VERSION_NAME}", 12, "#1A1A2E").apply {
+            setPadding(ctx.dp2px(16), 0, ctx.dp2px(16), ctx.dp2px(4))
+        })
+        miscCard.addView(settingsButton("检查更新") {
+            UpdateChecker.check(this, BuildConfig.VERSION_NAME, manual = true)
+        })
         miscCard.addView(settingsButton("同步日志") { showRelayLog() })
         miscCard.addView(tipView(
             "所有同步都必须先绑定电脑：手机可输入电脑 ID 订阅数据与作业；\n" +
