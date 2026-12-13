@@ -8,7 +8,7 @@
                  "android_version":  "3.0.0",
                  "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Android_3.0.0.apk",
                  "android_pc_version":  "1.1.0",
-                 "android_pc_apk":  "downloads/ClassSchedule_AndroidPC_1.1.0.apk",
+                 "android_pc_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_AndroidPC_1.1.0.apk",
                  "parent_version":  "1.0.0",
                  "parent_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Parent_1.0.0.apk",
                  "teacher_web":  "app/",
