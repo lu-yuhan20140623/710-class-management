@@ -20,8 +20,8 @@ android {
         applicationId = "com.example.timetable"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "3.0.0"
+        versionCode = 10
+        versionName = "3.1.0"
         buildConfigField("String", "RELAY_TOKEN", "\"$relayToken\"")
     }
 

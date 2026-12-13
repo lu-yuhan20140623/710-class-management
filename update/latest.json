@@ -1,22 +1,23 @@
 {
-    "version":  "3.0.0",
+    "version":  "3.1.0",
     "published_at":  "2026-12-13",
-    "previous_version":  "2.5.8",
+    "previous_version":  "3.0.0",
     "exe_changed":  true,
-    "notes":  "手机端与网页端拆分为教师端和家长端：班级注册后生成唯一班级 ID，原确认设备即班主任；其他老师输入班级 ID 申请加入，班主任 1 小时内审批并分配学科；任课老师只能布置本学科作业；班主任可生成家长专属密钥，家长端用「班级 ID + 学生 + 密钥」登录，一个密钥只能登录一台设备，只能查看自己孩子与小组的课表、积分、卫生和排名。",
+    "notes":  "手机教师端把原来的「连接设置 / 云端绑定 / 班级与成员」三层弹窗合并成一个设置页，班级 ID、设备 ID、成员管理与家长账号一页直达；电脑端修复绑定后「手机 ID」栏显示为空的问题。",
     "site":  {
-                 "android_version":  "3.0.0",
-                 "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Android_3.0.0.apk",
+                 "android_version":  "3.1.0",
+                 "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Android_3.1.0.apk",
                  "android_pc_version":  "1.1.0",
-                 "android_pc_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_AndroidPC_1.1.0.apk",
+                 "android_pc_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_AndroidPC_1.1.0.apk",
                  "parent_version":  "1.0.0",
-                 "parent_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Parent_1.0.0.apk",
+                 "parent_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Parent_1.0.0.apk",
                  "teacher_web":  "app/",
                  "parent_web":  "parent/",
                  "setup_size":  "18 MB",
                  "hero_badge":  "教师端 / 家长端 双端分开",
                  "term":  "2026–2027 第一学期",
                  "versions":  [
+                                  "3.1.0",
                                   "3.0.0",
                                   "2.5.8",
                                   "2.5.7",
@@ -53,9 +54,9 @@
                                   "更早"
                               ]
              },
-    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v3.0.0",
+    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v3.1.0",
     "setup":  {
-                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Setup_3.0.0.exe",
-                  "sha256":  "3112E96814FEBA14ACBAF3E61DA1311B56CC7404510005FA533CB6A6140568B1"
+                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Setup_3.1.0.exe",
+                  "sha256":  "8AFAC0219795FE0777936CCF9A48F28B81036ED81430EED7927BDB99479E45BB"
               }
 }
