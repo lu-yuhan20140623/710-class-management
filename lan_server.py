@@ -242,15 +242,7 @@ def parent_snapshot(sid: str) -> dict:
     ranked = sorted(groups, key=lambda g: -g.get("total", 0))
     group_rank = 0
     own_group = None
-    group_rows = []
     for index, g in enumerate(ranked, start=1):
-        group_rows.append({
-            "name": g.get("name", ""),
-            "total": g.get("total", 0),
-            "rank": index,
-            # 其他小组只给组名与总分用于排名，不暴露组长姓名
-            "leader": g.get("leader", "") if g.get("name") == group else "",
-        })
         if g.get("name") == group:
             group_rank = index
             own_group = {
@@ -261,6 +253,15 @@ def parent_snapshot(sid: str) -> dict:
                 "members": g.get("members") or [],
                 "records": g.get("records") or [],
             }
+    # 隐私：其他小组的积分、组长和排名一律不下发，只保留自己小组
+    group_rows = []
+    if own_group:
+        group_rows = [{
+            "name": own_group["name"],
+            "total": own_group["total"],
+            "rank": own_group["rank"],
+            "leader": own_group["leader"],
+        }]
 
     hygiene = full.get("hygiene") or {}
     hy_records = [
@@ -271,11 +272,18 @@ def parent_snapshot(sid: str) -> dict:
     for rec in hy_records:
         key = rec.get("reason") or "未填写"
         hy_by_reason[key] = hy_by_reason.get(key, 0) + 1
-    hy_by_group = [
+    hy_pairs = [
         [str(pair[0]), int(pair[1])]
         for pair in (hygiene.get("by_group") or [])
         if isinstance(pair, (list, tuple)) and len(pair) >= 2
     ]
+    # 卫生排名：扣分从少到多，第 1 名扣分最少；只下发自己小组的那一条
+    hy_rank = 0
+    for index, pair in enumerate(sorted(hy_pairs, key=lambda kv: kv[1]), start=1):
+        if pair[0] == group:
+            hy_rank = index
+            break
+    hy_by_group = [pair for pair in hy_pairs if pair[0] == group]
 
     my_records = []
     if own_group:
@@ -310,6 +318,7 @@ def parent_snapshot(sid: str) -> dict:
             "total_records": len(hy_records),
             "total_deduct": sum(abs(int(r.get("score") or 0)) for r in hy_records),
             "by_group": hy_by_group,
+            "group_rank": hy_rank,
             "by_reason": sorted(hy_by_reason.items(), key=lambda kv: -kv[1]),
             "records": hy_records[:100],
         },

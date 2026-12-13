@@ -3,7 +3,7 @@
     "published_at":  "2026-12-13",
     "previous_version":  "3.0.0",
     "exe_changed":  false,
-    "notes":  "手机教师端把原来的「连接设置 / 云端绑定 / 班级与成员」三层弹窗合并成一个设置页，班级 ID、设备 ID、成员管理与家长账号一页直达；电脑端修复绑定后「手机 ID」栏显示为空的问题。",
+    "notes":  "手机教师端把原来的「连接设置 / 云端绑定 / 班级与成员」三层弹窗合并成一个设置页，班级 ID、设备 ID、成员管理与家长账号一页直达；电脑端修复绑定后「手机 ID」栏显示为空的问题；家长端只显示自己孩子与所属小组的积分、卫生和排名，其他小组数据不再下发。",
     "site":  {
                  "android_version":  "3.1.0",
                  "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Android_3.1.0.apk",
@@ -57,10 +57,10 @@
     "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v3.1.0",
     "setup":  {
                   "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Setup_3.1.0.exe",
-                  "sha256":  "8AFAC0219795FE0777936CCF9A48F28B81036ED81430EED7927BDB99479E45BB"
+                  "sha256":  "05BD5CB7AD73DE34E5C0E78EE9F2803787EEAF432C897EBF01016AE248623884"
               },
     "renew":  {
                   "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/renew_3.0.0_to_3.1.0.zip",
-                  "sha256":  "940d4ba5f61b4a118d5e4cd22dc889632bba83085d23388f0b8d5c597411b8e5"
+                  "sha256":  "e30367b31800a6f8f12626afc6bc7c46a085b202511a98d43a7ce4e8ddb9af31"
               }
 }

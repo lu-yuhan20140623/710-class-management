@@ -609,7 +609,8 @@
     if (!D.groups.length) {
       return html + '<div class="card"><div class="empty">等待电脑端数据…</div></div>';
     }
-    html += '<div class="card"><h3>📊 小组积分排行</h3>' +
+    html += '<div class="card"><h3>📊 本组积分</h3>' +
+      '<div class="hint">为保护隐私，只显示本小组，其他小组的积分与排名不可见</div>' +
       barChart(D.groups.map(function (g) { return [g.name, g.total]; }), mine) + "</div>";
 
     if (D.group) {
@@ -652,13 +653,16 @@
     html += '<div class="card"><h3>本组卫生扣分</h3><div class="chips">' +
       chip("记录条数", String(hy.total_records || 0)) +
       chip("累计扣分", String(hy.total_deduct || 0), "red") +
+      chip("扣分排名", hy.group_rank ? ("第 " + hy.group_rank + " 名（少者靠前）") : "—") +
       "</div></div>";
 
     var byGroup = (hy.by_group || []).slice(0, 12);
     if (!byGroup.length) {
       return html + '<div class="card"><div class="empty">还没有卫生记录</div></div>';
     }
-    html += '<div class="card"><h3>📊 小组扣分排行（越多越差）</h3>' + barChart(byGroup, mine, true) + "</div>";
+    html += '<div class="card"><h3>🧹 本组扣分情况</h3>' +
+      '<div class="hint">为保护隐私，只显示本小组，其他小组的卫生数据不可见</div>' +
+      barChart(byGroup, mine, true) + "</div>";
     var records = hy.records || [];
     html += '<div class="card"><h3>本组扣分记录</h3>';
     if (!records.length) {
