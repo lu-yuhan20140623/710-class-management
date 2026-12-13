@@ -10,6 +10,7 @@ import java.net.URL
 // ============================================================================
 class ApprovalWatcher(
     private val base: String,
+    private val deviceId: String,
     private val onAsk: (String, String, String) -> Unit
 ) {
     @Volatile private var running = true
@@ -25,6 +26,7 @@ class ApprovalWatcher(
                         requestMethod = "GET"
                         connectTimeout = 3_000
                         readTimeout = 5_000
+                        setRequestProperty("X-Device-Id", deviceId)
                     }
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
                     conn.disconnect()
@@ -61,6 +63,7 @@ class ApprovalWatcher(
                     connectTimeout = 3_000
                     readTimeout = 5_000
                     setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("X-Device-Id", deviceId)
                 }
                 conn.outputStream.use {
                     it.write("""{"id":"$id","approve":$approve}""".toByteArray())

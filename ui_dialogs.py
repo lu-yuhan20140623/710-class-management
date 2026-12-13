@@ -976,8 +976,10 @@ class LanDialog:
         tk.Label(self.win, text="手机查看课表与积分",
                  font=("Microsoft YaHei UI", 14, "bold"),
                  bg=BG_MAIN, fg=FG_ACCENT).pack(pady=(18, 2))
-        tk.Label(self.win, text="手机与电脑连接同一个 Wi-Fi，用手机浏览器打开下面的地址",
-                 font=("Microsoft YaHei UI", 9), bg=BG_MAIN, fg=FG_DIM).pack()
+        tk.Label(self.win, text="手机与电脑连接同一个 Wi-Fi，用手机浏览器打开下面的地址；\n"
+                                "首次连接需要输入电脑 ID，并在电脑端确认一次",
+                 font=("Microsoft YaHei UI", 9), bg=BG_MAIN, fg=FG_DIM,
+                 justify=tk.CENTER).pack()
 
         self.status_label = tk.Label(self.win, text="", font=("Microsoft YaHei UI", 10),
                                      bg=BG_MAIN, fg=FG_DIM)
@@ -992,6 +994,27 @@ class LanDialog:
         self.url_entry.pack(fill=tk.X, padx=12, pady=12, ipady=6)
         self.url_entry.config(state="readonly")
 
+        id_row = tk.Frame(self.win, bg=BG_MAIN)
+        id_row.pack(fill=tk.X, padx=24, pady=(8, 0))
+        tk.Label(id_row, text="电脑 ID", font=("Microsoft YaHei UI", 10, "bold"),
+                 bg=BG_MAIN, fg=FG_TEXT).pack(side=tk.LEFT)
+        self.pc_id_var = tk.StringVar(value=self.lan.lan_pc_id())
+        pc_entry = tk.Entry(id_row, textvariable=self.pc_id_var, font=("Consolas", 11),
+                            bg=BG_CELL, fg=FG_ACCENT, relief=tk.FLAT,
+                            readonlybackground=BG_CELL, justify=tk.CENTER)
+        pc_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=8, ipady=4)
+        pc_entry.config(state="readonly")
+        self._btn(id_row, "复制", self._copy_pc_id).pack(side=tk.LEFT)
+
+        tk.Label(self.win, text="已授权设备（未授权的手机连不上，也不会占用实时推送）",
+                 font=("Microsoft YaHei UI", 9), bg=BG_MAIN, fg=FG_DIM)\
+            .pack(anchor=tk.W, padx=24, pady=(10, 2))
+        self.dev_list = tk.Listbox(self.win, height=4, font=("Microsoft YaHei UI", 9),
+                                   bg=BG_CELL, fg=FG_TEXT, relief=tk.FLAT,
+                                   highlightthickness=0, selectbackground=BG_IN_CLASS)
+        self.dev_list.pack(fill=tk.X, padx=24)
+        self._btn(self.win, "移除选中设备", self._remove_device).pack(pady=(6, 0))
+
         btns = tk.Frame(self.win, bg=BG_MAIN)
         btns.pack(pady=10)
         self._btn(btns, "复制地址", self._copy).pack(side=tk.LEFT, padx=4)
@@ -1005,16 +1028,16 @@ class LanDialog:
 
         tk.Label(self.win,
                  text="提示：首次启动时若 Windows 弹出防火墙提示，请选择“允许访问”。\n"
-                      "数据接口只读，不需要密钥；请只在可信的教室局域网内使用。",
+                      "数据接口只读，但必须先完成配对；校园网内未授权设备一律拒绝。",
                  font=("Microsoft YaHei UI", 9), bg=BG_MAIN, fg=FG_WARN,
-                 justify=tk.LEFT, wraplength=470).pack(fill=tk.X, padx=24, pady=(4, 8))
+                 justify=tk.LEFT, wraplength=520).pack(fill=tk.X, padx=24, pady=(4, 8))
 
         tk.Button(self.win, text="关闭", command=self.win.destroy,
                   bg=BG_CELL, fg=FG_TEXT, activebackground=BG_CELL_ALT,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
                   padx=22, pady=6, cursor="hand2").pack(pady=(4, 16))
 
-        center_window(self.win, root, 560, 430)
+        center_window(self.win, root, 620, 640)
         self._refresh()
 
     def _btn(self, parent, text, cmd, primary=False):
@@ -1059,6 +1082,39 @@ class LanDialog:
         if self.lan.lan_ip().startswith("127."):
             self.detail.config(text=self.detail.cget("text") +
                                "\n未检测到局域网地址，请确认电脑已连接 Wi-Fi 或网线。")
+        self._refresh_devices()
+
+    def _refresh_devices(self):
+        try:
+            devices = self.lan.authorized_devices()
+        except Exception:
+            devices = []
+        self.dev_list.delete(0, tk.END)
+        self._devices = devices
+        for item in devices:
+            label = (f"{item.get('name') or '未命名设备'} · "
+                     f"{item.get('device_id', '')[:12]} · {item.get('ip') or '-'}")
+            self.dev_list.insert(tk.END, label)
+        if not devices:
+            self.dev_list.insert(tk.END, "（还没有已授权设备）")
+
+    def _copy_pc_id(self):
+        try:
+            self.win.clipboard_clear()
+            self.win.clipboard_append(self.pc_id_var.get())
+            self.status_label.config(text="电脑 ID 已复制到剪贴板", fg=FG_ACCENT)
+        except tk.TclError:
+            pass
+
+    def _remove_device(self):
+        sel = self.dev_list.curselection()
+        devices = getattr(self, "_devices", [])
+        if not sel or sel[0] >= len(devices):
+            return
+        device_id = devices[sel[0]].get("device_id", "")
+        if device_id and self.lan.remove_device(device_id):
+            self.status_label.config(text="已移除该设备，下次连接需重新配对", fg=FG_WARN)
+            self._refresh_devices()
 
     def _copy(self):
         try:

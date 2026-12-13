@@ -64,6 +64,151 @@ _watch_started = False
 _subscribers: set = set()
 _subscribers_lock = threading.Lock()
 
+# ===================== 局域网设备授权 =====================
+# 校园网里可能有几百台设备，直接用 IP 无法区分谁是谁。
+# 手机首次连接必须输入电脑 ID，经电脑端确认一次后写入白名单，
+# 之后所有请求都带 X-Device-Id，未授权的设备一律 403，也不会建立 SSE 长连接。
+LAN_DEVICES_FILE = APP_DIR / "lan_devices.json"
+PAIR_TTL = 180                      # 配对请求有效期（秒）
+PUBLIC_PATHS = {"/", "/index.html", "/api/ping"}
+
+_devices_lock = threading.RLock()
+_pairs: dict = {}
+_pair_seq = 0
+
+
+def _load_devices() -> dict:
+    try:
+        data = json.loads(LAN_DEVICES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_devices(data: dict):
+    LAN_DEVICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LAN_DEVICES_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                                encoding="utf-8")
+
+
+def lan_pc_id() -> str:
+    """给手机输入的“电脑 ID”：优先用云同步设备 ID，没有则用主机名。"""
+    try:
+        import cloud_api
+        did = str((cloud_api.config() or {}).get("device_id") or "").strip()
+        if did:
+            return did
+    except Exception:
+        pass
+    return "LAN-" + (socket.gethostname() or "PC")
+
+
+def authorized_devices() -> list:
+    with _devices_lock:
+        data = _load_devices()
+    return [dict(device_id=k, **v) for k, v in data.items()]
+
+
+def is_authorized(device_id: str) -> bool:
+    device_id = str(device_id or "").strip().lower()
+    if not device_id:
+        return False
+    with _devices_lock:
+        return device_id in _load_devices()
+
+
+def touch_device(device_id: str):
+    device_id = str(device_id or "").strip().lower()
+    if not device_id:
+        return
+    with _devices_lock:
+        data = _load_devices()
+        if device_id in data:
+            data[device_id]["last_seen"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            _save_devices(data)
+
+
+def authorize_device(device_id: str, name: str = "", ip: str = "") -> dict:
+    device_id = str(device_id or "").strip().lower()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _devices_lock:
+        data = _load_devices()
+        item = data.get(device_id) or {"added_at": now}
+        item["name"] = name or item.get("name") or ""
+        item["ip"] = ip or item.get("ip") or ""
+        item["last_seen"] = now
+        data[device_id] = item
+        _save_devices(data)
+    return dict(device_id=device_id, **item)
+
+
+def remove_device(device_id: str) -> bool:
+    device_id = str(device_id or "").strip().lower()
+    with _devices_lock:
+        data = _load_devices()
+        if device_id not in data:
+            return False
+        data.pop(device_id, None)
+        _save_devices(data)
+    return True
+
+
+def _cleanup_pairs():
+    now = time.time()
+    with _devices_lock:
+        for rid, item in list(_pairs.items()):
+            if item["status"] == "pending" and now - item["created"] > PAIR_TTL:
+                item["status"] = "expired"
+            if now - item["created"] > PAIR_TTL * 5:
+                _pairs.pop(rid, None)
+
+
+def submit_pair(device_id: str, name: str, ip: str) -> dict:
+    """登记一次配对请求；同一设备已有待确认请求时复用。"""
+    global _pair_seq
+    device_id = str(device_id or "").strip().lower()
+    _cleanup_pairs()
+    with _devices_lock:
+        for rid, item in _pairs.items():
+            if item["device_id"] == device_id and item["status"] == "pending":
+                return {"id": rid, "status": "pending"}
+        _pair_seq += 1
+        rid = f"{int(time.time())}-{_pair_seq}"
+        _pairs[rid] = {"id": rid, "device_id": device_id, "name": name,
+                       "ip": ip, "created": time.time(), "status": "pending"}
+        return {"id": rid, "status": "pending"}
+
+
+def pending_pairs() -> list:
+    _cleanup_pairs()
+    with _devices_lock:
+        return [{"id": it["id"], "device_id": it["device_id"], "name": it["name"],
+                 "ip": it["ip"]}
+                for it in _pairs.values() if it["status"] == "pending"]
+
+
+def pair_status(rid: str) -> dict:
+    _cleanup_pairs()
+    with _devices_lock:
+        item = _pairs.get(rid)
+        if not item:
+            return {"status": "missing", "device_id": ""}
+        return {"status": item["status"], "device_id": item["device_id"]}
+
+
+def decide_pair(rid: str, approve: bool) -> bool:
+    _cleanup_pairs()
+    with _devices_lock:
+        item = _pairs.get(rid)
+        if not item or item["status"] != "pending":
+            return False
+        item["status"] = "approved" if approve else "denied"
+        device_id, name, ip = item["device_id"], item["name"], item["ip"]
+    if approve:
+        authorize_device(device_id, name, ip)
+    return True
+
+
 # ===================== 手机端确认（重置密钥授权） =====================
 # 密钥重置不再仅凭“知道教师手机号”即可完成，必须由手机 App 点击“同意”。
 APPROVAL_TTL = 120          # 请求有效期（秒）
@@ -695,6 +840,20 @@ class _Handler(BaseHTTPRequestHandler):
         except (ValueError, IndexError):
             return False
 
+    def _device_id(self) -> str:
+        return str(self.headers.get("X-Device-Id") or "").strip().lower()
+
+    def _allow(self, path: str) -> bool:
+        """公开路径与本机放行；其余请求必须携带已授权的 X-Device-Id。"""
+        if self._is_local_client() or path in PUBLIC_PATHS or path.startswith("/api/pair"):
+            return True
+        if is_authorized(self._device_id()):
+            touch_device(self._device_id())
+            return True
+        self._send_json({"ok": False, "error": "unauthorized",
+                         "hint": "请先在手机端输入电脑 ID 完成配对"}, 403)
+        return False
+
     def _send_json(self, obj, status_code: int = 200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status_code)
@@ -746,6 +905,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = (urlsplit(self.path).path or "/").rstrip("/") or "/"
+        if not self._allow(path):
+            return
         try:
             if path in ("/", "/index.html"):
                 self._send_html(INDEX_HTML)
@@ -756,9 +917,29 @@ class _Handler(BaseHTTPRequestHandler):
                     "version": VERSION,
                     "class_name": _class_name(),
                     "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "pair_required": True,
+                    "pair": "/api/pair",
                     "snapshot": "/api/snapshot",
                     "events": "/api/events",
                 })
+            elif path == "/api/pair/pending":
+                if not self._is_local_client():
+                    self._send_json({"ok": False, "error": "forbidden"}, 403)
+                else:
+                    self._send_json({"ok": True, "items": pending_pairs()})
+            elif path == "/api/pair/status":
+                rid = parse_qs(urlsplit(self.path).query).get("id", [""])[0]
+                info = pair_status(rid)
+                if not self._is_local_client() and info.get("device_id") != self._device_id():
+                    self._send_json({"ok": False, "error": "forbidden"}, 403)
+                else:
+                    self._send_json({"ok": True, **info})
+            elif path == "/api/lan/devices":
+                if not self._is_local_client():
+                    self._send_json({"ok": False, "error": "forbidden"}, 403)
+                else:
+                    self._send_json({"ok": True, "pc_id": lan_pc_id(),
+                                     "items": authorized_devices()})
             elif path == "/api/snapshot":
                 self._send_json(snapshot())
             elif path == "/api/state":
@@ -801,6 +982,8 @@ class _Handler(BaseHTTPRequestHandler):
             # 只允许电脑本机发起确认请求，防止同网段他人伪造“重置密钥”弹窗骚扰手机
             self._send_json({"ok": False, "error": "forbidden"}, 403)
             return
+        if not self._allow(path):
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length > 0 else b"{}"
@@ -809,7 +992,35 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": "bad request"}, 400)
             return
         try:
-            if path == "/api/approvals":
+            if path == "/api/pair":
+                device_id = str(payload.get("device_id") or "").strip()
+                name = str(payload.get("name") or "").strip()[:32]
+                pc_id = str(payload.get("pc_id") or "").strip()
+                if not device_id:
+                    self._send_json({"ok": False, "error": "缺少设备 ID"}, 400)
+                elif not pc_id:
+                    self._send_json({"ok": False, "error": "请填写电脑 ID"}, 400)
+                elif pc_id.lower() != lan_pc_id().lower():
+                    self._send_json({"ok": False, "error": "电脑 ID 不正确"}, 403)
+                elif is_authorized(device_id):
+                    self._send_json({"ok": True, "status": "approved"})
+                else:
+                    res = submit_pair(device_id, name, self.client_address[0])
+                    self._send_json({"ok": True, **res})
+            elif path == "/api/pair/decide":
+                if not self._is_local_client():
+                    self._send_json({"ok": False, "error": "forbidden"}, 403)
+                else:
+                    ok = decide_pair(str(payload.get("id") or ""),
+                                     bool(payload.get("approve")))
+                    self._send_json({"ok": ok}, 200 if ok else 404)
+            elif path == "/api/lan/devices/remove":
+                if not self._is_local_client():
+                    self._send_json({"ok": False, "error": "forbidden"}, 403)
+                else:
+                    ok = remove_device(str(payload.get("device_id") or ""))
+                    self._send_json({"ok": ok}, 200 if ok else 404)
+            elif path == "/api/approvals":
                 res = submit_approval(str(payload.get("kind") or "reset"),
                                       str(payload.get("title") or "重置密钥"),
                                       str(payload.get("detail") or ""))
