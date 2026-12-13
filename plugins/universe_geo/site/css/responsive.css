@@ -1,0 +1,33 @@
+/* 微缩宇宙沙盘 · 相对论融合版 — responsive */
+/* ================= SECTION: responsive ================= */
+@media (min-width:1024px){
+  #rightPanel{top:76px;bottom:16px;max-height:none}
+  #leftPanel{max-height:calc(100vh - 120px)}
+}
+@media (max-width:1023px){
+  .mobile-only{display:inline-flex}
+  .panel{left:10px !important;right:10px;width:auto;top:auto;bottom:96px;max-height:52vh;
+    transform:translateY(140%);opacity:0;transition:.28s cubic-bezier(.3,.8,.4,1);pointer-events:none;z-index:32}
+  .panel.open{transform:none;opacity:1;pointer-events:auto}
+  .mini-close{display:block}
+  .body-list{max-height:32vh}
+  .float-card{left:10px;right:10px;width:auto;top:auto;bottom:96px;max-height:56vh;overflow:auto}
+  .brand p{display:none}
+  .brand h1{font-size:10.5px;letter-spacing:.16em}
+  #dock{bottom:10px;gap:8px;padding:8px 9px;justify-content:space-between}
+  .speed-box{min-width:92px;flex:1}
+  .evolve-box{min-width:132px;flex:1}
+  .evolve-box .speed-label b{font-size:8px;max-width:110px;overflow:hidden;text-overflow:ellipsis}
+  .toggle{padding:7px 8px;font-size:10px}
+  #toast{bottom:132px}
+  #rightPanel{width:auto}
+}
+@media (max-width:560px){
+  .brand h1{font-size:9.5px;letter-spacing:.1em}
+  .logo{width:24px;height:24px}
+  .ghost{padding:6px 9px;font-size:10px}
+  #dock{gap:6px}
+  .toggle-row{order:5;width:100%;justify-content:space-between}
+  #btnPlay{min-width:62px;padding:8px 10px}
+  .stat-grid{grid-template-columns:1fr 1fr}
+}
