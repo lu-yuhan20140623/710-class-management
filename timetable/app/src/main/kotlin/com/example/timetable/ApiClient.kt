@@ -113,6 +113,18 @@ object ApiStore {
     fun setHomeworkTarget(ctx: Context, id: String) {
         prefs(ctx).edit().putString("api_homework_target", id).apply()
     }
+
+    /** 本机在这台电脑上的角色：confirm=确认设备（可确认密钥重置），sub=订阅（只读）。 */
+    fun role(ctx: Context, pcId: String): String =
+        if (pcId.isBlank()) "" else prefs(ctx).getString("api_role_$pcId", "") ?: ""
+
+    fun savePcInfo(ctx: Context, pcId: String, role: String, isResetDevice: Boolean) {
+        if (pcId.isBlank()) return
+        prefs(ctx).edit()
+            .putString("api_role_$pcId", role)
+            .putBoolean("api_reset_$pcId", isResetDevice)
+            .apply()
+    }
 }
 
 /**
@@ -141,6 +153,7 @@ class ApiClient(
         // 上一次请求一结束就发下一次，只留极小间隔；失败才退避
         private const val IDLE_GAP_MS = 600L
         private const val ERROR_GAP_MS = 5000L
+        private const val ROLE_REFRESH_GAP = 60_000L
 
         class HttpError(val code: Int, message: String) : Exception(message)
 
@@ -221,6 +234,17 @@ class ApiClient(
         }
 
         /**
+         * 电脑信息：返回里带 role（confirm=确认设备，sub=订阅只读）与 isResetDevice，
+         * 换绑后旧手机在后端会被降级成 sub。
+         */
+        fun pcInfo(ctx: Context, pcIdInput: String): JSONObject {
+            val pcId = pcIdInput.trim()
+            if (pcId.isBlank()) throw IllegalArgumentException("电脑 ID 不能为空")
+            ensureDevice(ctx)
+            return request(ctx, "GET", "/api/pc/$pcId")
+        }
+
+        /**
          * 布置作业：把作业加密后发到已绑定的电脑（与确认消息同一条通道）。
          * 未绑定电脑时直接报错，符合“任何同步都必须绑定”的规则。
          */
@@ -246,6 +270,8 @@ class ApiClient(
     private var thread: Thread? = null
     private var lastStatus = ""
     private val pendingDecisions = ArrayList<JSONObject>()
+    private var lastRolePc = ""
+    private var lastRoleAt = 0L
     // 已经弹过窗的绑定申请：手机没点之前不重复弹
     private val shownRequests = HashSet<String>()
 
@@ -339,6 +365,7 @@ class ApiClient(
             return
         }
         ensureDevice(ctx)
+        refreshRole(pcId)
 
         val k = RelayCrypto.deriveKey(
             BigInteger(pc.pub, 16), ApiStore.priv(ctx), P
@@ -358,6 +385,20 @@ class ApiClient(
         }
 
         flushDecisions(pcId, k)
+    }
+
+    /** 角色（confirm/sub）只用于展示与拦截确认操作，60 秒刷新一次即可，取不到不影响同步。 */
+    private fun refreshRole(pcId: String) {
+        val now = System.currentTimeMillis()
+        if (pcId != lastRolePc || now - lastRoleAt >= ROLE_REFRESH_GAP) {
+            lastRolePc = pcId
+            lastRoleAt = now
+            try {
+                val info = pcInfo(ctx, pcId)
+                ApiStore.savePcInfo(ctx, pcId, info.optString("role"), info.optBoolean("isResetDevice"))
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun flushDecisions(pcId: String, k: javax.crypto.spec.SecretKeySpec) {

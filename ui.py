@@ -525,12 +525,84 @@ class ScheduleUI:
 
     def _tick(self):
         self._poll_ball_request()
+        self._poll_pair_requests()
         try:
             info = self.backend.get_state()
             self._apply_state(info)
         except Exception as e:
             print(f"[UI tick] error: {e}")
         self.root.after(1000, self._tick)
+
+    def _poll_pair_requests(self):
+        """局域网配对：手机输入电脑 ID 后，由电脑端确认一次才放行。"""
+        if getattr(self, "_pair_dialog", None) is not None:
+            return
+        self._pair_tick = getattr(self, "_pair_tick", 0) + 1
+        if self._pair_tick % 3:      # 每 3 秒查一次，避免频繁请求
+            return
+        try:
+            import json
+            import urllib.request
+            import lan_server
+            url = (f"http://127.0.0.1:{lan_server.configured_port()}"
+                   "/api/pair/pending")
+            with urllib.request.urlopen(url, timeout=1.0) as resp:
+                items = json.loads(resp.read().decode("utf-8")).get("items") or []
+        except Exception:
+            return
+        if items:
+            self._show_pair_dialog(items[0])
+
+    def _show_pair_dialog(self, item):
+        win = tk.Toplevel(self.root)
+        self._pair_dialog = win
+        win.title("局域网连接请求")
+        win.configure(bg=BG_MAIN)
+        win.transient(self.root)
+        win.grab_set()
+
+        tk.Label(win, text="有设备请求通过局域网连接", font=("Microsoft YaHei UI", 13, "bold"),
+                 bg=BG_MAIN, fg=FG_ACCENT).pack(pady=(18, 4))
+        tk.Label(win, text=f"设备：{item.get('name') or '未命名手机'}\n"
+                           f"IP：{item.get('ip') or '-'}\n"
+                           f"设备 ID：{item.get('device_id') or '-'}",
+                 font=("Microsoft YaHei UI", 10), bg=BG_MAIN, fg=FG_TEXT,
+                 justify=tk.LEFT).pack(padx=24, pady=8)
+        tk.Label(win, text="确认是本班设备再点「允许」，允许后会加入局域网白名单。",
+                 font=("Microsoft YaHei UI", 9), bg=BG_MAIN, fg=FG_WARN,
+                 wraplength=420).pack(padx=24)
+
+        btns = tk.Frame(win, bg=BG_MAIN)
+        btns.pack(pady=14)
+        tk.Button(btns, text="允许", command=lambda: self._decide_pair(item, True),
+                  bg=BG_IN_CLASS, fg=FG_TEXT, relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
+                  padx=22, pady=6, cursor="hand2").pack(side=tk.LEFT, padx=6)
+        tk.Button(btns, text="拒绝", command=lambda: self._decide_pair(item, False),
+                  bg=BG_CELL, fg=FG_TEXT, relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
+                  padx=22, pady=6, cursor="hand2").pack(side=tk.LEFT, padx=6)
+        win.protocol("WM_DELETE_WINDOW",
+                     lambda: self._decide_pair(item, False))
+
+    def _decide_pair(self, item, approve: bool):
+        import json
+        import urllib.request
+        import lan_server
+        try:
+            data = json.dumps({"id": item.get("id"), "approve": approve}).encode("utf-8")
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{lan_server.configured_port()}/api/pair/decide",
+                data=data, method="POST",
+                headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=2).read()
+        except Exception:
+            pass
+        win = getattr(self, "_pair_dialog", None)
+        self._pair_dialog = None
+        if win is not None:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
 
     def _poll_ball_request(self):
         """悬浮球进程托办：由主界面打开学生积分，避免两个进程同时改同一份数据。"""

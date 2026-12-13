@@ -1,18 +1,19 @@
 {
-    "version":  "2.5.7",
+    "version":  "2.5.8",
     "published_at":  "2026-12-13",
-    "previous_version":  "2.5.6",
+    "previous_version":  "2.5.7",
     "exe_changed":  true,
-    "notes":  "界面标题与各功能默认班级不再写死，改为读取班级数据；713 等私有班级安装后自动显示自己的班级名。",
+    "notes":  "局域网连接新增设备配对：手机首次连接需输入电脑 ID，电脑端确认后才放行；换绑新手机后旧手机自动降级为只读订阅，不能再确认密钥重置。",
     "site":  {
-                 "android_version":  "1.3.3",
-                 "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.6/ClassSchedule_Android_1.3.3.apk",
+                 "android_version":  "1.3.4",
+                 "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.8/ClassSchedule_Android_1.3.4.apk",
                  "android_pc_version":  "1.1.0",
                  "android_pc_apk":  "downloads/ClassSchedule_AndroidPC_1.1.0.apk",
                  "setup_size":  "18 MB",
                  "hero_badge":  "自动更新带进度条，手机可直接安装",
                  "term":  "2026–2027 第一学期",
                  "versions":  [
+                                  "2.5.8",
                                   "2.5.7",
                                   "2.5.6",
                                   "2.5.5",
@@ -47,9 +48,9 @@
                                   "更早"
                               ]
              },
-    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.5.7",
+    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v2.5.8",
     "setup":  {
-                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.7/ClassSchedule_Setup_2.5.7.exe",
-                  "sha256":  "BFD83B9D5E91D31E7EBE77957C232AFF3D83FDF8C7FC0C72EA64D672A46E88C3"
+                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.8/ClassSchedule_Setup_2.5.8.exe",
+                  "sha256":  "B05CE1799BF27BE99E789E580AF03DF42576DE0164B973D8DA8ED73E33D2EC7D"
               }
 }

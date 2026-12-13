@@ -156,7 +156,10 @@ function publicPhone(entry) {
     phoneId: e.phoneId,
     name: e.name || "",
     confirm: !!e.confirm,
+    // confirm = 确认设备（可确认密钥重置）；sub = 订阅设备（只读查看、可布置作业）
+    role: e.role || (e.confirm ? "confirm" : "sub"),
     addedAt: e.addedAt || 0,
+    demotedAt: e.demotedAt || 0,
   };
 }
 
@@ -215,8 +218,17 @@ async function createBind(request, env) {
     // 这台手机之前就绑定过：直接更新公钥，不用再确认，并设为本机的重置密钥确认设备
     bound.pub = pub;
     bound.confirm = true;
+    bound.role = "confirm";
+    delete bound.demotedAt;
     meta.resetPhoneId = phoneId;
-    for (const p of meta.phones) p.confirm = p.phoneId === phoneId;
+    for (const p of meta.phones) {
+      p.confirm = p.phoneId === phoneId;
+      if (p.phoneId !== phoneId) {
+        // 换绑后旧设备降级为订阅：继续收数据，但不能确认密钥重置
+        if (p.role !== "sub") p.demotedAt = Date.now();
+        p.role = "sub";
+      }
+    }
     await dbSet(env, `pc/${auth.id}/meta`, meta);
     return json({
       ok: true, requestId: "", status: "approved",
@@ -324,17 +336,27 @@ async function decideBind(request, env, requestId) {
     existing.pub = pub;
     existing.name = name || existing.name || "";
     existing.confirm = true;
+    existing.role = "confirm";
+    delete existing.demotedAt;
   } else {
     meta.phones.push({
       phoneId: auth.id,
       name,
       pub,
       confirm: true,
+      role: "confirm",
       addedAt: Date.now(),
     });
   }
   meta.resetPhoneId = auth.id;
-  for (const p of meta.phones) p.confirm = p.phoneId === auth.id;
+  for (const p of meta.phones) {
+    p.confirm = p.phoneId === auth.id;
+    if (p.phoneId !== auth.id) {
+      // 换绑后旧设备降级为订阅（只读），保留数据推送
+      if (p.role !== "sub") p.demotedAt = Date.now();
+      p.role = "sub";
+    }
+  }
   await dbSet(env, `pc/${pcId}/meta`, meta);
 
   requestInfo.status = "approved";
@@ -403,11 +425,15 @@ async function pcInfo(request, env, pcId) {
   const dev = await dbGet(env, `dev/${pcId}`);
   if (!dev || dev.kind !== "pc") return fail("电脑 ID 不存在", 404);
   const meta = await pcMeta(env, pcId);
+  const mine = findPhone(meta, guard.auth.id);
   return json({
     ok: true,
     pcId,
     pcName: (meta && meta.name) || dev.name || "",
     pub: (meta && meta.pub) || "",
+    // 当前手机在这台电脑上的身份：confirm 可确认密钥重置，sub 为只读订阅
+    role: mine ? (mine.role || (mine.confirm ? "confirm" : "sub")) : "",
+    isResetDevice: !!meta && meta.resetPhoneId === guard.auth.id,
   });
 }
 
@@ -436,6 +462,7 @@ async function subscribe(request, env, pcId) {
   if (existing) {
     existing.pub = pub;
     if (name) existing.name = name;
+    if (!existing.role) existing.role = existing.confirm ? "confirm" : "sub";
   } else {
     // 主动订阅只接收数据/作业，不自动成为“重置密钥确认设备”
     meta.phones.push({
@@ -443,6 +470,7 @@ async function subscribe(request, env, pcId) {
       name: name || guard.auth.dev.name || "",
       pub,
       confirm: false,
+      role: "sub",
       addedAt: Date.now(),
     });
   }

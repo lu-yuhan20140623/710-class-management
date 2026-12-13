@@ -183,6 +183,12 @@ class MainActivity : Activity() {
 
     private fun askApproval(id: String, title: String, detail: String) {
         if (isFinishing) return
+        // 换绑后旧手机在后端被降级为 sub：只读，不能再确认密钥重置
+        if (ApiStore.role(this, ApiStore.activeId(this)) == "sub") {
+            Toast.makeText(this, "该设备已降级为订阅，不能确认密钥重置", Toast.LENGTH_LONG).show()
+            updateStatus("订阅（只读）· 不能确认密钥重置", false)
+            return
+        }
         val text = (if (title.isBlank()) "电脑端请求重置一个密钥" else title) +
                 (if (detail.isBlank()) "" else "\n\n" + detail) +
                 "\n\n只有你本人确认时才点击「同意」。"
@@ -254,7 +260,10 @@ class MainActivity : Activity() {
 
     private fun updateStatus(text: String, ok: Boolean) {
         if (!::statusLabel.isInitialized) return
-        statusLabel.text = text
+        // 后端已把本机降级成订阅设备时，状态栏常驻「订阅（只读）」
+        val sub = ApiStore.role(this, ApiStore.activeId(this)) == "sub"
+        statusLabel.text =
+            if (sub && !text.contains("订阅（只读）")) "$text · 订阅（只读）" else text
         statusLabel.setTextColor(
             Color.parseColor(if (ok) "#B9F6CA" else "#FFE0B2")
         )
@@ -298,10 +307,29 @@ class MainActivity : Activity() {
             setPadding(pad, dp2px(8), pad, 0)
         }
         val eLan = field("电脑地址（可留空）http://192.168.1.23:8765", manager.lanUrl())
+        val eLanPc = field("局域网电脑 ID（首次连接需配对）", manager.lanPcId())
         val eRepo = field("Gitee 仓库 用户名/仓库名", "${cfg.owner}/${cfg.repo}")
         val eBranch = field("分支", cfg.branch)
         val eToken = field("Gitee 访问令牌", cfg.token)
-        listOf(eLan, eRepo, eBranch, eToken).forEach { layout.addView(it) }
+        listOf(eLan, eLanPc, eRepo, eBranch, eToken).forEach { layout.addView(it) }
+        layout.addView(Button(this).apply {
+            text = "🔗 请求局域网连接"
+            isAllCaps = false
+            setOnClickListener {
+                val url = normalizeUrl(eLan.text.toString())
+                val pcId = eLanPc.text.toString().trim()
+                manager.saveLanUrl(url)
+                manager.saveLanPcId(pcId)
+                Toast.makeText(this@MainActivity, "等待电脑端确认…", Toast.LENGTH_SHORT).show()
+                updateStatus("等待电脑端确认…", false)
+                manager.pairLan(pcId) { ok, msg ->
+                    runOnUiThread {
+                        updateStatus(msg, ok)
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        })
         layout.addView(TextView(this).apply {
             text = "所有同步都必须先绑定电脑：\n" +
                     "· 手机端可输入电脑 ID 直接订阅它的数据与作业，可添加多台、随时切换；\n" +
@@ -318,7 +346,7 @@ class MainActivity : Activity() {
 
         AlertDialog.Builder(this)
             .setTitle("连接设置")
-            .setView(layout)
+            .setView(ScrollView(this).apply { addView(layout) })
             .setPositiveButton("保存并连接") { _, _ ->
                 val lan = normalizeUrl(eLan.text.toString())
                 val repoRaw = eRepo.text.toString().trim().trim('/')
@@ -333,6 +361,7 @@ class MainActivity : Activity() {
                     token = eToken.text.toString().trim(),
                 )
                 manager.saveConfig(lan, cloud)
+                manager.saveLanPcId(eLanPc.text.toString())
                 manager.restart()
                 updateStatus("连接中…", false)
             }
@@ -398,8 +427,11 @@ class MainActivity : Activity() {
             val active = ApiStore.activeId(this)
             pcs.forEach { pc ->
                 val label = pc.name.ifBlank { pc.id.take(8) }
+                // 换绑后旧手机在后端是 sub：列表里标出「订阅（只读）」
+                val sub = ApiStore.role(this, pc.id) == "sub"
                 pcBox.addView(Button(this).apply {
-                    text = if (pc.id == active) "✓ $label" else label
+                    text = (if (pc.id == active) "✓ $label" else label) +
+                            if (sub) " · 订阅（只读）" else ""
                     isAllCaps = false
                     textSizeSp(13)
                     setOnClickListener {
