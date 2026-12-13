@@ -1,0 +1,17 @@
+{
+  "name": "课程表 · 家长端",
+  "short_name": "家长端",
+  "description": "用班主任发的密钥登录，查看自己孩子所在小组的课表、积分、卫生与排名。",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F5F6FA",
+  "theme_color": "#1B5E8C",
+  "icons": [
+    {
+      "src": "../assets/app.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

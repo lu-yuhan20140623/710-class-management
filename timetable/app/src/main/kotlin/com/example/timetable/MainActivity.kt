@@ -69,12 +69,18 @@ class MainActivity : Activity() {
                 runOnUiThread { askApproval(id, title, detail) }
             },
             onBindRequest = { item -> runOnUiThread { askBindRequest(item) } },
+            onTeacherRequest = { item -> runOnUiThread { askTeacherRequest(item) } },
         )
     }
 
     companion object {
         private const val KEY_URL = "server_url"
         internal const val REQ_EXPORT_DIR = 1001
+        val PRESET_SUBJECTS = listOf(
+            "语文", "数学", "英语", "物理", "化学", "生物",
+            "道德与法治", "历史", "地理", "体育", "音乐", "美术",
+            "信息技术", "劳动", "心理健康", "班会", "综合实践",
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -516,6 +522,11 @@ class MainActivity : Activity() {
         })
         layout.addView(progress)
         layout.addView(pcBox)
+        layout.addView(Button(this).apply {
+            text = "🏫 班级与成员（班级 ID / 审批 / 家长账号）"
+            isAllCaps = false
+            setOnClickListener { showClassDialog() }
+        })
 
         renderPcs()
         AlertDialog.Builder(this)
@@ -530,6 +541,466 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "已解绑", Toast.LENGTH_SHORT).show()
                 }
             }
+            .show()
+    }
+
+    // ---------------- 3.0.0 班级 / 班主任管理 ----------------
+    private fun tipView(text: String, size: Int = 11, color: String = "#707080"): TextView =
+        TextView(this).apply {
+            this.text = text
+            setTextColor(Color.parseColor(color))
+            textSizeSp(size)
+            setPadding(dp2px(16), dp2px(4), dp2px(16), dp2px(2))
+        }
+
+    /** 班主任收到老师的加入 / 改科目申请（有效期 1 小时）。 */
+    private fun askTeacherRequest(item: org.json.JSONObject) {
+        if (isFinishing) return
+        val rid = item.optString("requestId")
+        if (rid.isBlank()) return
+        val join = item.optString("kind") != "subject"
+        val who = item.optString("phoneName").ifBlank { "一台设备" }
+        if (join) {
+            val spinner = android.widget.Spinner(this).apply {
+                adapter = android.widget.ArrayAdapter(
+                    this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                    PRESET_SUBJECTS,
+                )
+            }
+            val custom = EditText(this).apply { hint = "自定义学科（可选）" }
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp2px(16), dp2px(8), dp2px(16), 0)
+                addView(spinner)
+                addView(custom)
+            }
+            AlertDialog.Builder(this)
+                .setTitle("老师申请加入班级")
+                .setMessage("$who 申请加入「${item.optString("className")}」。\n同意后请为该老师选择学科，申请 1 小时内有效。")
+                .setView(box)
+                .setPositiveButton("同意") { _, _ ->
+                    val subject = custom.text.toString().trim()
+                        .ifBlank { spinner.selectedItem?.toString() ?: "" }
+                    if (subject.isBlank()) {
+                        Toast.makeText(this, "请先选择学科", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    decideTeacher(rid, true, subject)
+                }
+                .setNegativeButton("拒绝") { _, _ -> decideTeacher(rid, false, "") }
+                .setCancelable(false)
+                .show()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("老师申请更换学科")
+                .setMessage("$who 申请把学科改为「${item.optString("subject")}」。")
+                .setPositiveButton("同意") { _, _ -> decideTeacher(rid, true, item.optString("subject")) }
+                .setNegativeButton("拒绝") { _, _ -> decideTeacher(rid, false, "") }
+                .setCancelable(false)
+                .show()
+        }
+    }
+
+    private fun decideTeacher(rid: String, approve: Boolean, subject: String) {
+        Thread({
+            try {
+                ApiClient.decideTeacher(this, rid, approve, subject)
+                runOnUiThread {
+                    Toast.makeText(this, if (approve) "已同意" else "已拒绝", Toast.LENGTH_SHORT).show()
+                    manager.restart()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "审批失败：${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "teacher-decide").apply { isDaemon = true; start() }
+    }
+
+    private fun roleText(): String {
+        val role = ApiStore.classRole(this)
+        val subject = ApiStore.classSubject(this)
+        return when (role) {
+            "head" -> "班主任 · 学科 ${subject.ifBlank { "未设置" }}"
+            "teacher" -> "任课老师 · 学科 ${subject.ifBlank { "未设置" }}"
+            "parent" -> "家长"
+            else -> "尚未加入班级"
+        }
+    }
+
+    private fun showClassDialog() {
+        val pad = dp2px(16)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, dp2px(8), pad, 0)
+        }
+        val eClass = EditText(this).apply {
+            hint = "班级 ID（如 7K2M9Q）"
+            setText(ApiStore.classId(this@MainActivity))
+            setSingleLine()
+            setTextColor(Color.parseColor("#1A1A2E"))
+            setPadding(pad, dp2px(6), pad, dp2px(6))
+        }
+        val info = tipView("当前身份：${roleText()}", 12, "#1B5E8C")
+        layout.addView(tipView("班级 ID 由电脑端生成，在电脑端「设置 → 手机绑定」里可以复制。"))
+        layout.addView(eClass)
+        layout.addView(info)
+        layout.addView(Button(this).apply {
+            text = "申请加入班级"
+            isAllCaps = false
+            setOnClickListener {
+                val classId = eClass.text.toString().trim()
+                if (classId.isBlank()) {
+                    info.text = "请先输入班级 ID"
+                    return@setOnClickListener
+                }
+                info.text = "正在提交…"
+                Thread({
+                    try {
+                        val res = ApiClient.classJoin(this@MainActivity, classId)
+                        runOnUiThread {
+                            val pcId = res.optString("pcId")
+                            if (pcId.isNotBlank()) {
+                                ApiStore.upsertPc(
+                                    this@MainActivity,
+                                    BoundPc(pcId, res.optString("className"), res.optString("pcPub")),
+                                )
+                                ApiStore.setActive(this@MainActivity, pcId)
+                            }
+                            ApiStore.setClassInfo(
+                                this@MainActivity,
+                                res.optString("classId").ifBlank { classId },
+                                res.optString("status"),
+                                res.optString("subject"),
+                                pcId,
+                            )
+                            info.text = when (res.optString("status")) {
+                                "pending" -> "已提交，等待班主任批准（1 小时内）"
+                                "head" -> "你是班主任，记得设置自己的学科"
+                                else -> "已加入班级"
+                            }
+                            manager.restart()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { info.text = "申请失败：${e.message}" }
+                    }
+                }, "class-join").apply { isDaemon = true; start() }
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "设置我的学科"
+            isAllCaps = false
+            setOnClickListener {
+                showSubjectPicker("我的学科", ApiStore.classSubject(this@MainActivity)) { subject ->
+                    val classId = ApiStore.classId(this@MainActivity)
+                    if (classId.isBlank()) {
+                        info.text = "请先加入班级"
+                        return@showSubjectPicker
+                    }
+                    Thread({
+                        try {
+                            val res = ApiClient.setClassSubject(this@MainActivity, classId, subject)
+                            runOnUiThread {
+                                info.text = if (res.optString("status") == "pending")
+                                    "已提交申请，等待班主任同意"
+                                else "学科已保存：$subject"
+                                manager.restart()
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread { info.text = "保存失败：${e.message}" }
+                        }
+                    }, "class-subject").apply { isDaemon = true; start() }
+                }
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "班主任管理（审批 / 老师 / 家长账号）"
+            isAllCaps = false
+            setOnClickListener {
+                if (ApiStore.classRole(this@MainActivity) != "head") {
+                    Toast.makeText(this@MainActivity, "只有班主任可以管理班级", Toast.LENGTH_SHORT).show()
+                } else {
+                    showClassManage()
+                }
+            }
+        })
+        AlertDialog.Builder(this)
+            .setTitle("班级与成员")
+            .setView(ScrollView(this).apply { addView(layout) })
+            .setPositiveButton("关闭", null)
+            .show()
+    }
+
+    private fun showSubjectPicker(title: String, current: String, onPick: (String) -> Unit) {
+        val spinner = android.widget.Spinner(this).apply {
+            val items = PRESET_SUBJECTS.toMutableList()
+            if (current.isNotBlank() && !items.contains(current)) items.add(0, current)
+            adapter = android.widget.ArrayAdapter(
+                this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items,
+            )
+        }
+        val custom = EditText(this).apply {
+            hint = "自定义学科（可留空）"
+            setText(current)
+            setSingleLine()
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp2px(16), dp2px(8), dp2px(16), 0)
+            addView(spinner)
+            addView(custom)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                val subject = custom.text.toString().trim()
+                    .ifBlank { spinner.selectedItem?.toString() ?: "" }
+                if (subject.isNotBlank()) onPick(subject)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showClassManage() {
+        val classId = ApiStore.classId(this)
+        if (classId.isBlank()) {
+            Toast.makeText(this, "班级 ID 还没生成，请先绑定电脑", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "正在加载班级成员…", Toast.LENGTH_SHORT).show()
+        Thread({
+            var me: org.json.JSONObject? = null
+            var parents: org.json.JSONArray? = null
+            var students: org.json.JSONArray? = null
+            var error = ""
+            try {
+                me = ApiClient.classMe(this, classId)
+                parents = ApiClient.parents(this, classId)
+                students = ApiClient.classLookup(this, classId).optJSONArray("students")
+            } catch (e: Exception) {
+                error = e.message ?: "网络异常"
+            }
+            runOnUiThread {
+                if (error.isNotBlank()) {
+                    Toast.makeText(this, "加载失败：$error", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                buildManageDialog(
+                    classId, me, parents ?: org.json.JSONArray(),
+                    students ?: org.json.JSONArray(),
+                )
+            }
+        }, "class-manage").apply { isDaemon = true; start() }
+    }
+
+    private fun buildManageDialog(
+        classId: String,
+        me: org.json.JSONObject?,
+        parents: org.json.JSONArray,
+        students: org.json.JSONArray,
+    ) {
+        val pad = dp2px(16)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, dp2px(8), pad, dp2px(8))
+        }
+        layout.addView(
+            tipView(
+                "班级 ID：$classId · 我的学科：${me?.optString("subject").orEmpty().ifBlank { "未设置" }}",
+                12, "#1B5E8C",
+            )
+        )
+
+        layout.addView(tipView("老师（长按可移除）", 13, "#1A1A2E"))
+        val teachers = me?.optJSONArray("teachers") ?: org.json.JSONArray()
+        if (teachers.length() == 0) {
+            layout.addView(tipView("还没有其他老师"))
+        } else {
+            for (i in 0 until teachers.length()) {
+                val t = teachers.optJSONObject(i) ?: continue
+                val phoneId = t.optString("phoneId")
+                val name = t.optString("name").ifBlank { "老师" }
+                val subject = t.optString("subject")
+                layout.addView(Button(this).apply {
+                    text = "$name · ${subject.ifBlank { "未设学科" }}（点此改学科）"
+                    isAllCaps = false
+                    textSizeSp(12)
+                    setOnClickListener {
+                        showSubjectPicker("修改 $name 的学科", subject) { picked ->
+                            Thread({
+                                try {
+                                    ApiClient.setTeacherSubject(
+                                        this@MainActivity, classId, phoneId, picked,
+                                    )
+                                    runOnUiThread { showClassManage() }
+                                } catch (e: Exception) {
+                                    runOnUiThread {
+                                        Toast.makeText(
+                                            this@MainActivity, "修改失败：${e.message}",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                }
+                            }, "teacher-subject").apply { isDaemon = true; start() }
+                        }
+                    }
+                    setOnLongClickListener {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("移除老师")
+                            .setMessage("确定把「$name」移出班级？")
+                            .setPositiveButton("移除") { _, _ ->
+                                Thread({
+                                    try {
+                                        ApiClient.removeTeacher(this@MainActivity, classId, phoneId)
+                                        runOnUiThread { showClassManage() }
+                                    } catch (e: Exception) {
+                                        runOnUiThread {
+                                            Toast.makeText(
+                                                this@MainActivity, "移除失败：${e.message}",
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                }, "teacher-remove").apply { isDaemon = true; start() }
+                            }
+                            .setNegativeButton("取消", null)
+                            .show()
+                        true
+                    }
+                })
+            }
+        }
+
+        layout.addView(tipView("家长账号（每个密钥只能登录一台设备）", 13, "#1A1A2E"))
+        if (parents.length() == 0) {
+            layout.addView(tipView("还没有家长账号，在下面选择学生生成密钥"))
+        } else {
+            for (i in 0 until parents.length()) {
+                val a = parents.optJSONObject(i) ?: continue
+                val accountId = a.optString("accountId")
+                val who = (a.optString("studentName").ifBlank { a.optString("sid") }) +
+                        " · " + a.optString("name").ifBlank { "家长" }
+                layout.addView(
+                    tipView(
+                        "$who\n密钥：${a.optString("key")}" +
+                                if (a.optBoolean("bound")) " · 已绑定设备" else " · 未登录",
+                        12, "#33566e",
+                    )
+                )
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                if (a.optBoolean("bound")) {
+                    row.addView(Button(this).apply {
+                        text = "解绑"
+                        isAllCaps = false
+                        textSizeSp(11)
+                        setOnClickListener {
+                            Thread({
+                                try {
+                                    ApiClient.unbindParent(this@MainActivity, classId, accountId)
+                                    runOnUiThread { showClassManage() }
+                                } catch (e: Exception) {
+                                    runOnUiThread {
+                                        Toast.makeText(
+                                            this@MainActivity, "解绑失败：${e.message}",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                }
+                            }, "parent-unbind").apply { isDaemon = true; start() }
+                        }
+                    })
+                }
+                row.addView(Button(this).apply {
+                    text = "删除"
+                    isAllCaps = false
+                    textSizeSp(11)
+                    setTextColor(Color.parseColor("#C62828"))
+                    setOnClickListener {
+                        Thread({
+                            try {
+                                ApiClient.deleteParent(this@MainActivity, classId, accountId)
+                                runOnUiThread { showClassManage() }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    Toast.makeText(
+                                        this@MainActivity, "删除失败：${e.message}",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                        }, "parent-delete").apply { isDaemon = true; start() }
+                    }
+                })
+                layout.addView(row)
+            }
+        }
+
+        layout.addView(tipView("新增家长账号", 13, "#1A1A2E"))
+        val names = ArrayList<String>()
+        val sids = ArrayList<String>()
+        for (i in 0 until students.length()) {
+            val s = students.optJSONObject(i) ?: continue
+            sids.add(s.optString("sid"))
+            names.add(s.optString("name") + "（" + s.optString("sid") + "）")
+        }
+        val spinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(
+                this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                if (names.isEmpty()) listOf("暂无学生名单") else names,
+            )
+        }
+        val nameBox = EditText(this).apply { hint = "备注，如：爸爸 / 妈妈" }
+        layout.addView(spinner)
+        layout.addView(nameBox)
+        layout.addView(Button(this).apply {
+            text = "生成家长密钥"
+            isAllCaps = false
+            setOnClickListener {
+                if (sids.isEmpty()) {
+                    Toast.makeText(
+                        this@MainActivity, "还没有学生名单，请先在电脑端维护学生",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setOnClickListener
+                }
+                val index = spinner.selectedItemPosition.coerceIn(0, sids.size - 1)
+                val account = org.json.JSONObject()
+                    .put("sid", sids[index])
+                    .put("name", nameBox.text.toString().trim())
+                Thread({
+                    try {
+                        val created = ApiClient.createParents(
+                            this@MainActivity, classId, org.json.JSONArray().put(account),
+                        )
+                        val first = created.optJSONObject(0)
+                        runOnUiThread {
+                            if (first != null) {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("家长密钥已生成")
+                                    .setMessage(
+                                        "学生：${first.optString("studentName")}\n密钥：${first.optString("key")}" +
+                                                "\n\n把密钥发给家长：家长端输入班级 ID、选择这个学生、再输入密钥。"
+                                    )
+                                    .setPositiveButton("知道了") { _, _ -> showClassManage() }
+                                    .show()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            Toast.makeText(
+                                this@MainActivity, "生成失败：${e.message}", Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                }, "parent-create").apply { isDaemon = true; start() }
+            }
+        })
+
+        AlertDialog.Builder(this)
+            .setTitle("班主任管理")
+            .setView(ScrollView(this).apply { addView(layout) })
+            .setPositiveButton("关闭", null)
             .show()
     }
 

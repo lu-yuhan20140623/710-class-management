@@ -1,8 +1,10 @@
-"""晚辅结束后展示当天作业的全屏窗口。
+"""展示当天作业的窗口。
 
-由 backend_service.py 在晚辅结束后拉起，数据来自 homework.py。
-- 只读展示，不提供布置入口（作业只能由手机端 / 网页端布置）
-- 图片用 Pillow 缩放，Tk 只负责显示
+两种用法：
+- 独立进程：由 backend_service.py 在晚辅结束后拉起，默认全屏展示
+- 嵌入式：教师端悬浮球菜单 / 「查看信息」里调用 open_homework(parent=...)
+数据来自 homework.py，只读展示，不提供布置入口（作业只能由手机端 / 网页端布置）。
+图片用 Pillow 缩放，Tk 只负责显示。
 """
 
 import sys
@@ -21,19 +23,29 @@ FONT = "Microsoft YaHei UI"
 
 
 class HomeworkWindow:
-    def __init__(self):
-        enable_high_dpi()
-        self.root = tk.Tk()
-        enable_high_dpi(self.root)
+    def __init__(self, parent=None, fullscreen=None):
+        self._standalone = parent is None
+        if fullscreen is None:
+            fullscreen = self._standalone
+        if self._standalone:
+            enable_high_dpi()
+            self.root = tk.Tk()
+            enable_high_dpi(self.root)
+        else:
+            self.root = tk.Toplevel(parent)
+        self.win = self.root
         self.root.title("今日作业")
         self.root.configure(bg=BG)
-        self.root.attributes("-topmost", True)
+        if self._standalone:
+            self.root.attributes("-topmost", True)
 
         k = dpi_scale(self.root)
         wl, wt, wr, wb = work_area(self.root)
-        self.screen_w = max(int((wr - wl) * 0.92), 480)
-        self.screen_h = max(int((wb - wt) * 0.88), 360)
+        self.screen_w = max(wr - wl, 480)
+        self.screen_h = max(wb - wt, 360)
         self.root.geometry(f"{self.screen_w}x{self.screen_h}+{wl}+{wt}")
+        if fullscreen:
+            self.root.attributes("-fullscreen", True)
         self.root.bind("<Escape>", lambda e: self._close())
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
@@ -41,11 +53,15 @@ class HomeworkWindow:
         self._build(k)
 
         if not homework.today_items():
-            self.root.after(100, self._close)
-            return
-        self._fill()
+            if self._standalone:
+                self.root.after(100, self._close)
+                return
+            self.subtitle.config(text=datetime.now().strftime('%Y-%m-%d') + " · 暂无作业")
+        else:
+            self._fill()
 
-        self.root.mainloop()
+        if self._standalone:
+            self.root.mainloop()
 
     # ---------- 界面 ----------
     def _build(self, k: float):
@@ -73,7 +89,15 @@ class HomeworkWindow:
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", self._on_inner)
         self.canvas.bind("<Configure>", self._on_canvas)
-        self.canvas.bind_all("<MouseWheel>", self._on_wheel)
+        if self._standalone:
+            self.canvas.bind_all("<MouseWheel>", self._on_wheel)
+        else:
+            # 嵌在主程序里时不能 bind_all，否则别处滚动也会带动这里
+            self._bind_wheel(self.canvas)
+            self._bind_wheel(self.inner)
+
+    def _bind_wheel(self, widget):
+        widget.bind("<MouseWheel>", self._on_wheel)
 
     def _on_inner(self, _event=None):
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
@@ -115,6 +139,13 @@ class HomeworkWindow:
                     if photo is not None:
                         tk.Label(row, image=photo, bg=BG_CARD).pack(
                             side=tk.LEFT, padx=(0, int(10 * k)))
+            if not self._standalone:
+                self._bind_wheel_tree(card)
+
+    def _bind_wheel_tree(self, widget):
+        self._bind_wheel(widget)
+        for child in widget.winfo_children():
+            self._bind_wheel_tree(child)
 
     def _load_photo(self, rel: str, max_w: int):
         path = homework.image_path(rel)
@@ -135,6 +166,11 @@ class HomeworkWindow:
             self.root.destroy()
         except Exception:
             pass
+
+
+def open_homework(parent=None, fullscreen=None):
+    """供悬浮球菜单 / 「查看信息」等入口调用，打开今日作业窗口。"""
+    return HomeworkWindow(parent=parent, fullscreen=fullscreen).win
 
 
 if __name__ == "__main__":

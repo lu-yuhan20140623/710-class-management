@@ -72,6 +72,245 @@ LAN_DEVICES_FILE = APP_DIR / "lan_devices.json"
 PAIR_TTL = 180                      # 配对请求有效期（秒）
 PUBLIC_PATHS = {"/", "/index.html", "/api/ping"}
 
+# ===================== 3.0.0 家长端（局域网） =====================
+# 家长账号由班主任在云端注册，电脑端同步到本地（只存密钥哈希），
+# 家长在教室局域网内用「班级 ID + 学生 + 密钥」登录，只拿到自己孩子的数据。
+PARENT_FILE = APP_DIR / "parent_accounts.json"
+PARENT_TOKEN_TTL = 12 * 3600
+PARENT_TOKEN_GRACE = 30             # 登录失败也要等这么久，防暴力猜密钥
+
+_parent_lock = threading.RLock()
+_parent_accounts: list = []         # [{accountId, sid, studentName, keyHash}]
+_parent_class = {"classId": "", "className": ""}
+
+
+def _load_parent_state():
+    global _parent_accounts, _parent_class
+    try:
+        data = json.loads(PARENT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    accounts = data.get("accounts")
+    _parent_accounts = [a for a in accounts if isinstance(a, dict)] if isinstance(accounts, list) else []
+    cls = data.get("class")
+    if isinstance(cls, dict):
+        _parent_class = {
+            "classId": str(cls.get("classId") or ""),
+            "className": str(cls.get("className") or ""),
+        }
+
+
+def _save_parent_state():
+    try:
+        PARENT_FILE.write_text(json.dumps({
+            "accounts": _parent_accounts,
+            "class": _parent_class,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
+_load_parent_state()
+
+
+def set_parent_context(class_id: str, class_name: str, accounts: list):
+    """云同步把班级 ID 与家长账号哈希推给局域网服务；有变化才写盘。"""
+    global _parent_accounts, _parent_class
+    clean = []
+    for item in accounts or []:
+        if not isinstance(item, dict):
+            continue
+        account_id = str(item.get("accountId") or "").strip()
+        sid = str(item.get("sid") or "").strip()
+        key_hash = str(item.get("keyHash") or "").strip()
+        if not (account_id and sid and key_hash):
+            continue
+        clean.append({
+            "accountId": account_id,
+            "sid": sid,
+            "studentName": str(item.get("studentName") or ""),
+            "keyHash": key_hash,
+        })
+    cls = {"classId": str(class_id or ""), "className": str(class_name or "")}
+    with _parent_lock:
+        if clean == _parent_accounts and cls == _parent_class:
+            return
+        _parent_accounts = clean
+        _parent_class = cls
+        _save_parent_state()
+
+
+def parent_class_info() -> dict:
+    with _parent_lock:
+        return dict(_parent_class)
+
+
+def class_name() -> str:
+    return _class_name()
+
+
+def roster_rows() -> list:
+    """当前班级名单（学号 / 姓名 / 小组），云同步注册班级时上传。"""
+    return _student_rows(_class_name())
+
+
+def parent_students(class_id: str) -> list:
+    with _parent_lock:
+        expected = (_parent_class.get("classId") or "").upper()
+    if not expected or class_id.strip().upper() != expected:
+        return []
+    return [{"sid": row["sid"], "name": row["name"]}
+            for row in _student_rows(_class_name())]
+
+
+_parent_tokens: dict = {}
+_parent_fail_at = 0.0
+
+
+def parent_login(class_id: str, sid: str, key: str) -> dict:
+    """校验班级 ID + 学生 + 密钥；成功返回一次性 token。"""
+    global _parent_fail_at
+    import hashlib
+
+    with _parent_lock:
+        expected = (_parent_class.get("classId") or "").upper()
+        accounts = list(_parent_accounts)
+    if not expected:
+        return {"ok": False, "error": "电脑还没有同步班级，请先联网"}
+    if class_id.strip().upper() != expected:
+        return {"ok": False, "error": "班级 ID 不正确"}
+
+    normalized = "".join(ch for ch in str(key or "").upper() if ch.isalnum())
+    if not normalized:
+        return {"ok": False, "error": "请输入密钥"}
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    for account in accounts:
+        if account.get("sid") != sid:
+            continue
+        if str(account.get("keyHash") or "") == digest:
+            token = os.urandom(18).hex()
+            with _parent_lock:
+                now = time.time()
+                for old, info in list(_parent_tokens.items()):
+                    if info.get("expires", 0) < now:
+                        _parent_tokens.pop(old, None)
+                _parent_tokens[token] = {
+                    "sid": sid,
+                    "accountId": account.get("accountId") or "",
+                    "studentName": account.get("studentName") or "",
+                    "expires": now + PARENT_TOKEN_TTL,
+                }
+            return {"ok": True, "token": token,
+                    "classId": expected,
+                    "className": _parent_class.get("className") or "",
+                    "sid": sid,
+                    "studentName": account.get("studentName") or ""}
+
+    _parent_fail_at = time.time()
+    time.sleep(0.15)
+    return {"ok": False, "error": "学生或密钥不正确"}
+
+
+def parent_token_info(token: str) -> dict | None:
+    token = str(token or "").strip()
+    if not token:
+        return None
+    with _parent_lock:
+        info = _parent_tokens.get(token)
+        if not info:
+            return None
+        if info.get("expires", 0) < time.time():
+            _parent_tokens.pop(token, None)
+            return None
+        return dict(info)
+
+
+def parent_snapshot(sid: str) -> dict:
+    """家长只看：自己孩子 + 所属小组的积分、卫生、排名，以及班级课程表。"""
+    full = snapshot()
+    cls = full.get("class_name", "")
+    students = full.get("students") or []
+    me = next((s for s in students if str(s.get("sid")) == str(sid)), None)
+    if me is None:
+        me = {"sid": str(sid), "name": "", "group": "", "total": 0}
+    name = me.get("name") or ""
+    group = me.get("group") or ""
+
+    groups = full.get("groups") or []
+    ranked = sorted(groups, key=lambda g: -g.get("total", 0))
+    group_rank = 0
+    own_group = None
+    group_rows = []
+    for index, g in enumerate(ranked, start=1):
+        group_rows.append({
+            "name": g.get("name", ""),
+            "total": g.get("total", 0),
+            "rank": index,
+            "leader": g.get("leader", ""),
+        })
+        if g.get("name") == group:
+            group_rank = index
+            own_group = {
+                "name": g.get("name", ""),
+                "total": g.get("total", 0),
+                "rank": index,
+                "leader": g.get("leader", ""),
+                "members": g.get("members") or [],
+                "records": g.get("records") or [],
+            }
+
+    hygiene = full.get("hygiene") or {}
+    hy_records = [
+        r for r in (hygiene.get("records") or [])
+        if r.get("group") == group or (name and r.get("member") == name)
+    ]
+    hy_by_reason: dict[str, int] = {}
+    for rec in hy_records:
+        key = rec.get("reason") or "未填写"
+        hy_by_reason[key] = hy_by_reason.get(key, 0) + 1
+    hy_by_group = [[g.get("name", ""), g.get("total", 0)] for g in group_rows]
+
+    my_records = []
+    if own_group:
+        my_records = [r for r in own_group.get("records", [])
+                      if name and r.get("member") == name][:60]
+
+    return {
+        "type": "snapshot",
+        "app": "class-schedule",
+        "parent_view": True,
+        "version": full.get("version", ""),
+        "class_name": cls,
+        "server_time": full.get("server_time", ""),
+        "epoch_ms": full.get("epoch_ms", 0),
+        "state": full.get("state", {}),
+        "reset_hint": full.get("reset_hint", ""),
+        "periods": full.get("periods", []),
+        "extra_slots": full.get("extra_slots", []),
+        "schedule": full.get("schedule", []),
+        "extra_schedule": full.get("extra_schedule", []),
+        "student": {
+            "sid": str(sid),
+            "name": name,
+            "group": group,
+            "group_rank": group_rank,
+            "total": me.get("total", 0),
+            "records": my_records,
+        },
+        "groups": group_rows,
+        "group": own_group,
+        "hygiene": {
+            "total_records": len(hy_records),
+            "total_deduct": sum(abs(int(r.get("score") or 0)) for r in hy_records),
+            "by_group": hy_by_group,
+            "by_reason": sorted(hy_by_reason.items(), key=lambda kv: -kv[1]),
+            "records": hy_records[:100],
+        },
+        "homework": {},
+    }
+
 _devices_lock = threading.RLock()
 _pairs: dict = {}
 _pair_seq = 0
@@ -847,6 +1086,9 @@ class _Handler(BaseHTTPRequestHandler):
         """公开路径与本机放行；其余请求必须携带已授权的 X-Device-Id。"""
         if self._is_local_client() or path in PUBLIC_PATHS or path.startswith("/api/pair"):
             return True
+        # 家长端的凭据是密钥（登录换 token），不占用教师设备白名单
+        if path.startswith("/api/parent"):
+            return True
         if is_authorized(self._device_id()):
             touch_device(self._device_id())
             return True
@@ -942,6 +1184,22 @@ class _Handler(BaseHTTPRequestHandler):
                                      "items": authorized_devices()})
             elif path == "/api/snapshot":
                 self._send_json(snapshot())
+            elif path == "/api/parent/class":
+                self._send_json({"ok": True, **parent_class_info()})
+            elif path == "/api/parent/students":
+                query = parse_qs(urlsplit(self.path).query)
+                class_id = (query.get("class_id") or [""])[0]
+                rows = parent_students(class_id)
+                self._send_json({"ok": bool(rows), "students": rows,
+                                 **({} if rows else {"error": "班级 ID 不正确或电脑未同步班级"})})
+            elif path == "/api/parent/snapshot":
+                query = parse_qs(urlsplit(self.path).query)
+                token = (query.get("token") or [""])[0]
+                info = parent_token_info(token)
+                if not info:
+                    self._send_json({"ok": False, "error": "登录已过期，请重新登录"}, 401)
+                else:
+                    self._send_json(parent_snapshot(info.get("sid", "")))
             elif path == "/api/state":
                 self._send_json({"type": "state", **_state_view(schedule.find_current_period())})
             elif path == "/api/schedule":
@@ -992,7 +1250,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": "bad request"}, 400)
             return
         try:
-            if path == "/api/pair":
+            if path == "/api/parent/login":
+                res = parent_login(str(payload.get("class_id") or ""),
+                                   str(payload.get("sid") or ""),
+                                   str(payload.get("key") or ""))
+                self._send_json(res, 200 if res.get("ok") else 403)
+            elif path == "/api/pair":
                 device_id = str(payload.get("device_id") or "").strip()
                 name = str(payload.get("name") or "").strip()[:32]
                 pc_id = str(payload.get("pc_id") or "").strip()

@@ -122,6 +122,7 @@
   .chk input{width:16px;height:16px;accent-color:var(--blue);margin:0}
   .fld{display:block;margin:12px 0 0;font-size:12px;color:var(--muted)}
   .fld input{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-family:inherit;color:var(--ink)}
+  .fld select{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-family:inherit;color:var(--ink);background:#fff}
   .fld textarea{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-family:inherit;color:var(--ink);min-height:86px;resize:vertical}
   #hwImages{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
   #hwImages img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
@@ -174,6 +175,7 @@
       <div class="btnrow"><button class="btn" id="hwSwitch" type="button">切换电脑</button></div>
       <label class="fld">日期<input id="hwDate" type="date"></label>
       <label class="fld">科目<input id="hwSubject" type="text" placeholder="如：数学" maxlength="20"></label>
+      <div class="hint" id="hwSubjectHint"></div>
       <label class="fld">作业内容<textarea id="hwContent" maxlength="2000" placeholder="最多 2000 字，也可以只发图片"></textarea></label>
       <div class="btnrow"><button class="btn" id="hwPick" type="button">选择图片（最多 4 张）</button><input id="hwFile" type="file" accept="image/*" multiple hidden></div>
       <div id="hwImages"></div>
@@ -236,10 +238,21 @@
     answeredBind: new Set(readJson("answeredBind", [])),
     shownApprovals: new Set(),
     shownBind: new Set(),
+    shownTeacher: new Set(),
+    classId: ls("classId"),
+    classPcId: ls("classPcId"),
+    membership: null,
     queue: [],
     keyCache: { pub: "", key: null },
     busy: false
   };
+
+  // 3.0.0：初中预设科目，班主任也可以自己输入
+  var PRESET_SUBJECTS = [
+    "语文", "数学", "英语", "物理", "化学", "生物",
+    "道德与法治", "历史", "地理", "体育", "音乐", "美术",
+    "信息技术", "劳动", "心理健康", "班会", "综合实践"
+  ];
 
   function persistDevice() { setLs("deviceId", S.deviceId); setLs("secret", S.secret); }
   function persistPcs() { setLs("pcs", JSON.stringify(S.pcs)); }
@@ -375,6 +388,13 @@
           S.shownBind.add(item.requestId);
           askBind(item);
         });
+        return refreshMembership();
+      })
+      .then(function () {
+        if (!S.active && S.classPcId) {
+          S.active = S.classPcId;
+          setLs("active", S.active);
+        }
         if (!S.active) {
           setStatus("云端在线 · 等待电脑端绑定", true);
           return null;
@@ -409,9 +429,15 @@
           persistDevice();
           setStatus("云端身份失效，正在重新注册…", false);
         } else if (err && err.code === 403) {
-          S.active = "";
-          setLs("active", "");
-          setStatus("已被电脑端解绑，等待重新绑定", true);
+          var joined = S.membership &&
+            (S.membership.isHead || S.membership.memberRole === "teacher" || S.membership.memberRole === "legacy");
+          if (joined) {
+            S.active = "";
+            setLs("active", "");
+            setStatus("已被电脑端解绑，等待重新绑定", true);
+          } else {
+            setStatus("等待班主任批准…（申请 1 小时内有效）", false);
+          }
         } else {
           setStatus("云端不可达：" + ((err && err.message) || "网络错误"), false);
         }
@@ -540,6 +566,365 @@
     S.queue.push({ id: id, approve: approve });
     closeModal();
     tick();
+  }
+
+  // ---------------- 3.0.0 班级 / 教师 / 家长 ----------------
+  function subjectOptions(selected) {
+    var list = PRESET_SUBJECTS.slice();
+    if (selected && list.indexOf(selected) < 0) list.unshift(selected);
+    return list.map(function (name) {
+      return '<option value="' + esc(name) + '"' + (name === selected ? " selected" : "") + ">" + esc(name) + "</option>";
+    }).join("");
+  }
+
+  function roleHint() {
+    var m = S.membership || {};
+    if (!S.classId) return "还没有班级 ID：先在电脑端打开程序，让它把班级注册到云端。";
+    if (m.isHead) return "你是班主任（" + (m.className || D.className) + "）· 学科：" + (m.subject || "尚未设置，请尽快设置");
+    if (m.memberRole === "teacher") return "你是任课老师 · 学科：" + (m.subject || "尚未设置");
+    return "班级 ID：" + S.classId + " · 还不是班级成员，点「加入班级」提交申请";
+  }
+
+  function refreshMembership() {
+    var pcId = S.classPcId || S.active;
+    if (!pcId) return Promise.resolve();
+    return api("GET", "/api/pc/" + encodeURIComponent(pcId) + "/pub")
+      .then(function (info) {
+        if (!info || !info.ok) return null;
+        S.membership = info;
+        S.classPcId = pcId;
+        setLs("classPcId", pcId);
+        if (info.classId) {
+          S.classId = info.classId;
+          setLs("classId", info.classId);
+        }
+        if (info.pcPub) {
+          upsertPc({ id: pcId, name: info.className || info.pcName || "", pub: info.pcPub });
+        }
+        if (!S.active) {
+          S.active = pcId;
+          setLs("active", pcId);
+          S.hwTarget = pcId;
+          setLs("hwTarget", pcId);
+          refreshHomeworkTarget();
+        }
+        applyMemberToHomework();
+        if (!info.isHead) return null;
+        return api("GET", "/api/teacher/inbox").then(function (res) {
+          handleTeacherInbox((res && res.requests) || []);
+          return null;
+        }).catch(function () { return null; });
+      })
+      .catch(function () { return null; });
+  }
+
+  function applyMemberToHomework() {
+    var m = S.membership || {};
+    var input = document.getElementById("hwSubject");
+    var hint = document.getElementById("hwSubjectHint");
+    var limited = m.memberRole === "teacher" && m.subject;
+    if (input) {
+      if (limited) { input.value = m.subject; input.readOnly = true; }
+      else { input.readOnly = false; }
+    }
+    if (hint) {
+      if (limited) hint.textContent = "本账号只能布置「" + m.subject + "」作业，要调整请向班主任申请。";
+      else if (m.isHead) hint.textContent = "班主任可以布置任意学科。";
+      else hint.textContent = "";
+    }
+  }
+
+  function handleTeacherInbox(list) {
+    if (!Array.isArray(list)) return;
+    var pending = new Set();
+    list.forEach(function (item) {
+      if (!item || !item.requestId) return;
+      pending.add(item.requestId);
+      if (S.shownTeacher.has(item.requestId)) return;
+      S.shownTeacher.add(item.requestId);
+      askTeacherRequest(item);
+    });
+    Array.from(S.shownTeacher).forEach(function (id) {
+      if (!pending.has(id)) S.shownTeacher.delete(id);
+    });
+  }
+
+  function askTeacherRequest(item) {
+    var join = item.kind !== "subject";
+    var html = "<h3>" + (join ? "老师申请加入班级" : "老师申请更换学科") + "</h3>" +
+      "<p>" + esc(item.phoneName || "一台设备") +
+      (join ? " 申请加入「" + esc(item.className || S.membership && S.membership.className || "") + "」</p>"
+        : " 申请把学科改为「" + esc(item.subject || "") + "」</p>") +
+      '<p class="hint">申请 1 小时内有效。' + (join ? "同意后请为这位老师选择学科。" : "") + "</p>";
+    if (join) {
+      html += '<label class="fld">学科<select id="joinSubject">' + subjectOptions(item.subject) + "</select></label>" +
+        '<label class="fld">自定义学科（可选）<input id="joinSubjectCustom" maxlength="20" placeholder="不在列表里就写在这里"></label>';
+    }
+    html += '<div class="btnrow">' +
+      '<button class="btn" data-act="deny" type="button">拒绝</button>' +
+      '<button class="btn primary" data-act="allow" type="button">同意</button></div>';
+
+    openModal(html, false, function (sheet) {
+      sheet.querySelector('[data-act="deny"]').addEventListener("click", function () {
+        decideTeacher(item.requestId, false, "");
+      });
+      sheet.querySelector('[data-act="allow"]').addEventListener("click", function () {
+        var custom = join ? (sheet.querySelector("#joinSubjectCustom").value || "").trim() : "";
+        var subject = custom || (join ? sheet.querySelector("#joinSubject").value : item.subject);
+        if (join && !subject) { toast("请先选择学科"); return; }
+        decideTeacher(item.requestId, true, subject);
+      });
+    });
+  }
+
+  function decideTeacher(requestId, approve, subject) {
+    closeModal();
+    api("POST", "/api/teacher/inbox/" + encodeURIComponent(requestId) + "/decide",
+      { approve: approve, subject: subject })
+      .then(function () {
+        toast(approve ? "已同意" : "已拒绝");
+        refreshMembership();
+        tick();
+      })
+      .catch(function (err) { toast("审批失败：" + (err && err.message ? err.message : "网络异常")); });
+  }
+
+  function openJoinClass() {
+    var sheet = openModal(
+      "<h3>加入班级</h3>" +
+      '<p class="hint">输入电脑端显示的班级 ID，申请会发到班主任手机上，1 小时内有效。</p>' +
+      '<label class="fld">班级 ID<input id="joinClassId" maxlength="40" placeholder="例如 7K2M9Q" value="' + esc(S.classId || "") + '"></label>' +
+      '<div class="btnrow"><button class="btn" id="joinCancel" type="button">取消</button>' +
+      '<button class="btn primary" id="joinSubmit" type="button">提交申请</button></div>',
+      true
+    );
+    sheet.querySelector("#joinCancel").addEventListener("click", closeModal);
+    sheet.querySelector("#joinSubmit").addEventListener("click", function () {
+      var classId = sheet.querySelector("#joinClassId").value.trim();
+      if (!classId) { toast("请输入班级 ID"); return; }
+      var body = { pub: C.publicHex(privateKey()), name: deviceName() };
+      api("POST", "/api/class/" + encodeURIComponent(classId) + "/join", body)
+        .then(function (res) {
+          closeModal();
+          if (res.classId) { S.classId = res.classId; setLs("classId", res.classId); }
+          if (res.pcId) {
+            S.classPcId = res.pcId;
+            setLs("classPcId", res.pcId);
+            if (res.pcPub) upsertPc({ id: res.pcId, name: res.className || "", pub: res.pcPub });
+          }
+          if (res.status === "pending") toast("已提交，等待班主任批准（1 小时内）");
+          else toast("已加入班级");
+          refreshMembership();
+          tick();
+        })
+        .catch(function (err) { toast("申请失败：" + (err && err.message ? err.message : "网络异常")); });
+    });
+  }
+
+  function openSetSubject() {
+    var m = S.membership || {};
+    if (!S.classId) { toast("还没有班级 ID，请先加入班级"); return; }
+    var sheet = openModal(
+      "<h3>" + (m.isHead ? "设置我的学科" : "申请更换学科") + "</h3>" +
+      '<p class="hint">' + (m.isHead
+        ? "班主任必须设置自己的学科；班主任布置作业不受学科限制。"
+        : "申请会发到班主任手机上，同意后生效。") + "</p>" +
+      '<label class="fld">学科<select id="mySubject">' + subjectOptions(m.subject) + "</select></label>" +
+      '<label class="fld">自定义学科（可选）<input id="mySubjectCustom" maxlength="20" placeholder="不在列表里就写在这里"></label>' +
+      '<div class="btnrow"><button class="btn" id="subCancel" type="button">取消</button>' +
+      '<button class="btn primary" id="subSubmit" type="button">保存</button></div>',
+      true
+    );
+    sheet.querySelector("#subCancel").addEventListener("click", closeModal);
+    sheet.querySelector("#subSubmit").addEventListener("click", function () {
+      var subject = (sheet.querySelector("#mySubjectCustom").value || "").trim() ||
+        sheet.querySelector("#mySubject").value;
+      if (!subject) { toast("请选择学科"); return; }
+      api("POST", "/api/class/" + encodeURIComponent(S.classId) + "/subject", { subject: subject })
+        .then(function (res) {
+          closeModal();
+          toast(res.status === "pending" ? "已提交申请，等待班主任同意" : "学科已保存");
+          refreshMembership();
+        })
+        .catch(function (err) { toast("保存失败：" + (err && err.message ? err.message : "网络异常")); });
+    });
+  }
+
+  function openClassManage() {
+    var m = S.membership || {};
+    if (!m.isHead) { toast("只有班主任可以管理班级"); return; }
+    if (!S.classId) { toast("班级 ID 还没生成，请稍后再试"); return; }
+    var sheet = openModal(
+      "<h3>班主任管理</h3>" +
+      '<div id="manageBody"><div class="hint">正在加载…</div></div>' +
+      '<div class="btnrow"><button class="btn" id="manageClose" type="button">关闭</button></div>',
+      true
+    );
+    sheet.querySelector("#manageClose").addEventListener("click", closeModal);
+    renderManage(sheet);
+  }
+
+  function renderManage(sheet) {
+    var cls = S.classId;
+    var body = sheet.querySelector("#manageBody");
+    if (!body) return;
+    Promise.all([
+      api("GET", "/api/class/" + encodeURIComponent(cls) + "/me"),
+      api("GET", "/api/teacher/inbox"),
+      api("GET", "/api/class/" + encodeURIComponent(cls) + "/parents"),
+      api("GET", "/api/class/" + encodeURIComponent(cls))
+    ]).then(function (res) {
+      var me = res[0] || {};
+      var inbox = (res[1] || {}).requests || [];
+      var parents = (res[2] || {}).accounts || [];
+      var lookup = res[3] || {};
+      var students = lookup.students || [];
+      var html = "";
+
+      html += '<div class="hint">班级 ID：<b>' + esc(cls) + "</b> · 我的学科：" +
+        esc(me.subject || "尚未设置") + "</div>";
+
+      html += "<h3 style='margin-top:14px'>待审批（" + inbox.length + "）</h3>";
+      if (!inbox.length) {
+        html += '<div class="hint">暂无待审批申请</div>';
+      } else {
+        inbox.forEach(function (item) {
+          html += '<div class="rec" style="padding:6px 0"><span class="r">' +
+            esc(item.phoneName || "老师") + " · " +
+            (item.kind === "subject" ? "改学科为 " + esc(item.subject || "") : "申请加入") +
+            '</span><button class="btn" style="min-width:0;padding:4px 10px" data-review="' +
+            esc(item.requestId) + '" type="button">审批</button></div>';
+        });
+      }
+
+      html += "<h3 style='margin-top:14px'>老师（" + (me.teachers || []).length + "）</h3>";
+      if (!(me.teachers || []).length) {
+        html += '<div class="hint">还没有其他老师</div>';
+      } else {
+        me.teachers.forEach(function (t) {
+          html += '<div class="rec" style="padding:6px 0"><span class="r">' + esc(t.name || "老师") +
+            " · " + esc(t.subject || "未设学科") + "</span>" +
+            '<button class="btn" style="min-width:0;padding:4px 8px" data-tsub="' + esc(t.phoneId || "") +
+            '" type="button">改学科</button>' +
+            '<button class="btn danger" style="min-width:0;padding:4px 8px" data-tdel="' + esc(t.phoneId || "") +
+            '" type="button">移除</button></div>';
+        });
+      }
+
+      html += "<h3 style='margin-top:14px'>家长账号（" + parents.length + "）</h3>";
+      if (!parents.length) {
+        html += '<div class="hint">还没有家长账号，先在下面选择学生注册。</div>';
+      } else {
+        parents.forEach(function (a) {
+          html += '<div class="rec" style="padding:6px 0;align-items:flex-start"><span class="r">' +
+            esc(a.studentName || a.sid) + " · " + esc(a.name || "家长") + "<br>" +
+            '<span class="hint">密钥：<b>' + esc(a.key || "") + "</b>" +
+            (a.bound ? " · 已绑定设备" : " · 未登录") + "</span></span>" +
+            (a.bound ? '<button class="btn" style="min-width:0;padding:4px 8px" data-punbind="' +
+              esc(a.accountId) + '" type="button">解绑</button>' : "") +
+            '<button class="btn danger" style="min-width:0;padding:4px 8px" data-pdel="' +
+            esc(a.accountId) + '" type="button">删除</button></div>';
+        });
+      }
+
+      html += "<h3 style='margin-top:14px'>新增家长账号</h3>";
+      html += '<label class="fld">学生<select id="pStudent">' +
+        (students.length ? students.map(function (s) {
+          return '<option value="' + esc(s.sid) + '">' + esc((s.name || "") + "（" + s.sid + "）") + "</option>";
+        }).join("") : '<option value="">暂无学生名单</option>') + "</select></label>" +
+        '<label class="fld">账号备注<input id="pName" maxlength="20" placeholder="如：爸爸 / 妈妈"></label>' +
+        '<div class="btnrow"><button class="btn primary" id="pAdd" type="button">生成密钥</button></div>' +
+        '<div class="hint">一个学生可以注册多个账号；每个密钥只能登录一台设备。</div>';
+
+      body.innerHTML = html;
+
+      body.querySelectorAll("[data-review]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var rid = btn.getAttribute("data-review");
+          var item = inbox.filter(function (x) { return x.requestId === rid; })[0];
+          if (item) askTeacherRequest(item);
+        });
+      });
+      body.querySelectorAll("[data-tsub]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var phoneId = btn.getAttribute("data-tsub");
+          openTeacherSubject(phoneId);
+        });
+      });
+      body.querySelectorAll("[data-tdel]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var phoneId = btn.getAttribute("data-tdel");
+          api("DELETE", "/api/class/" + encodeURIComponent(cls) + "/teachers/" + encodeURIComponent(phoneId))
+            .then(function () { toast("已移除该老师"); renderManage(sheet); })
+            .catch(function (err) { toast("移除失败：" + (err && err.message ? err.message : "网络异常")); });
+        });
+      });
+      body.querySelectorAll("[data-punbind]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var accountId = btn.getAttribute("data-punbind");
+          api("POST", "/api/class/" + encodeURIComponent(cls) + "/parents/" +
+            encodeURIComponent(accountId) + "/unbind", {})
+            .then(function () { toast("已解绑，密钥可重新登录"); renderManage(sheet); })
+            .catch(function (err) { toast("解绑失败：" + (err && err.message ? err.message : "网络异常")); });
+        });
+      });
+      body.querySelectorAll("[data-pdel]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var accountId = btn.getAttribute("data-pdel");
+          api("DELETE", "/api/class/" + encodeURIComponent(cls) + "/parents/" + encodeURIComponent(accountId))
+            .then(function () { toast("已删除家长账号"); renderManage(sheet); })
+            .catch(function (err) { toast("删除失败：" + (err && err.message ? err.message : "网络异常")); });
+        });
+      });
+      var addBtn = body.querySelector("#pAdd");
+      if (addBtn) {
+        addBtn.addEventListener("click", function () {
+          var sid = body.querySelector("#pStudent").value;
+          if (!sid) { toast("还没有学生名单，请先在电脑端维护学生"); return; }
+          var name = (body.querySelector("#pName").value || "").trim();
+          var student = students.filter(function (s) { return String(s.sid) === String(sid); })[0] || {};
+          api("POST", "/api/class/" + encodeURIComponent(cls) + "/parents", {
+            accounts: [{ sid: sid, name: name, studentName: student.name || "" }]
+          }).then(function (res) {
+            var created = (res.accounts || [])[0] || {};
+            openModal("<h3>家长密钥已生成</h3>" +
+              "<p>学生：<b>" + esc(created.studentName || student.name || sid) + "</b><br>" +
+              "密钥：<b>" + esc(created.key || "") + "</b></p>" +
+              '<p class="hint">把密钥发给家长：家长端输入班级 ID、选择这个学生、再输入密钥即可登录。每个密钥只能登录一台设备。</p>' +
+              '<div class="btnrow"><button class="btn primary" id="keyOk" type="button">知道了</button></div>',
+              false, function (s2) {
+                s2.querySelector("#keyOk").addEventListener("click", function () {
+                  closeModal();
+                  openClassManage();
+                });
+              });
+          }).catch(function (err) { toast("生成失败：" + (err && err.message ? err.message : "网络异常")); });
+        });
+      }
+    }).catch(function (err) {
+      body.innerHTML = '<div class="hint">加载失败：' + esc(err && err.message ? err.message : "网络异常") + "</div>";
+    });
+  }
+
+  function openTeacherSubject(phoneId) {
+    var sheet = openModal(
+      "<h3>修改老师学科</h3>" +
+      '<label class="fld">学科<select id="tsSubject">' + subjectOptions("") + "</select></label>" +
+      '<label class="fld">自定义学科（可选）<input id="tsCustom" maxlength="20"></label>' +
+      '<div class="btnrow"><button class="btn" id="tsCancel" type="button">取消</button>' +
+      '<button class="btn primary" id="tsSave" type="button">保存</button></div>',
+      true
+    );
+    sheet.querySelector("#tsCancel").addEventListener("click", closeModal);
+    sheet.querySelector("#tsSave").addEventListener("click", function () {
+      var subject = (sheet.querySelector("#tsCustom").value || "").trim() ||
+        sheet.querySelector("#tsSubject").value;
+      if (!subject) { toast("请选择学科"); return; }
+      api("POST", "/api/class/" + encodeURIComponent(S.classId) + "/teachers/" +
+        encodeURIComponent(phoneId) + "/subject", { subject: subject })
+        .then(function () { closeModal(); toast("学科已修改"); openClassManage(); })
+        .catch(function (err) { toast("修改失败：" + (err && err.message ? err.message : "网络异常")); });
+    });
   }
 
   // ---------------- 快照解析（对应 AppData.applySnapshot） ----------------
@@ -982,7 +1367,9 @@
     status.textContent = "正在提交…";
     submit.disabled = true;
     var day = document.getElementById("hwDate").value.trim() || hwToday();
-    var subject = document.getElementById("hwSubject").value.trim() || "其他";
+    var member = S.membership || {};
+    var limited = member.memberRole === "teacher" && member.subject;
+    var subject = limited ? member.subject : (document.getElementById("hwSubject").value.trim() || "其他");
     var item = { date: day, subject: subject, content: content, images: [], author: "网页版" };
     var totalChars = 0;
     var jobs = [];
@@ -1062,6 +1449,16 @@
       '<button class="btn" id="copyId" type="button">复制设备 ID</button>' +
       '<button class="btn" id="saveBase" type="button">保存地址</button>' +
       "</div>" +
+      '<div class="fld">班级 ID<div class="idbox" id="classIdText">' + esc(S.classId || "尚未生成") + "</div></div>" +
+      '<div class="hint" id="roleHint">' + esc(roleHint()) + "</div>" +
+      '<div class="btnrow">' +
+      '<button class="btn" id="copyClass" type="button">复制班级 ID</button>' +
+      '<button class="btn" id="joinClass" type="button">加入班级</button>' +
+      "</div>" +
+      '<div class="btnrow">' +
+      '<button class="btn" id="setSubject" type="button">设置我的学科</button>' +
+      '<button class="btn" id="manageClass" type="button">班主任管理</button>' +
+      "</div>" +
       '<label class="fld">输入电脑 ID 订阅（接收数据并布置作业）<input id="inPcId" type="text" placeholder="电脑端「设置」里显示的电脑 ID"></label>' +
       '<div class="btnrow"><button class="btn primary" id="subscribePc" type="button">添加这台电脑</button></div>' +
       '<div class="pcs"><div class="hint">已绑定电脑（点一下切换）</div>' + pcList + "</div>" +
@@ -1092,6 +1489,25 @@
       }).catch(function () {
         toast("复制失败，请长按上方设备 ID 手动复制");
       });
+    });
+
+    sheet.querySelector("#copyClass").addEventListener("click", function () {
+      if (!S.classId) { toast("班级 ID 还没生成，请等电脑端上线"); return; }
+      copyText(S.classId).then(function () {
+        toast("班级 ID 已复制，发给老师和家长即可");
+      }).catch(function () { toast("复制失败，请长按上面的班级 ID 手动复制"); });
+    });
+    sheet.querySelector("#joinClass").addEventListener("click", function () {
+      closeModal();
+      openJoinClass();
+    });
+    sheet.querySelector("#setSubject").addEventListener("click", function () {
+      closeModal();
+      openSetSubject();
+    });
+    sheet.querySelector("#manageClass").addEventListener("click", function () {
+      closeModal();
+      openClassManage();
     });
 
     sheet.querySelector("#subscribePc").addEventListener("click", function () {

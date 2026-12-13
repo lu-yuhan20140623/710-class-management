@@ -631,6 +631,29 @@ class SettingsDialog:
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 9), padx=8,
                   cursor="hand2").pack(side=tk.LEFT, padx=(6, 0))
 
+        row_cls = tk.Frame(form, bg=BG_PANEL)
+        row_cls.pack(fill=tk.X, pady=4)
+        tk.Label(row_cls, text="班级 ID", width=8, anchor="w", bg=BG_PANEL, fg=FG_TEXT,
+                 font=("Microsoft YaHei UI", 10)).pack(side=tk.LEFT)
+        cls_label = tk.Label(row_cls,
+                             text=(cloud_api.status().get("class_id") or "尚未生成"),
+                             font=("Consolas", 10, "bold"), bg=BG_CELL,
+                             fg=FG_ACCENT, anchor="w", padx=6)
+        cls_label.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=5)
+
+        def copy_class():
+            cid = cloud_api.status().get("class_id") or ""
+            if not cid:
+                msg.config(text="班级 ID 还没生成，请先确认云同步已连上", fg=FG_WARN)
+                return
+            self.win.clipboard_clear()
+            self.win.clipboard_append(cid)
+            msg.config(text="✓ 班级 ID 已复制，发给老师和家长即可", fg=FG_OK)
+
+        tk.Button(row_cls, text="复制", command=copy_class, bg=BG_CELL_ALT, fg=FG_TEXT,
+                  relief=tk.FLAT, font=("Microsoft YaHei UI", 9), padx=8,
+                  cursor="hand2").pack(side=tk.LEFT, padx=(6, 0))
+
         row3 = tk.Frame(form, bg=BG_PANEL)
         row3.pack(fill=tk.X, pady=4)
         tk.Label(row3, text="手机 ID", width=8, anchor="w", bg=BG_PANEL, fg=FG_TEXT,
@@ -670,10 +693,19 @@ class SettingsDialog:
             for item in phones:
                 line = tk.Frame(phones_box, bg=BG_PANEL)
                 line.pack(fill=tk.X, pady=2)
-                tag = "确认设备" if item.get("confirm") else "只读"
+                role = item.get("memberRole") or ""
+                subject = item.get("subject") or ""
+                if role == "head" or item.get("confirm"):
+                    tag = "班主任"
+                elif role == "teacher":
+                    tag = ("老师 · " + subject) if subject else "老师（未设科目）"
+                elif role == "parent":
+                    tag = "家长"
+                else:
+                    tag = "旧版设备"
                 tk.Label(line, text=f'{item.get("name") or "手机"}  ·  {tag}',
                          font=("Microsoft YaHei UI", 9), bg=BG_PANEL,
-                         fg=FG_OK if item.get("confirm") else FG_DIM,
+                         fg=FG_OK if (role == "head" or item.get("confirm")) else FG_DIM,
                          anchor="w").pack(side=tk.LEFT, fill=tk.X, expand=True)
                 tk.Button(line, text="解绑",
                           command=lambda pid=item["phoneId"]: do_revoke(pid),
@@ -770,6 +802,7 @@ class SettingsDialog:
                     return
                 self.win.after(0, lambda: (
                     render_phones(phones),
+                    cls_label.config(text=(cloud_api.status().get("class_id") or "尚未生成")),
                     err and msg.config(text=f"读取手机列表失败：{err}", fg=FG_DANGER)))
 
             threading.Thread(target=worker, daemon=True).start()
