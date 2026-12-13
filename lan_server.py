@@ -270,7 +270,11 @@ def parent_snapshot(sid: str) -> dict:
     for rec in hy_records:
         key = rec.get("reason") or "未填写"
         hy_by_reason[key] = hy_by_reason.get(key, 0) + 1
-    hy_by_group = [[g.get("name", ""), g.get("total", 0)] for g in group_rows]
+    hy_by_group = [
+        [str(pair[0]), int(pair[1])]
+        for pair in (hygiene.get("by_group") or [])
+        if isinstance(pair, (list, tuple)) and len(pair) >= 2
+    ]
 
     my_records = []
     if own_group:
