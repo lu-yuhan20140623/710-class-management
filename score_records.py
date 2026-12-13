@@ -22,6 +22,7 @@ else:
     APP_DIR = Path(__file__).parent.resolve()
 
 STUDENT_FILE = APP_DIR / "student_data.txt"
+CLASS_FILE = APP_DIR / "class_data.txt"
 GROUP_FILE = APP_DIR / "group_data.txt"
 HYGIENE_FILE = APP_DIR / "hygiene_data.txt"
 STATE_FILE = APP_DIR / "archive_state.json"
@@ -92,6 +93,30 @@ def _save_json(path: Path, data):
 def load_students() -> dict:
     data = _load_json(STUDENT_FILE, {})
     return data if isinstance(data, dict) else {}
+
+
+def load_classes() -> list:
+    """班级列表；class_data.txt 的顺序即展示顺序。"""
+    data = _load_json(CLASS_FILE, [])
+    if not isinstance(data, list):
+        return []
+    return [str(name).strip() for name in data if str(name).strip()]
+
+
+def default_class() -> str:
+    """默认班级：优先 class_data.txt 第一个，其次学生数据里的第一个班。"""
+    names = load_classes()
+    if names:
+        return names[0]
+    for name in load_students():
+        return str(name)
+    return "课程表"
+
+
+def window_title() -> str:
+    """主窗口标题；悬浮球靠它定位窗口，必须与主界面保持一致。"""
+    name = default_class()
+    return "课程表" if name in ("", "课程表") else f"课程表 · {name}"
 
 
 def save_students(data: dict):

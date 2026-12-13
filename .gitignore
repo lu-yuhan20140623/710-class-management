@@ -224,3 +224,7 @@ server/.data-test/
 官网/downloads/
 .trae-html-share-packages/
 
+
+# 私有班级文档与 713 专用打包工程（含学生姓名，不入库）
+713学生.doc
+private713/

@@ -58,7 +58,7 @@ class GrowthArchiveWindow:
                  bg=BG_MAIN, fg=FG_DIM, font=(FONT, 9)).pack(side=tk.LEFT, padx=6)
 
         tk.Label(top, text="班级", bg=BG_MAIN, fg=FG_DIM, font=(FONT, 9)).pack(side=tk.RIGHT)
-        classes = list(sr.load_students().keys()) or ["七年级10班"]
+        classes = list(sr.load_students().keys()) or ["课程表"]
         self.cls_var = tk.StringVar(value=self.cls or classes[0])
         combo = ttk.Combobox(top, values=classes, textvariable=self.cls_var,
                              width=12, state="readonly")

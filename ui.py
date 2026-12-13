@@ -19,6 +19,7 @@ import threading
 import schedule_core as sch
 import autostart
 import auth
+from score_records import default_class, window_title
 from ui_theme import (  # noqa: F401  —— 保持原有导入路径可用
     BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_COUNTING,
     BG_PREBELL, BG_DANGER, FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_PREBELL,
@@ -35,7 +36,8 @@ class ScheduleUI:
         self.root = root
         self.backend = backend
 
-        root.title("课程表 · 七年级10班")
+        self._class_name = default_class()
+        root.title(window_title())
         # 按 DPI 放大窗口，避免高分屏下界面又小又模糊；主界面默认最大化
         fit_geometry(root, 1100, 680, 1000, 600)
         make_free_window(root)
@@ -78,7 +80,10 @@ class ScheduleUI:
         top.pack(fill=tk.X, padx=16, pady=(14, 6))
         tk.Label(top, text="课程表", font=("Microsoft YaHei UI", 20, "bold"),
                  bg=BG_MAIN, fg=FG_ACCENT).pack(side=tk.LEFT)
-        tk.Label(top, text="2026–2027 第一学期 · 七年级10班",
+        subtitle = "2026–2027 第一学期"
+        if self._class_name not in ("", "课程表"):
+            subtitle += f" · {self._class_name}"
+        tk.Label(top, text=subtitle,
                  font=("Microsoft YaHei UI", 10), bg=BG_MAIN, fg=FG_DIM)\
             .pack(side=tk.LEFT, padx=14)
         self.clock_label = tk.Label(top, text="", font=("Consolas", 12),

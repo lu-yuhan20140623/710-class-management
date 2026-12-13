@@ -64,7 +64,7 @@ def _class_name() -> str:
         for name in classes:
             if isinstance(name, str) and name.strip():
                 return name.strip()
-    return "七年级10班"
+    return "课程表"
 
 
 def load_items() -> list:

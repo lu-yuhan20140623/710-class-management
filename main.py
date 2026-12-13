@@ -506,7 +506,7 @@ def main():
 
     root.protocol("WM_DELETE_WINDOW", on_close)
 
-    print("[课程表] 已启动 · 七年级10班 · 2026-2027 第一学期")
+    print("[课程表] 已启动 · 2026-2027 第一学期")
     try:
         root.mainloop()
     except KeyboardInterrupt:

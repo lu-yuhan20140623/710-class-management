@@ -667,7 +667,7 @@ def open_target(root, mode, payload):
         ctx = mgr.contexts.get("role_portal")
         if ctx is None:
             from student_score import StudentScoreWindow
-            win = StudentScoreWindow(root, default_class=payload.get("cls") or "七年级10班",
+            win = StudentScoreWindow(root, default_class=payload.get("cls") or None,
                                      readonly=True).win
             _bind_close(win, root)
             return win
@@ -675,7 +675,7 @@ def open_target(root, mode, payload):
             from plugins.role_portal import StudentPortalWindow
         except (ImportError, AttributeError):
             from student_score import StudentScoreWindow
-            win = StudentScoreWindow(root, default_class=payload.get("cls") or "七年级10班",
+            win = StudentScoreWindow(root, default_class=payload.get("cls") or None,
                                      readonly=True).win
             _bind_close(win, root)
             return win
