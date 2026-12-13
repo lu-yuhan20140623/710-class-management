@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -31,11 +32,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 object UpdateChecker {
     private const val PREFS = "lan_config"
     private const val KEY_SKIPPED = "update_skipped_android"
+    private const val KEY_SKIPPED_AT = "update_skipped_android_at"
     private const val CONNECT_TIMEOUT = 15_000
     private const val READ_TIMEOUT = 15_000
     private const val TOTAL_TIMEOUT = 5 * 60 * 1000L
+    private const val SKIP_WINDOW = 24 * 60 * 60 * 1000L   // 点「稍后」24 小时后重新提醒
 
-    fun check(ctx: Context, currentVersion: String) {
+    fun check(ctx: Context, currentVersion: String, manual: Boolean = false) {
         Thread({
             try {
                 val base = ApiStore.base(ctx)
@@ -50,18 +53,41 @@ object UpdateChecker {
                 val site = JSONObject(text).optJSONObject("site") ?: JSONObject()
                 val latest = site.optString("android_version").trim()
                 val apk = site.optString("apk").trim()
-                if (latest.isBlank() || apk.isBlank()) return@Thread
+                if (latest.isBlank() || apk.isBlank()) {
+                    if (manual) toast(ctx, "官网还没有提供安卓版本信息")
+                    return@Thread
+                }
+                if (!isNewer(latest, currentVersion)) {
+                    if (manual) toast(ctx, "已是最新版本 v$currentVersion")
+                    return@Thread
+                }
 
-                val skipped = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .getString(KEY_SKIPPED, "") ?: ""
-                if (!isNewer(latest, currentVersion) || skipped == latest) return@Thread
+                val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val skipped = prefs.getString(KEY_SKIPPED, "") ?: ""
+                val skippedAt = prefs.getLong(KEY_SKIPPED_AT, 0L)
+                val skipExpired = System.currentTimeMillis() - skippedAt > SKIP_WINDOW
+                if (!manual && skipped == latest && !skipExpired) return@Thread
 
-                val activity = ctx as? Activity ?: return@Thread
+                val activity = ctx as? Activity
+                if (activity == null) {
+                    if (manual) toast(ctx, "发现新版本 v$latest，请打开 App 更新")
+                    return@Thread
+                }
                 activity.runOnUiThread { show(ctx, currentVersion, latest, apk) }
-            } catch (_: Exception) {
-                // 官网不可达时静默跳过，不影响正常使用
+            } catch (e: Exception) {
+                // 自动检查失败时静默跳过；手动检查时把原因告诉用户
+                if (manual) toast(ctx, "检查更新失败：${e.message ?: e.javaClass.simpleName}")
             }
         }, "update-check").apply { isDaemon = true; start() }
+    }
+
+    private fun toast(ctx: Context, text: String) {
+        Handler(Looper.getMainLooper()).post {
+            try {
+                Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun isNewer(latest: String, current: String): Boolean {
@@ -85,7 +111,9 @@ object UpdateChecker {
                 .setNeutralButton("前往官网") { _, _ -> openUrl(ctx, ApiStore.base(ctx)) }
                 .setNegativeButton("稍后") { _, _ ->
                     ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                        .putString(KEY_SKIPPED, latest).apply()
+                        .putString(KEY_SKIPPED, latest)
+                        .putLong(KEY_SKIPPED_AT, System.currentTimeMillis())
+                        .apply()
                 }
                 .show()
         } catch (_: Throwable) {
