@@ -125,6 +125,35 @@ object ApiStore {
             .putBoolean("api_reset_$pcId", isResetDevice)
             .apply()
     }
+
+    // ---- 3.0.0 班级身份（班主任 / 老师 / 科目） ----
+    fun classId(ctx: Context): String =
+        prefs(ctx).getString("api_class_id", "") ?: ""
+
+    fun classRole(ctx: Context): String =
+        prefs(ctx).getString("api_class_role", "") ?: ""
+
+    fun classSubject(ctx: Context): String =
+        prefs(ctx).getString("api_class_subject", "") ?: ""
+
+    fun classPcId(ctx: Context): String =
+        prefs(ctx).getString("api_class_pc", "") ?: ""
+
+    fun setClassInfo(ctx: Context, classId: String, role: String, subject: String, pcId: String) {
+        prefs(ctx).edit()
+            .putString("api_class_id", classId)
+            .putString("api_class_role", role)
+            .putString("api_class_subject", subject)
+            .putString("api_class_pc", pcId)
+            .apply()
+    }
+
+    fun clearClassInfo(ctx: Context) {
+        prefs(ctx).edit()
+            .remove("api_class_id").remove("api_class_role")
+            .remove("api_class_subject").remove("api_class_pc")
+            .apply()
+    }
 }
 
 /**
@@ -136,6 +165,7 @@ class ApiClient(
     private val onSnapshot: (JSONObject) -> Unit,
     private val onStatus: (String, Boolean) -> Unit,
     private val onBindRequest: (JSONObject) -> Unit,
+    private val onTeacherRequest: (JSONObject) -> Unit = {},
 ) {
     companion object {
         // RFC 3526 group 14，与电脑端 cloud_relay.py 的 P 完全一致
@@ -244,6 +274,94 @@ class ApiClient(
             return request(ctx, "GET", "/api/pc/$pcId")
         }
 
+        // ---- 3.0.0 班级 / 审批 / 家长账号 ----
+        private fun enc(value: String): String =
+            java.net.URLEncoder.encode(value, "UTF-8")
+
+        /** 公开查询：班级名与学生名单（家长选人、老师确认班级用）。 */
+        fun classLookup(ctx: Context, classId: String): JSONObject =
+            request(ctx, "GET", "/api/class/" + enc(classId.trim()), auth = false)
+
+        /** 老师申请加入班级：申请会出现在班主任手机上，1 小时内有效。 */
+        fun classJoin(ctx: Context, classId: String): JSONObject {
+            ensureDevice(ctx)
+            val body = JSONObject()
+                .put("pub", RelayCrypto.publicValue(ApiStore.priv(ctx), P).toString(16))
+                .put("name", android.os.Build.MODEL)
+            return request(ctx, "POST", "/api/class/" + enc(classId.trim()) + "/join", body)
+        }
+
+        fun classMe(ctx: Context, classId: String): JSONObject {
+            ensureDevice(ctx)
+            return request(ctx, "GET", "/api/class/" + enc(classId.trim()) + "/me")
+        }
+
+        /** 班主任直接生效；其他老师会生成一条改科目申请。 */
+        fun setClassSubject(ctx: Context, classId: String, subject: String): JSONObject {
+            ensureDevice(ctx)
+            return request(
+                ctx, "POST", "/api/class/" + enc(classId.trim()) + "/subject",
+                JSONObject().put("subject", subject),
+            )
+        }
+
+        fun teacherInbox(ctx: Context): JSONArray {
+            ensureDevice(ctx)
+            return request(ctx, "GET", "/api/teacher/inbox").optJSONArray("requests") ?: JSONArray()
+        }
+
+        fun decideTeacher(
+            ctx: Context, requestId: String, approve: Boolean, subject: String,
+        ): JSONObject {
+            ensureDevice(ctx)
+            return request(
+                ctx, "POST", "/api/teacher/inbox/" + enc(requestId) + "/decide",
+                JSONObject().put("approve", approve).put("subject", subject),
+            )
+        }
+
+        fun parents(ctx: Context, classId: String): JSONArray {
+            ensureDevice(ctx)
+            return request(ctx, "GET", "/api/class/" + enc(classId.trim()) + "/parents")
+                .optJSONArray("accounts") ?: JSONArray()
+        }
+
+        fun createParents(ctx: Context, classId: String, accounts: JSONArray): JSONArray {
+            ensureDevice(ctx)
+            return request(
+                ctx, "POST", "/api/class/" + enc(classId.trim()) + "/parents",
+                JSONObject().put("accounts", accounts),
+            ).optJSONArray("accounts") ?: JSONArray()
+        }
+
+        fun deleteParent(ctx: Context, classId: String, accountId: String) {
+            ensureDevice(ctx)
+            request(ctx, "DELETE", "/api/class/" + enc(classId.trim()) + "/parents/" + enc(accountId))
+        }
+
+        fun unbindParent(ctx: Context, classId: String, accountId: String) {
+            ensureDevice(ctx)
+            request(
+                ctx, "POST",
+                "/api/class/" + enc(classId.trim()) + "/parents/" + enc(accountId) + "/unbind",
+                JSONObject(),
+            )
+        }
+
+        fun setTeacherSubject(ctx: Context, classId: String, phoneId: String, subject: String) {
+            ensureDevice(ctx)
+            request(
+                ctx, "POST",
+                "/api/class/" + enc(classId.trim()) + "/teachers/" + enc(phoneId) + "/subject",
+                JSONObject().put("subject", subject),
+            )
+        }
+
+        fun removeTeacher(ctx: Context, classId: String, phoneId: String) {
+            ensureDevice(ctx)
+            request(ctx, "DELETE", "/api/class/" + enc(classId.trim()) + "/teachers/" + enc(phoneId))
+        }
+
         /**
          * 布置作业：把作业加密后发到已绑定的电脑（与确认消息同一条通道）。
          * 未绑定电脑时直接报错，符合“任何同步都必须绑定”的规则。
@@ -272,6 +390,7 @@ class ApiClient(
     private val pendingDecisions = ArrayList<JSONObject>()
     private var lastRolePc = ""
     private var lastRoleAt = 0L
+    private var lastTeacherPoll = 0L
     // 已经弹过窗的绑定申请：手机没点之前不重复弹
     private val shownRequests = HashSet<String>()
 
@@ -396,6 +515,27 @@ class ApiClient(
             try {
                 val info = pcInfo(ctx, pcId)
                 ApiStore.savePcInfo(ctx, pcId, info.optString("role"), info.optBoolean("isResetDevice"))
+                val cls = info.optString("classId")
+                if (cls.isNotBlank()) {
+                    // 3.0.0：班主任 / 任课老师身份与学科，作业页据此限制科目
+                    ApiStore.setClassInfo(
+                        ctx, cls,
+                        if (info.optBoolean("isHead")) "head" else info.optString("memberRole"),
+                        info.optString("subject"), pcId,
+                    )
+                }
+                // 班主任：拉一次待审批的加入 / 改科目申请
+                if (info.optBoolean("isHead") && now - lastTeacherPoll >= ROLE_REFRESH_GAP) {
+                    lastTeacherPoll = now
+                    val arr = teacherInbox(ctx)
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val rid = item.optString("requestId")
+                        if (rid.isEmpty()) continue
+                        val fresh = synchronized(shownRequests) { shownRequests.add(rid) }
+                        if (fresh) handler.post { if (running) onTeacherRequest(item) }
+                    }
+                }
             } catch (_: Exception) {
             }
         }

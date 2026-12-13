@@ -188,6 +188,10 @@ class CloudApiService:
         self._priv = None
         self._phones = {}
         self._keys = {}
+        self._members = {}
+        self._class = {}
+        self._roster_digest = ""
+        self._last_class = 0.0
         self._publish_digest = {}
         self._last_publish = 0.0
         self._last_approvals = None
@@ -330,6 +334,38 @@ class CloudApiService:
             _call("POST", base, f'/api/pc/{cfg["device_id"]}/pub',
                   {"pub": format(_public_value(self._priv), "x")}, device=device)
 
+        # 0.5) 班级注册：拿到 6 位班级 ID，并把学生名单上传（家长端选人用）
+        if now - self._last_class >= 30:
+            self._last_class = now
+            self._net = True
+            try:
+                roster = [
+                    {"sid": str(r.get("sid") or ""), "name": str(r.get("name") or "")}
+                    for r in lan_server.roster_rows()
+                ]
+            except Exception:
+                roster = []
+            class_digest = _digest({"students": roster, "name": lan_server.class_name()})
+            try:
+                if not self._class.get("classId"):
+                    data = _call("POST", base, "/api/class/register",
+                                 {"name": lan_server.class_name(),
+                                  "students": roster}, device=device)
+                    self._class = {
+                        "classId": str(data.get("classId") or ""),
+                        "className": str(data.get("className") or ""),
+                    }
+                    self._roster_digest = class_digest
+                    self._set_status(class_id=self._class["classId"],
+                                     class_name=self._class["className"])
+                elif class_digest != self._roster_digest:
+                    _call("PUT", base, "/api/class/roster",
+                          {"className": lan_server.class_name(),
+                           "students": roster}, device=device)
+                    self._roster_digest = class_digest
+            except ApiError as e:
+                self._set_status(last_error=f"班级注册失败: {e}")
+
         # 1) 已订阅手机列表：决定给谁加密上传
         if now - self._last_phones >= PHONES_REFRESH_GAP:
             self._last_phones = now
@@ -343,6 +379,23 @@ class CloudApiService:
                 if pub:
                     phones[item["phoneId"]] = item
             self._phones = phones
+            self._members = {
+                str(m.get("phoneId")): m for m in (data.get("members") or [])
+                if m.get("phoneId")
+            }
+            cls = data.get("class") or {}
+            if cls.get("classId"):
+                self._class = {
+                    "classId": str(cls.get("classId") or ""),
+                    "className": str(cls.get("className") or ""),
+                }
+            parents = data.get("parents") or []
+            # 把班级 ID 与家长密钥哈希交给局域网服务：家长在教室内也能直连
+            lan_server.set_parent_context(
+                str(cls.get("classId") or ""),
+                str(cls.get("className") or ""),
+                parents,
+            )
             self._keys = {}
             for phone_id, item in phones.items():
                 try:
@@ -350,7 +403,14 @@ class CloudApiService:
                 except ValueError:
                     continue
                 self._keys[phone_id] = _aes_key(_shared_secret(self._priv, peer))
-            self._set_status(paired=bool(phones), phones=len(phones))
+            self._set_status(
+                paired=bool(phones), phones=len(phones),
+                class_id=self._class.get("classId") or "",
+                class_name=self._class.get("className") or "",
+                teachers=sum(1 for m in self._members.values()
+                             if (m.get("memberRole") or "") in ("head", "teacher")),
+                parents=len(parents),
+            )
 
         # 2) 变化且距上次上传 ≥10 秒才写；审批变化时立即上传
         if not self._keys:
@@ -363,15 +423,36 @@ class CloudApiService:
         if urgent or now - self._last_publish >= PUBLISH_MIN_GAP:
             text = json.dumps(snap, ensure_ascii=False)
             uploaded = False
+            parent_cache = {}
             for phone_id, key in self._keys.items():
-                if not urgent and self._publish_digest.get(phone_id) == digest:
+                member = self._members.get(phone_id) or {}
+                if (member.get("memberRole") or "") == "parent":
+                    # 家长只拿到自己孩子与小组的数据（课表 + 积分 + 卫生 + 排名）
+                    sid = str(member.get("sid") or "")
+                    cached = parent_cache.get(sid)
+                    if cached is None:
+                        try:
+                            parent_snap = lan_server.parent_snapshot(sid)
+                        except Exception:
+                            parent_snap = {
+                                "type": "snapshot", "parent_view": True,
+                                "class_name": lan_server.class_name(),
+                                "student": {"sid": sid},
+                            }
+                        cached = (json.dumps(parent_snap, ensure_ascii=False),
+                                  _digest(parent_snap))
+                        parent_cache[sid] = cached
+                    payload_text, payload_digest = cached
+                else:
+                    payload_text, payload_digest = text, digest
+                if self._publish_digest.get(phone_id) == payload_digest:
                     continue
-                cipher = encrypt_text(key, text)
+                cipher = encrypt_text(key, payload_text)
                 self._net = True
                 _call("PUT", base,
                       f'/api/pc/{cfg["device_id"]}/snapshot/{phone_id}',
                       {"cipher": cipher, "version": VERSION}, device=device)
-                self._publish_digest[phone_id] = digest
+                self._publish_digest[phone_id] = payload_digest
                 uploaded = True
             if uploaded:
                 self._last_publish = now
@@ -404,6 +485,17 @@ class CloudApiService:
                                 applied += 1
                         for item in payload.get("homework", []) or []:
                             if not isinstance(item, dict):
+                                continue
+                            # 3.0.0：普通老师只能布置自己学科；班主任与旧版设备不受限
+                            member = self._members.get(act.get("phoneId")) or {}
+                            limit = ""
+                            if (member.get("memberRole") or "") == "teacher":
+                                limit = str(member.get("subject") or "").strip()
+                            subject = str(item.get("subject") or "").strip()
+                            if limit and subject != limit:
+                                self.log(
+                                    f"云同步：拒绝「{member.get('name') or '老师'}」"
+                                    f"布置「{subject or '未填科目'}」（本人学科：{limit}）")
                                 continue
                             ok, _msg, _row = homework.add_homework(
                                 str(item.get("date") or ""),
@@ -461,6 +553,7 @@ def stop():
 _DEFAULT_STATUS = {
     "enabled": False, "reachable": False, "paired": False,
     "device_id": "", "base": "", "phones": 0,
+    "class_id": "", "class_name": "", "teachers": 0, "parents": 0,
     "uploaded_at": 0.0, "last_error": "", "mode": "api",
 }
 

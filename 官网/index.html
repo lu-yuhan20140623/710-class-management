@@ -687,8 +687,9 @@
     <nav class="nav-links" id="navLinks" aria-label="主导航">
       <a href="#features">功能</a>
       <a href="#reminder">上课提醒</a>
-      <a href="#mobile">手机端</a>
-      <a href="app/">网页版</a>
+      <a href="#mobile">教师端 / 家长端</a>
+      <a href="app/">教师端网页</a>
+      <a href="parent/">家长端网页</a>
       <a href="plugins/">插件市场</a>
       <a href="private.html">私有部署</a>
       <a href="bug.html">Bug 反馈</a>
@@ -714,17 +715,20 @@
         <span class="badge"><i class="dot"></i><span data-site="version">最新版</span> 已发布 · <span data-site="hero-badge">支持加密云端同步</span></span>
         <h1>让每一节课，<br><span class="grad">都准时开始</span></h1>
         <p class="hero-sub">
-          一套属于班级自己的课表与班务系统。课前自动倒计时，积分、卫生随手记，
-          手机输入电脑 ID 即可订阅数据与作业，换绑后旧设备自动降为只读订阅；局域网连接也需先配对，未授权设备一律拒绝——把琐碎的班级事务，交给一块安静运行的桌面程序。
+          一套属于班级自己的课表与班务系统。班级注册后会生成唯一班级 ID：原确认设备成为班主任，其他老师申请加入并由班主任分配学科，任课老师只能布置自己的学科；班主任还能为家长生成专属密钥，家长只能看到自己孩子与小组的课表、积分、卫生和排名。
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="/download/win" data-dl="win">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
             下载 Windows 版
           </a>
-          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.8/ClassSchedule_Android_1.3.4.apk" data-site-apk download>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Android_3.0.0.apk" data-site-apk download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
-            下载 Android 版
+            教师端 Android
+          </a>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Parent_1.0.0.apk" data-site-parent-apk download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+            家长端 Android
           </a>
           <a class="btn btn-ghost" href="downloads/ClassSchedule_AndroidPC_1.0.0.apk" data-site-apk-pc download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
@@ -732,7 +736,11 @@
           </a>
           <a class="btn btn-ghost" href="app/">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>
-            打开网页版
+            教师端网页
+          </a>
+          <a class="btn btn-ghost" href="parent/">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>
+            家长端网页
           </a>
         </div>
         <div class="hero-note">
@@ -1004,24 +1012,25 @@
       </div>
 
       <div class="points-copy reveal" data-d="1">
-        <span class="kicker">Mobile</span>
-        <h2>把班级装进手机，<br>随时都能看一眼</h2>
+        <span class="kicker">Teacher / Parent</span>
+        <h2>教师端管班，<br>家长端只看自己孩子</h2>
         <p style="margin:16px 0 0;color:var(--ink-2);font-size:15.5px;line-height:1.85">
-          电脑不在身边也没关系。手机与电脑在同一 Wi-Fi 时自动直连；不在同一网络时开启云同步，
-          课表、积分、卫生每 8 秒更新一次；还能直接在手机上布置作业，同步到已绑定的电脑。
+          3.0.0 起手机端与网页端都拆成教师端和家长端。教师端代表班级：注册后生成唯一班级 ID，
+          原确认设备即班主任，其他老师输入班级 ID 申请加入，由班主任 1 小时内审批并分配学科；
+          任课老师只能布置本学科的作业。
         </p>
         <div class="sync-cards">
           <div class="sync-card">
-            <div class="h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01M2 9a15 15 0 0 1 20 0"/></svg>局域网直连</div>
-            <p>电脑上打开「局域网连接」，手机输入地址和电脑 ID，电脑端确认一次即可直连。只读查看，未授权设备不会收到任何数据。</p>
+            <div class="h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01M2 9a15 15 0 0 1 20 0"/></svg>教师端 · 班级与审批</div>
+            <p>班主任可审批老师加入、设置科目、移除成员，并给家长生成专属密钥；老师只能布置自己学科，需要调整时向班主任申请。局域网连接仍需输入电脑 ID 并确认。</p>
           </div>
           <div class="sync-card">
-            <div class="h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>加密云同步</div>
-            <p>数据先用 <span class="code">AES-256-GCM</span> 加密，再经官网自建中继转发；所有同步都必须先绑定，只有已绑定的电脑与手机能互相解密。</p>
+            <div class="h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>家长端 · 只看自己孩子</div>
+            <p>家长用「班级 ID + 学生 + 专属密钥」登录，一个密钥只能登一台设备；只能查看自己孩子与所属小组的课表、积分、卫生和排名，数据同样走局域网或加密云端。</p>
           </div>
         </div>
         <div class="quote">
-          <b>只读，更放心。</b>手机端只能查看课表和积分；作业在手机/网页布置后同步到电脑。忘记密钥时，也必须由已绑定的手机 App 点「同意」才能重置。
+          <b>边界清楚，更放心。</b>家长看不到其他孩子，也不能布置作业或确认任何请求；班主任换绑后，新确认设备自动成为班主任，旧设备降为只读订阅。
         </div>
       </div>
     </div>
@@ -1146,7 +1155,7 @@
       <div class="sec-head center reveal">
         <span class="kicker">Download</span>
         <h2>现在就开始用</h2>
-        <p>电脑端 <span data-site="version">最新版</span> · 安卓一体机版 <span data-site="android-pc">最新版</span> · 手机端 <span data-site="android">最新版</span>。下载后按提示安装，教师初始密钥为 <span class="code">710</span>。</p>
+        <p>电脑端 <span data-site="version">最新版</span> · 教师端 Android <span data-site="android">最新版</span> · 家长端 Android <span data-site="parent">最新版</span> · 安卓一体机版 <span data-site="android-pc">最新版</span>。教师端首次使用仍可用密钥 <span class="code">710</span>。</p>
       </div>
 
       <div class="download-grid">
@@ -1185,14 +1194,29 @@
             <div class="os-icon" style="background:var(--green-soft);color:var(--green)">
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 9h12v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM4 10h1.5v6H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zm16.5 0H22a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-1.5zM8 22h2v-2H8zm6 0h2v-2h-2z"/><path d="M8 8a4 4 0 0 1 8 0H8z"/></svg>
             </div>
-            <div><h3>Android 手机版</h3><span><span data-site="android">最新版</span> · 适用于 Android 7.0+</span></div>
+            <div><h3>教师端 · Android</h3><span><span data-site="android">最新版</span> · 适用于 Android 7.0+</span></div>
           </div>
           <div class="dl-meta"><i>APK 安装包</i><i>已适配 Android 15 / 16</i><i>支持局域网 / 云同步</i></div>
-          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v2.5.8/ClassSchedule_Android_1.3.4.apk" data-site-apk download>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Android_3.0.0.apk" data-site-apk download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
-            下载 Android 版
+            下载教师端
           </a>
           <div class="dl-foot">安装前请在系统设置中允许「安装未知来源应用」</div>
+        </article>
+
+        <article class="dl-card reveal" data-d="3">
+          <div class="dl-top">
+            <div class="os-icon" style="background:var(--green-soft);color:var(--green)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/><path d="M9 6h6"/></svg>
+            </div>
+            <div><h3>家长端 · Android</h3><span><span data-site="parent">最新版</span> · 适用于 Android 7.0+</span></div>
+          </div>
+          <div class="dl-meta"><i>APK 安装包</i><i>一个密钥一台设备</i><i>只看自己孩子</i></div>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.0.0/ClassSchedule_Parent_1.0.0.apk" data-site-parent-apk download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+            下载家长端
+          </a>
+          <div class="dl-foot">需要班主任先在教师端生成家长密钥；支持教室局域网直连与云同步</div>
         </article>
 
         <article class="dl-card reveal" data-d="3">
@@ -1200,12 +1224,16 @@
             <div class="os-icon" style="background:var(--blue-soft);color:var(--blue)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>
             </div>
-            <div><h3>网页版 · iPhone / 鸿蒙</h3><span>免安装 · 浏览器直接打开</span></div>
+            <div><h3>网页版 · 教师端 / 家长端</h3><span>免安装 · 浏览器直接打开</span></div>
           </div>
-          <div class="dl-meta"><i>无需下载安装</i><i>iOS Safari / 鸿蒙浏览器</i><i>支持云同步与密钥确认</i></div>
+          <div class="dl-meta"><i>教师端 /app/</i><i>家长端 /parent/</i><i>iPhone / 鸿蒙可用</i></div>
           <a class="btn btn-ghost" href="app/">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
-            打开网页版
+            打开教师端网页
+          </a>
+          <a class="btn btn-ghost" href="parent/" style="margin-top:8px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
+            打开家长端网页
           </a>
           <div class="dl-foot">iPhone 可在 Safari「分享 → 添加到主屏幕」，鸿蒙浏览器可「添加到桌面」，之后像 App 一样全屏使用</div>
         </article>
@@ -1231,12 +1259,20 @@
           <div class="faq-a"><p>教师端初始密钥为 <span class="code">710</span>，学生端默认密钥为自己的学号，值日生密钥由老师生成后告知。建议第一次登录后在「课程设置 → 密钥管理」里修改默认密钥。</p></div>
         </details>
         <details>
+          <summary>教师端和 3.0.0 之前的手机端有什么区别？</summary>
+          <div class="faq-a"><p>3.0.0 把手机端与网页端拆成教师端、家长端两套。教师端代表班级，注册后由电脑端生成唯一班级 ID；原来拥有「确认密钥重置」权限的那台设备就是班主任。其他老师输入班级 ID 提交申请，班主任会在手机上收到请求（1 小时内有效），同意时为其选择学科。班主任必须给自己设置学科，任课老师布置作业时只能选择自己的学科，需要调整可向班主任申请。</p></div>
+        </details>
+        <details>
+          <summary>家长怎么登录？能看到什么？</summary>
+          <div class="faq-a"><p>班主任在教师端选择学生并生成家长密钥（一个学生可以生成多个账号）。家长打开家长端，输入班级 ID、选择自己的孩子、再输入密钥即可登录。每个密钥只能登录一台设备，换手机需要班主任解绑。家长只能查看自己孩子与所属小组的课表、积分、卫生和排名，不能查看其他学生，也不能布置作业。</p></div>
+        </details>
+        <details>
           <summary>为什么课前没有弹出倒计时？</summary>
           <div class="faq-a"><p>上课提醒依赖后台服务。请确认右下角显示「已设置开机自启」，或在任务管理器中确认 <span class="code">ClassSchedule_Backend.exe</span> 正在运行。周末和设置了「禁用时间段」的日期不会提醒。</p></div>
         </details>
         <details>
           <summary>手机和电脑不在同一个 Wi-Fi，还能看吗？</summary>
-          <div class="faq-a"><p>可以。电脑端「设置 → 云同步」开启后，输入手机端显示的设备 ID 发起绑定，手机点「同意」即可。数据会先用 AES-256-GCM 加密再上传，手机每 8 秒更新一次。</p></div>
+          <div class="faq-a"><p>可以。电脑端「设置 → 云同步」开启后，输入手机端显示的设备 ID 发起绑定，手机点「同意」即可。数据会先用 AES-256-GCM 加密再上传，手机每 8 秒更新一次。教师端还需要输入班级 ID 申请加入；家长端直接用班主任发的密钥登录。</p></div>
         </details>
         <details>
           <summary>忘记密钥怎么办？</summary>
@@ -1248,11 +1284,11 @@
         </details>
         <details>
           <summary>支持哪些系统？</summary>
-          <div class="faq-a"><p>电脑端支持 Windows 10 / 11；安卓一体机版适用于 x64 架构的 Android 教学一体机；手机端最低 Android 7.0，已适配 Android 15 / 16 全面屏。局域网直连需要手机与电脑处在同一 Wi-Fi；不在同一网络时可开启云同步。</p></div>
+          <div class="faq-a"><p>电脑端支持 Windows 10 / 11；安卓一体机版适用于 x64 架构的 Android 教学一体机；教师端与家长端最低 Android 7.0，已适配 Android 15 / 16 全面屏。局域网直连需要手机与电脑处在同一 Wi-Fi；不在同一网络时可开启云同步。</p></div>
         </details>
         <details>
           <summary>iPhone 或鸿蒙手机装不了 APK，能用吗？</summary>
-          <div class="faq-a"><p>可以，直接用<a href="app/" style="color:var(--blue);text-decoration:underline">网页版</a>。浏览器打开即可，无需安装，课表、积分、卫生和密钥确认都能用。iPhone 可在 Safari 点「分享 → 添加到主屏幕」（建议 iOS 14 及以上），鸿蒙浏览器可「添加到桌面」，之后像 App 一样全屏打开。</p><p>受浏览器安全限制，网页版只走云同步、无法直连局域网，请先在电脑端「设置 → 云同步」完成绑定。</p></div>
+          <div class="faq-a"><p>可以，直接用<a href="app/" style="color:var(--blue);text-decoration:underline">教师端网页</a>或<a href="parent/" style="color:var(--blue);text-decoration:underline">家长端网页</a>。浏览器打开即可，无需安装。iPhone 可在 Safari 点「分享 → 添加到主屏幕」（建议 iOS 14 及以上），鸿蒙浏览器可「添加到桌面」，之后像 App 一样全屏打开。</p><p>网页端只走云同步、无法直连局域网，请先在电脑端「设置 → 云同步」完成绑定。</p></div>
         </details>
       </div>
     </div>
@@ -1436,6 +1472,10 @@
     if(s.android_version) setAll("android", "v" + s.android_version);
     if(s.apk) document.querySelectorAll("[data-site-apk]").forEach(function(a){
       a.setAttribute("href", s.apk);
+    });
+    if(s.parent_version) setAll("parent", "v" + s.parent_version);
+    if(s.parent_apk) document.querySelectorAll("[data-site-parent-apk]").forEach(function(a){
+      a.setAttribute("href", s.parent_apk);
     });
     if(s.android_pc_version) setAll("android-pc", "v" + s.android_pc_version);
     if(s.android_pc_apk) document.querySelectorAll("[data-site-apk-pc]").forEach(function(a){

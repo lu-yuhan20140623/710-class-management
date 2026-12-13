@@ -18,6 +18,7 @@ class ConnectionManager(
     private val onStatus: (String, Boolean) -> Unit,
     private val onApproval: (String, String, String) -> Unit,
     private val onBindRequest: (JSONObject) -> Unit,
+    private val onTeacherRequest: (JSONObject) -> Unit = {},
 ) {
     companion object {
         const val MODE_NONE = "none"
@@ -421,6 +422,7 @@ class ConnectionManager(
                 if (mode == MODE_CLOUD) onStatus(text, ok)
             },
             onBindRequest = { item -> onBindRequest(item) },
+            onTeacherRequest = { item -> onTeacherRequest(item) },
         ).also { it.start() }
     }
 
