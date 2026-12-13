@@ -32,7 +32,6 @@ GROUP_FILE = APP_DIR / "group_data.txt"
 STUDENT_FILE = APP_DIR / "student_data.txt"
 BOOT_STATE = APP_DIR / "boot_state.json"
 FONT = "Microsoft YaHei UI"
-DEFAULT_CLASS = "七年级10班"
 
 # 首次使用时的默认卫生扣分理由；之后以历史输入为准
 DEFAULT_REASONS = [
@@ -77,7 +76,7 @@ def class_names() -> list:
             for name in data:
                 if name not in names:
                     names.append(name)
-    return names or [DEFAULT_CLASS]
+    return names or [store.default_class()]
 
 
 def group_names(cls: str) -> list:
@@ -514,7 +513,7 @@ def maybe_show_boot_report(parent) -> bool:
 class HygieneWindow:
     """卫生管理：只看卫生扣分，单独统计，不影响学生积分。"""
 
-    def __init__(self, parent, default_class: str = DEFAULT_CLASS, readonly: bool = False,
+    def __init__(self, parent, default_class: str | None = None, readonly: bool = False,
                  operator=None):
         self.readonly = readonly
         self.operator = operator      # 记录人：{"name", "sid", "role"} 或 "教师"

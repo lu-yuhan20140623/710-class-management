@@ -42,7 +42,6 @@ else:
     APP_DIR = Path(__file__).parent.resolve()
 
 DEFAULT_PORT = 8765
-DEFAULT_CLASS = "七年级10班"
 HEARTBEAT_SECONDS = 12
 
 # 参与“数据变化”判断的文件：任何一个被改写都会触发一次推送
@@ -190,7 +189,7 @@ def _class_name() -> str:
         for name in classes:
             if isinstance(name, str) and name.strip():
                 return name.strip()
-    return DEFAULT_CLASS
+    return store.default_class()
 
 
 def _clock(value) -> str | None:

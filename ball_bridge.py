@@ -10,6 +10,8 @@ import os
 import sys
 from pathlib import Path
 
+from score_records import window_title
+
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).parent.resolve()
 else:
@@ -18,7 +20,7 @@ else:
 REQUEST_FILE = APP_DIR / ".open_score.request"
 SHOW_REQUEST_FILE = APP_DIR / ".show_ball.request"
 BALL_PID_FILE = APP_DIR / ".ball.pid"
-MAIN_TITLE = "课程表 · 七年级10班"
+MAIN_TITLE = window_title()
 
 
 def main_window_handle() -> int:

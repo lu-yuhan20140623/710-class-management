@@ -31,7 +31,7 @@ class StudentScoreWindow(
         ScoreReportsMixin, ScoreGroupsMixin, ScoreMenuMixin):
     """嵌入课程表的“学生积分”窗口：班级切换 + 学生卡片 + 评价打分 + 更多功能。"""
 
-    def __init__(self, parent, default_class: str = "七年级10班", readonly: bool = False):
+    def __init__(self, parent, default_class: str | None = None, readonly: bool = False):
         self.readonly = readonly
         self.win = tk.Toplevel(parent)
         self.win.title("学生积分（只读）· 课程表" if readonly else "学生积分 · 课程表")
@@ -45,6 +45,8 @@ class StudentScoreWindow(
         self.group_data = _load_json(GROUP_FILE, {}) or {}
         self.week_archive = defaultdict(list, _load_json(WEEKLY_ARCHIVE, {}) or {})
 
+        if not default_class:
+            default_class = self.class_list[0] if self.class_list else "课程表"
         if default_class not in self.class_list:
             self.class_list.append(default_class)
 

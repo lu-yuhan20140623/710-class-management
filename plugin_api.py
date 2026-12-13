@@ -246,8 +246,8 @@ class DataAPI:
         return [str(c) for c in data if str(c).strip()]
 
     def default_class(self) -> str:
-        names = self.class_names()
-        return names[0] if names else "七年级10班"
+        import score_records
+        return score_records.default_class()
 
     # ---- 只读计算 ----
     def total(self, info: dict) -> int:
