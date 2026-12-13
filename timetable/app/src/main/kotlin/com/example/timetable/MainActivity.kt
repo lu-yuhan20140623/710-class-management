@@ -47,11 +47,18 @@ class MainActivity : Activity() {
     private lateinit var scorePage: View
     private lateinit var hygienePage: View
     private lateinit var homeworkPage: View
+    private lateinit var settingsPage: View
     private lateinit var tabButtons: List<Button>
     private lateinit var classLabel: TextView
     private lateinit var statusLabel: TextView
     private lateinit var topBar: LinearLayout
     private var currentTab = 0
+
+    // 设置页里的动态文字（数据刷新时只更新文字，不重建整页，避免清空正在输入的内容）
+    private var setDeviceView: TextView? = null
+    private var setClassView: TextView? = null
+    private var setPcBox: LinearLayout? = null
+    private var setMsg: TextView? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private var pendingSnapshot: JSONObject? = null
@@ -164,6 +171,7 @@ class MainActivity : Activity() {
             true
         )
         rebuildPages()
+        refreshSettings()
     }
 
     // 数据变化后重建页面（当前 Tab 与滚动位置均保持不变）
@@ -181,6 +189,7 @@ class MainActivity : Activity() {
         pageContainer.addView(scorePage)
         pageContainer.addView(hygienePage)
         pageContainer.addView(homeworkPage)
+        pageContainer.addView(settingsPage)
         switchPage(index)
         restoreScroll(schedulePage, scrollTops[0])
         restoreScroll(scorePage, scrollTops[1])
@@ -295,253 +304,305 @@ class MainActivity : Activity() {
         }
     }
 
-    // 连接设置：电脑地址（可选）+ Gitee 云同步
-    private fun showSettingsDialog() {
-        val cfg = manager.cloudConfig()
-        val pad = dp2px(16)
+    // ==================== 设置页：原来的三层弹窗合并成这一页 ====================
 
-        fun field(hintText: String, value: String): EditText = EditText(this).apply {
-            hint = hintText
-            setText(value)
-            setSingleLine()
-            setTextColor(Color.parseColor("#1A1A2E"))
-            setPadding(pad, dp2px(6), pad, dp2px(6))
-        }
-
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp2px(8), pad, 0)
-        }
-        val eLan = field("电脑地址（可留空）http://192.168.1.23:8765", manager.lanUrl())
-        val eLanPc = field("局域网电脑 ID（首次连接需配对）", manager.lanPcId())
-        val eRepo = field("Gitee 仓库 用户名/仓库名", "${cfg.owner}/${cfg.repo}")
-        val eBranch = field("分支", cfg.branch)
-        val eToken = field("Gitee 访问令牌", cfg.token)
-        listOf(eLan, eLanPc, eRepo, eBranch, eToken).forEach { layout.addView(it) }
-        layout.addView(Button(this).apply {
-            text = "🔗 请求局域网连接"
-            isAllCaps = false
-            setOnClickListener {
-                val url = normalizeUrl(eLan.text.toString())
-                val pcId = eLanPc.text.toString().trim()
-                manager.saveLanUrl(url)
-                manager.saveLanPcId(pcId)
-                Toast.makeText(this@MainActivity, "等待电脑端确认…", Toast.LENGTH_SHORT).show()
-                updateStatus("等待电脑端确认…", false)
-                manager.pairLan(pcId) { ok, msg ->
-                    runOnUiThread {
-                        updateStatus(msg, ok)
-                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-        })
-        layout.addView(TextView(this).apply {
-            text = "所有同步都必须先绑定电脑：\n" +
-                    "· 手机端可输入电脑 ID 直接订阅它的数据与作业，可添加多台、随时切换；\n" +
-                    "· 电脑端「手机绑定」里填本机设备 ID 后，本机成为重置密钥确认设备，修改需教师密钥。"
-            setTextColor(Color.parseColor("#707080"))
-            textSizeSp(11)
-            setPadding(pad, dp2px(8), pad, 0)
-        })
-        layout.addView(Button(this).apply {
-            text = "📱 云端绑定（官网后端）"
-            isAllCaps = false
-            setOnClickListener { showBindingDialog() }
-        })
-
-        AlertDialog.Builder(this)
-            .setTitle("连接设置")
-            .setView(ScrollView(this).apply { addView(layout) })
-            .setPositiveButton("保存并连接") { _, _ ->
-                val lan = normalizeUrl(eLan.text.toString())
-                val repoRaw = eRepo.text.toString().trim().trim('/')
-                if (repoRaw.isNotBlank() && !repoRaw.contains("/")) {
-                    Toast.makeText(this, "仓库要填成 用户名/仓库名", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val cloud = CloudConfig(
-                    owner = repoRaw.substringBefore("/", ""),
-                    repo = repoRaw.substringAfter("/", ""),
-                    branch = eBranch.text.toString().trim().ifEmpty { "master" },
-                    token = eToken.text.toString().trim(),
-                )
-                manager.saveConfig(lan, cloud)
-                manager.saveLanPcId(eLanPc.text.toString())
-                manager.restart()
-                updateStatus("连接中…", false)
-            }
-            .setNegativeButton("取消", null)
-            .setNeutralButton("同步日志") { _, _ -> showRelayLog() }
-            .show()
+    private fun sectionTitle(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(Color.parseColor("#1B5E8C"))
+        typeface = Typeface.DEFAULT_BOLD
+        textSizeSp(15)
+        setPadding(dp2px(16), dp2px(14), dp2px(16), dp2px(6))
     }
 
-    /** 云端绑定：显示本机设备 ID，由电脑端输入并发起，本机弹窗确认。 */
-    private fun showBindingDialog() {
-        val pad = dp2px(16)
-        val layout = LinearLayout(this).apply {
+    private fun settingsButton(text: String, onClick: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        textSizeSp(13)
+        setOnClickListener { onClick() }
+    }
+
+    private fun settingsInput(hintText: String, value: String): EditText = EditText(this).apply {
+        hint = hintText
+        setText(value)
+        setSingleLine()
+        setTextColor(Color.parseColor("#1A1A2E"))
+        setPadding(dp2px(16), dp2px(6), dp2px(16), dp2px(6))
+    }
+
+    private fun copyToClipboard(value: String, tip: String) {
+        if (value.isBlank()) {
+            setMsg?.text = "还没有内容可复制"
+            return
+        }
+        val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("value", value))
+        setMsg?.text = tip
+    }
+
+    private fun buildSettingsPage(ctx: Context): View {
+        val scroll = ScrollView(ctx).apply { setBackgroundColor(Color.parseColor("#F5F6FA")) }
+        val body = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp2px(8), pad, 0)
+            setPadding(ctx.dp2px(12), ctx.dp2px(12), ctx.dp2px(12), ctx.dp2px(24))
         }
 
-        fun tip(text: String, color: String = "#707080", size: Int = 11) =
-            TextView(this).apply {
-                this.text = text
-                setTextColor(Color.parseColor(color))
-                textSizeSp(size)
-                setPadding(pad, dp2px(6), pad, dp2px(2))
+        // —— 班级与身份 ——
+        val classCard = makeCard(ctx)
+        classCard.addView(sectionTitle("班级与身份"))
+        setClassView = tipView("", 13, "#33566e").apply {
+            setPadding(ctx.dp2px(16), 0, ctx.dp2px(16), ctx.dp2px(6))
+        }
+        classCard.addView(setClassView)
+        val classRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        classRow.addView(settingsButton("复制班级 ID") {
+            copyToClipboard(ApiStore.classId(this), "班级 ID 已复制，发给老师和家长")
+        })
+        classRow.addView(settingsButton("我的学科") {
+            showSubjectPicker("我的学科", ApiStore.classSubject(this)) { s -> saveMySubject(s) }
+        })
+        classCard.addView(classRow)
+        classCard.addView(tipView("加入别人的班级：输入班主任给的班级 ID", 11, "#707080").apply {
+            setPadding(ctx.dp2px(16), ctx.dp2px(4), ctx.dp2px(16), 0)
+        })
+        val eClass = settingsInput("班级 ID（如 7K2M9Q）", ApiStore.classId(this))
+        classCard.addView(eClass)
+        classCard.addView(settingsButton("申请加入班级") { joinClass(eClass.text.toString().trim()) })
+        classCard.addView(settingsButton("成员管理（审批 / 老师 / 家长账号）") {
+            if (ApiStore.classRole(this) != "head") {
+                Toast.makeText(this, "只有班主任可以管理班级", Toast.LENGTH_SHORT).show()
+            } else {
+                showClassManage()
             }
+        })
+        body.addView(classCard)
 
-        val eBase = EditText(this).apply {
-            hint = "服务器地址"
-            setText(ApiStore.base(this@MainActivity))
-            setSingleLine()
-            setTextColor(Color.parseColor("#1A1A2E"))
-            setPadding(pad, dp2px(6), pad, dp2px(6))
-        }
-        val idView = TextView(this).apply {
-            val id = ApiStore.deviceId(this@MainActivity)
-            text = if (id.isBlank()) "正在注册…" else id
-            setTextColor(Color.parseColor("#1A1A2E"))
-            textSizeSp(13)
+        // —— 本机与电脑 ——
+        val devCard = makeCard(ctx)
+        devCard.addView(sectionTitle("本机与电脑"))
+        setDeviceView = tipView("", 12, "#33566e").apply {
             setTextIsSelectable(true)
-            setPadding(pad, dp2px(6), pad, dp2px(6))
+            setPadding(ctx.dp2px(16), 0, ctx.dp2px(16), ctx.dp2px(6))
         }
-        val progress = tip("", "#1B5E8C", 12)
-        val pcBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        devCard.addView(setDeviceView)
+        devCard.addView(settingsButton("复制设备 ID") {
+            copyToClipboard(ApiStore.deviceId(this), "设备 ID 已复制，去电脑端「手机绑定」粘贴")
+        })
+        devCard.addView(tipView("接收谁的数据（点一下切换）", 11, "#707080").apply {
+            setPadding(ctx.dp2px(16), ctx.dp2px(4), ctx.dp2px(16), 0)
+        })
+        setPcBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        devCard.addView(setPcBox)
+        val ePcId = settingsInput("电脑 ID（订阅它的数据与作业）", "")
+        devCard.addView(ePcId)
+        devCard.addView(settingsButton("添加这台电脑") { addPc(ePcId) })
+        devCard.addView(tipView("电脑 ID 在电脑端「设置 → 手机绑定」里显示", 11, "#707080").apply {
+            setPadding(ctx.dp2px(16), ctx.dp2px(4), ctx.dp2px(16), ctx.dp2px(6))
+        })
+        val eBase = settingsInput("服务器地址", ApiStore.base(this))
+        devCard.addView(eBase)
+        devCard.addView(settingsButton("保存服务器地址") {
+            ApiStore.setBase(this, eBase.text.toString().trim().trimEnd('/')
+                .ifBlank { ApiStore.DEFAULT_BASE })
+            setMsg?.text = "服务器地址已保存"
+            manager.restart()
+        })
+        body.addView(devCard)
 
-        if (ApiStore.deviceId(this).isBlank()) {
-            // 打开设置时顺手把设备注册上，省得用户等
-            Thread({
-                try {
-                    ApiClient.inbox(this)
-                    runOnUiThread { idView.text = ApiStore.deviceId(this) }
-                } catch (_: Exception) {
-                    runOnUiThread { idView.text = "注册失败，请检查网络后重开设置" }
+        // —— 连接方式 ——
+        val connCard = makeCard(ctx)
+        connCard.addView(sectionTitle("连接方式"))
+        val eLan = settingsInput("电脑地址（局域网，可留空）http://192.168.1.23:8765", manager.lanUrl())
+        val eLanPc = settingsInput("局域网电脑 ID（首次连接需配对）", manager.lanPcId())
+        connCard.addView(eLan)
+        connCard.addView(eLanPc)
+        connCard.addView(settingsButton("🔗 请求局域网连接") {
+            val url = normalizeUrl(eLan.text.toString())
+            val pcId = eLanPc.text.toString().trim()
+            manager.saveLanUrl(url)
+            manager.saveLanPcId(pcId)
+            setMsg?.text = "等待电脑端确认…"
+            updateStatus("等待电脑端确认…", false)
+            manager.pairLan(pcId) { ok, msg ->
+                runOnUiThread {
+                    updateStatus(msg, ok)
+                    setMsg?.text = msg
                 }
-            }, "api-register").apply { isDaemon = true; start() }
-        }
+            }
+        })
+        val cfg = manager.cloudConfig()
+        val eRepo = settingsInput("Gitee 仓库 用户名/仓库名", "${cfg.owner}/${cfg.repo}")
+        val eBranch = settingsInput("分支", cfg.branch)
+        val eToken = settingsInput("Gitee 访问令牌", cfg.token)
+        connCard.addView(eRepo)
+        connCard.addView(eBranch)
+        connCard.addView(eToken)
+        connCard.addView(settingsButton("保存并连接") {
+            val lan = normalizeUrl(eLan.text.toString())
+            val repoRaw = eRepo.text.toString().trim().trim('/')
+            if (repoRaw.isNotBlank() && !repoRaw.contains("/")) {
+                setMsg?.text = "仓库要填成 用户名/仓库名"
+                return@settingsButton
+            }
+            manager.saveConfig(lan, CloudConfig(
+                owner = repoRaw.substringBefore("/", ""),
+                repo = repoRaw.substringAfter("/", ""),
+                branch = eBranch.text.toString().trim().ifEmpty { "master" },
+                token = eToken.text.toString().trim(),
+            ))
+            manager.saveLanPcId(eLanPc.text.toString())
+            manager.restart()
+            setMsg?.text = "已保存，正在连接…"
+            updateStatus("连接中…", false)
+        })
+        body.addView(connCard)
 
-        fun renderPcs() {
-            pcBox.removeAllViews()
-            val pcs = ApiStore.pcs(this)
-            if (pcs.isEmpty()) {
-                pcBox.addView(tip("还没有绑定任何电脑"))
-                return
-            }
-            pcBox.addView(tip("接收谁的数据（点一下切换）"))
-            val active = ApiStore.activeId(this)
-            pcs.forEach { pc ->
-                val label = pc.name.ifBlank { pc.id.take(8) }
-                // 换绑后旧手机在后端是 sub：列表里标出「订阅（只读）」
-                val sub = ApiStore.role(this, pc.id) == "sub"
-                pcBox.addView(Button(this).apply {
-                    text = (if (pc.id == active) "✓ $label" else label) +
-                            if (sub) " · 订阅（只读）" else ""
-                    isAllCaps = false
-                    textSizeSp(13)
-                    setOnClickListener {
-                        ApiStore.setActive(this@MainActivity, pc.id)
-                        manager.restart()
-                        renderPcs()
-                        progress.text = "已切换到「$label」"
-                    }
-                })
-            }
-        }
+        // —— 其他 ——
+        val miscCard = makeCard(ctx)
+        miscCard.addView(sectionTitle("其他"))
+        miscCard.addView(settingsButton("同步日志") { showRelayLog() })
+        miscCard.addView(tipView(
+            "所有同步都必须先绑定电脑：手机可输入电脑 ID 订阅数据与作业；\n" +
+                    "电脑端「手机绑定」里填本机设备 ID 后，本机成为重置密钥确认设备。",
+            11, "#707080",
+        ).apply { setPadding(ctx.dp2px(16), ctx.dp2px(6), ctx.dp2px(16), ctx.dp2px(12)) })
+        body.addView(miscCard)
 
-        layout.addView(tip("服务器地址"))
-        layout.addView(eBase)
-        layout.addView(tip("本机设备 ID（电脑端输入它后，本机成为该电脑的重置密钥确认设备）"))
-        layout.addView(idView)
-        layout.addView(Button(this).apply {
-            text = "复制设备 ID"
-            isAllCaps = false
-            setOnClickListener {
-                val id = ApiStore.deviceId(this@MainActivity)
-                if (id.isBlank()) {
-                    progress.text = "还没有注册成功，请检查网络"
-                    return@setOnClickListener
-                }
-                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("deviceId", id))
-                progress.text = "已复制，去电脑端粘贴即可"
-            }
-        })
-        val ePcId = EditText(this).apply {
-            hint = "输入电脑 ID（订阅它的数据与作业）"
-            setSingleLine()
-            setTextColor(Color.parseColor("#1A1A2E"))
-            setPadding(pad, dp2px(6), pad, dp2px(6))
+        setMsg = tipView("", 12, "#2E7D32").apply {
+            setPadding(ctx.dp2px(16), ctx.dp2px(4), ctx.dp2px(16), ctx.dp2px(8))
         }
-        layout.addView(tip("添加电脑：输入电脑端「设置 → 手机绑定」里显示的电脑 ID，可添加多台并随时切换"))
-        layout.addView(ePcId)
-        layout.addView(Button(this).apply {
-            text = "添加这台电脑"
-            isAllCaps = false
-            setOnClickListener {
-                val pcId = ePcId.text.toString().trim()
-                if (pcId.isBlank()) {
-                    progress.text = "请先输入电脑 ID"
-                    return@setOnClickListener
-                }
-                progress.text = "正在添加…"
-                Thread({
-                    try {
-                        val res = ApiClient.subscribe(this@MainActivity, pcId)
-                        val realId = res.optString("pcId").ifBlank { pcId }
-                        runOnUiThread {
-                            ApiStore.upsertPc(this@MainActivity, BoundPc(
-                                realId,
-                                res.optString("pcName"),
-                                res.optString("pcPub"),
-                            ))
-                            ApiStore.setActive(this@MainActivity, realId)
-                            ePcId.setText("")
-                            progress.text = "已添加，开始接收它的数据与作业"
-                            manager.restart()
-                            renderPcs()
-                        }
-                    } catch (e: Exception) {
-                        runOnUiThread { progress.text = "添加失败：${e.message}" }
-                    }
-                }, "api-subscribe").apply { isDaemon = true; start() }
-            }
-        })
-        layout.addView(Button(this).apply {
-            text = "保存服务器地址"
-            isAllCaps = false
-            setOnClickListener {
-                ApiStore.setBase(
-                    this@MainActivity,
-                    eBase.text.toString().trim().trimEnd('/')
-                        .ifBlank { ApiStore.DEFAULT_BASE })
-                progress.text = "服务器地址已保存"
-                manager.restart()
-            }
-        })
-        layout.addView(progress)
-        layout.addView(pcBox)
-        layout.addView(Button(this).apply {
-            text = "🏫 班级与成员（班级 ID / 审批 / 家长账号）"
-            isAllCaps = false
-            setOnClickListener { showClassDialog() }
-        })
+        body.addView(setMsg)
 
+        scroll.addView(body)
+        refreshSettings()
+        return scroll
+    }
+
+    /** 刷新设置页里的动态文字；不重建整页，避免清空正在输入的内容。 */
+    private fun refreshSettings() {
+        setClassView?.text = run {
+            val cid = ApiStore.classId(this).ifBlank { "尚未生成（先在电脑端绑定）" }
+            "班级 ID：$cid\n身份：${roleText()}"
+        }
+        setDeviceView?.text = run {
+            val id = ApiStore.deviceId(this)
+            if (id.isBlank()) "设备 ID：正在注册…" else "设备 ID：$id"
+        }
         renderPcs()
-        AlertDialog.Builder(this)
-            .setTitle("云端绑定")
-            .setView(ScrollView(this).apply { addView(layout) })
-            .setPositiveButton("关闭", null)
-            .setNeutralButton("解绑当前") { _, _ ->
-                val id = ApiStore.activeId(this)
-                if (id.isNotBlank()) {
-                    ApiStore.removePc(this, id)
+    }
+
+    private fun renderPcs() {
+        val box = setPcBox ?: return
+        box.removeAllViews()
+        val pcs = ApiStore.pcs(this)
+        if (pcs.isEmpty()) {
+            box.addView(tipView("还没有绑定任何电脑", 12, "#707080").apply {
+                setPadding(dp2px(16), 0, dp2px(16), dp2px(4))
+            })
+            return
+        }
+        val active = ApiStore.activeId(this)
+        pcs.forEach { pc ->
+            val label = pc.name.ifBlank { pc.id.take(8) }
+            val sub = ApiStore.role(this, pc.id) == "sub"
+            box.addView(Button(this).apply {
+                text = (if (pc.id == active) "✓ $label" else label) +
+                        if (sub) " · 订阅（只读）" else ""
+                isAllCaps = false
+                textSizeSp(13)
+                setOnClickListener {
+                    ApiStore.setActive(this@MainActivity, pc.id)
                     manager.restart()
-                    Toast.makeText(this, "已解绑", Toast.LENGTH_SHORT).show()
+                    renderPcs()
+                    setMsg?.text = "已切换到「$label」"
                 }
+            })
+        }
+    }
+
+    private fun addPc(field: EditText) {
+        val pcId = field.text.toString().trim()
+        if (pcId.isBlank()) {
+            setMsg?.text = "请先输入电脑 ID"
+            return
+        }
+        setMsg?.text = "正在添加…"
+        Thread({
+            try {
+                val res = ApiClient.subscribe(this, pcId)
+                val realId = res.optString("pcId").ifBlank { pcId }
+                runOnUiThread {
+                    ApiStore.upsertPc(this, BoundPc(
+                        realId, res.optString("pcName"), res.optString("pcPub"),
+                    ))
+                    ApiStore.setActive(this, realId)
+                    field.setText("")
+                    setMsg?.text = "已添加，开始接收它的数据与作业"
+                    manager.restart()
+                    renderPcs()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { setMsg?.text = "添加失败：${e.message}" }
             }
-            .show()
+        }, "api-subscribe").apply { isDaemon = true; start() }
+    }
+
+    private fun joinClass(classId: String) {
+        if (classId.isBlank()) {
+            setMsg?.text = "请先输入班级 ID"
+            return
+        }
+        setMsg?.text = "正在提交…"
+        Thread({
+            try {
+                val res = ApiClient.classJoin(this, classId)
+                runOnUiThread {
+                    val pcId = res.optString("pcId")
+                    if (pcId.isNotBlank()) {
+                        ApiStore.upsertPc(this, BoundPc(
+                            pcId, res.optString("className"), res.optString("pcPub"),
+                        ))
+                        ApiStore.setActive(this, pcId)
+                    }
+                    ApiStore.setClassInfo(
+                        this,
+                        res.optString("classId").ifBlank { classId },
+                        res.optString("status"),
+                        res.optString("subject"),
+                        pcId,
+                    )
+                    setMsg?.text = when (res.optString("status")) {
+                        "pending" -> "已提交，等待班主任批准（1 小时内）"
+                        "head" -> "你是班主任，记得设置自己的学科"
+                        else -> "已加入班级"
+                    }
+                    manager.restart()
+                    refreshSettings()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { setMsg?.text = "申请失败：${e.message}" }
+            }
+        }, "class-join").apply { isDaemon = true; start() }
+    }
+
+    private fun saveMySubject(subject: String) {
+        val classId = ApiStore.classId(this)
+        if (classId.isBlank()) {
+            setMsg?.text = "请先加入班级"
+            return
+        }
+        Thread({
+            try {
+                val res = ApiClient.setClassSubject(this, classId, subject)
+                runOnUiThread {
+                    setMsg?.text = if (res.optString("status") == "pending")
+                        "已提交申请，等待班主任同意" else "学科已保存：$subject"
+                    manager.restart()
+                    refreshSettings()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { setMsg?.text = "保存失败：${e.message}" }
+            }
+        }, "class-subject").apply { isDaemon = true; start() }
     }
 
     // ---------------- 3.0.0 班级 / 班主任管理 ----------------
@@ -626,109 +687,6 @@ class MainActivity : Activity() {
             "parent" -> "家长"
             else -> "尚未加入班级"
         }
-    }
-
-    private fun showClassDialog() {
-        val pad = dp2px(16)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp2px(8), pad, 0)
-        }
-        val eClass = EditText(this).apply {
-            hint = "班级 ID（如 7K2M9Q）"
-            setText(ApiStore.classId(this@MainActivity))
-            setSingleLine()
-            setTextColor(Color.parseColor("#1A1A2E"))
-            setPadding(pad, dp2px(6), pad, dp2px(6))
-        }
-        val info = tipView("当前身份：${roleText()}", 12, "#1B5E8C")
-        layout.addView(tipView("班级 ID 由电脑端生成，在电脑端「设置 → 手机绑定」里可以复制。"))
-        layout.addView(eClass)
-        layout.addView(info)
-        layout.addView(Button(this).apply {
-            text = "申请加入班级"
-            isAllCaps = false
-            setOnClickListener {
-                val classId = eClass.text.toString().trim()
-                if (classId.isBlank()) {
-                    info.text = "请先输入班级 ID"
-                    return@setOnClickListener
-                }
-                info.text = "正在提交…"
-                Thread({
-                    try {
-                        val res = ApiClient.classJoin(this@MainActivity, classId)
-                        runOnUiThread {
-                            val pcId = res.optString("pcId")
-                            if (pcId.isNotBlank()) {
-                                ApiStore.upsertPc(
-                                    this@MainActivity,
-                                    BoundPc(pcId, res.optString("className"), res.optString("pcPub")),
-                                )
-                                ApiStore.setActive(this@MainActivity, pcId)
-                            }
-                            ApiStore.setClassInfo(
-                                this@MainActivity,
-                                res.optString("classId").ifBlank { classId },
-                                res.optString("status"),
-                                res.optString("subject"),
-                                pcId,
-                            )
-                            info.text = when (res.optString("status")) {
-                                "pending" -> "已提交，等待班主任批准（1 小时内）"
-                                "head" -> "你是班主任，记得设置自己的学科"
-                                else -> "已加入班级"
-                            }
-                            manager.restart()
-                        }
-                    } catch (e: Exception) {
-                        runOnUiThread { info.text = "申请失败：${e.message}" }
-                    }
-                }, "class-join").apply { isDaemon = true; start() }
-            }
-        })
-        layout.addView(Button(this).apply {
-            text = "设置我的学科"
-            isAllCaps = false
-            setOnClickListener {
-                showSubjectPicker("我的学科", ApiStore.classSubject(this@MainActivity)) { subject ->
-                    val classId = ApiStore.classId(this@MainActivity)
-                    if (classId.isBlank()) {
-                        info.text = "请先加入班级"
-                        return@showSubjectPicker
-                    }
-                    Thread({
-                        try {
-                            val res = ApiClient.setClassSubject(this@MainActivity, classId, subject)
-                            runOnUiThread {
-                                info.text = if (res.optString("status") == "pending")
-                                    "已提交申请，等待班主任同意"
-                                else "学科已保存：$subject"
-                                manager.restart()
-                            }
-                        } catch (e: Exception) {
-                            runOnUiThread { info.text = "保存失败：${e.message}" }
-                        }
-                    }, "class-subject").apply { isDaemon = true; start() }
-                }
-            }
-        })
-        layout.addView(Button(this).apply {
-            text = "班主任管理（审批 / 老师 / 家长账号）"
-            isAllCaps = false
-            setOnClickListener {
-                if (ApiStore.classRole(this@MainActivity) != "head") {
-                    Toast.makeText(this@MainActivity, "只有班主任可以管理班级", Toast.LENGTH_SHORT).show()
-                } else {
-                    showClassManage()
-                }
-            }
-        })
-        AlertDialog.Builder(this)
-            .setTitle("班级与成员")
-            .setView(ScrollView(this).apply { addView(layout) })
-            .setPositiveButton("关闭", null)
-            .show()
     }
 
     private fun showSubjectPicker(title: String, current: String, onPick: (String) -> Unit) {
@@ -1087,13 +1045,18 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(ctx.dp2px(8), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { showSettingsDialog() }
+            setOnClickListener { openSettings() }
         }
         topBar.addView(statusLabel)
         topBar.addView(TextView(ctx).apply {
             text = "⇩ 导出"; setTextColor(Color.WHITE); textSizeSp(13)
             setPadding(ctx.dp2px(10), 0, 0, 0)
             setOnClickListener { startExportFlow(this@MainActivity) }
+        })
+        topBar.addView(TextView(ctx).apply {
+            text = "⚙"; setTextColor(Color.WHITE); textSizeSp(18)
+            setPadding(ctx.dp2px(12), 0, 0, 0)
+            setOnClickListener { openSettings() }
         })
         root.addView(topBar)
 
@@ -1121,10 +1084,12 @@ class MainActivity : Activity() {
         scorePage    = buildScorePage(ctx)
         hygienePage  = buildHygienePage(ctx)
         homeworkPage = buildHomeworkPage(ctx)
+        settingsPage = buildSettingsPage(ctx)
         pageContainer.addView(schedulePage)
         pageContainer.addView(scorePage)
         pageContainer.addView(hygienePage)
         pageContainer.addView(homeworkPage)
+        pageContainer.addView(settingsPage)
 
         switchPage(0)
         return root
@@ -1148,11 +1113,27 @@ class MainActivity : Activity() {
         scorePage.visibility    = if (index == 1) View.VISIBLE else View.GONE
         hygienePage.visibility  = if (index == 2) View.VISIBLE else View.GONE
         homeworkPage.visibility = if (index == 3) View.VISIBLE else View.GONE
+        settingsPage.visibility = if (index == 4) View.VISIBLE else View.GONE
         tabButtons.forEachIndexed { i, btn ->
             val selected = i == index
             btn.setTextColor(if (selected) Color.parseColor("#FFD54F") else Color.parseColor("#C0DBEE"))
             btn.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
+    }
+
+    /** 打开设置页（合并原来的「连接设置 / 云端绑定 / 班级与成员」三层弹窗）。 */
+    private fun openSettings() {
+        switchPage(4)
+        refreshSettings()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (currentTab == 4) {
+            switchPage(0)
+            return
+        }
+        super.onBackPressed()
     }
 
     // 导出：系统文件选择器返回目标目录
