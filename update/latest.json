@@ -57,7 +57,7 @@
     "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v3.1.0",
     "setup":  {
                   "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Setup_3.1.0.exe",
-                  "sha256":  "05BD5CB7AD73DE34E5C0E78EE9F2803787EEAF432C897EBF01016AE248623884"
+                  "sha256":  "567318C4FFF381DF4F2C0613B4A2A60389701A376CE406C021583500A1463687"
               },
     "renew":  {
                   "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/renew_3.0.0_to_3.1.0.zip",

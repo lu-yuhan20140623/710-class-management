@@ -87,7 +87,7 @@ DATA_FILES = [
 
 # 已改为官网插件市场在线安装的插件，不随安装包发布
 PLUGIN_EXCLUDE = {"schedule_editor.py", "time_table_editor.py",
-                  "universe_geo.py", "universe_geo"}
+                  "universe_geo.py", "universe_geo", "qwen_agent"}
 
 # (exe 名, 启动器, 是否隐藏控制台) —— 全部窗口模式，不弹黑色控制台
 SPECS = [
