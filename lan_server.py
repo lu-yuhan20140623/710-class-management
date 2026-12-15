@@ -643,47 +643,34 @@ def _state_view(info: dict) -> dict:
 
 
 def _schedule_view() -> dict:
+    schedule.reload_config()
     overrides = schedule.get_all_overrides()
+    blocks = schedule.BLOCKS
     periods = [
-        {"id": pid, "name": f"第{pid}节",
-         "start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")}
-        for pid, (start, end) in sorted(schedule.PERIODS.items())
+        {"id": block["id"], "name": block["name"],
+         "start": block["start"].strftime("%H:%M"),
+         "end": block["end"].strftime("%H:%M")}
+        for block in blocks
     ]
 
     cells = []
     for day in sorted(schedule.DEFAULT_SCHEDULE):
-        for pid in sorted(schedule.DEFAULT_SCHEDULE[day]):
-            subject = overrides.get(f"{day}-{pid}") or schedule.DEFAULT_SCHEDULE[day][pid]
+        row = schedule.DEFAULT_SCHEDULE[day]
+        for block in blocks:
+            pid = block["id"]
+            subject = overrides.get(f"{day}-{pid}") or row.get(pid, "")
+            if not subject:
+                continue
             cells.append({
                 "day_index": day, "period_id": pid,
                 "subject": subject, "classroom": "",
             })
 
-    extra_slots = [
-        {"id": 99, "name": schedule.PRACTICE_NAME,
-         "start": schedule.PRACTICE_START.strftime("%H:%M"),
-         "end": schedule.PRACTICE_END.strftime("%H:%M")},
-        {"id": 100, "name": schedule.EVENING_NAME,
-         "start": schedule.EVENING_START.strftime("%H:%M"),
-         "end": schedule.EVENING_END.strftime("%H:%M")},
-    ]
-    extra_cells = []
-    for day in range(5):
-        extra_cells.append({
-            "day_index": day, "period_id": 99,
-            "subject": schedule.PRACTICE_SUBJECTS.get(day, "小练"),
-            "classroom": "",
-        })
-        extra_cells.append({
-            "day_index": day, "period_id": 100,
-            "subject": schedule.EVENING_NAME, "classroom": "",
-        })
-
     return {
         "periods": periods,
-        "extra_slots": extra_slots,
+        "extra_slots": [],
         "schedule": cells,
-        "extra_schedule": extra_cells,
+        "extra_schedule": [],
     }
 
 

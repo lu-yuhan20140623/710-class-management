@@ -510,7 +510,7 @@
   }
 
   function parsePeriods(arr, fallback) {
-    if (!Array.isArray(arr) || !arr.length) return fallback;
+    if (!Array.isArray(arr)) return fallback;
     return arr.map(function (o) {
       return { id: num(o.id, 0), name: o.name || "", start: o.start || "", end: o.end || "" };
     });

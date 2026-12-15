@@ -998,11 +998,10 @@
   }
 
   function parsePeriods(arr, fallback) {
-    if (!Array.isArray(arr) || !arr.length) return fallback;
-    var list = arr.map(function (o) {
+    if (!Array.isArray(arr)) return fallback;
+    return arr.map(function (o) {
       return { id: num(o.id, 0), name: o.name || "", start: o.start || "", end: o.end || "" };
     });
-    return list.length ? list : fallback;
   }
 
   function parsePairs(arr) {

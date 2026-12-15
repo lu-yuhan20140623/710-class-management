@@ -1,19 +1,20 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-05 21:18:43",
+  "updated_at": "2026-12-15 22:21:18",
   "plugins": [
     {
       "id": "time_table_editor",
-      "name": "时间表编辑",
-      "version": "1.0.0",
+      "name": "时间表 / 课表编辑",
+      "version": "2.0.0",
       "api_version": 2,
-      "description": "可视化修改每节课与午间小练、晚辅的时间，保存后全端生效",
+      "description": "增删任意时间块、自定义名称、下拉选择科目、预备铃与倒计时设置，保存后全端生效",
       "author": "710",
       "category": "课表",
       "tags": [
         "时间表",
-        "作息",
         "课表",
+        "作息",
+        "预备铃",
         "开源"
       ],
       "requires": [],
@@ -21,34 +22,10 @@
       "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/time_table_editor.py",
       "open": true,
       "min_app_version": "2.5.0",
-      "package": "packages/time_table_editor-1.0.0.zip",
-      "sha256": "2dc4fc3117cc475142bebf373bc724bf1bd7ce565d3b1d421b010c0912b772c7",
-      "size": 2776,
+      "package": "packages/time_table_editor-2.0.0.zip",
+      "sha256": "c2ce6ea191fca59730460afa7a7faba0bda833781c17257c3a96ae006d805a77",
+      "size": 5593,
       "artifact": "time_table_editor.py"
-    },
-    {
-      "id": "schedule_editor",
-      "name": "课表编辑",
-      "version": "1.0.0",
-      "api_version": 2,
-      "description": "按星期与节次编辑基础课表，支持清除临时调课与恢复默认",
-      "author": "710",
-      "category": "课表",
-      "tags": [
-        "课表",
-        "课程",
-        "调课",
-        "开源"
-      ],
-      "requires": [],
-      "homepage": "",
-      "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/schedule_editor.py",
-      "open": true,
-      "min_app_version": "2.5.0",
-      "package": "packages/schedule_editor-1.0.0.zip",
-      "sha256": "806a833e4485b37337a70e5a22d527ad0eb2055a85a9e36374980a48f71d55e2",
-      "size": 2398,
-      "artifact": "schedule_editor.py"
     },
     {
       "id": "universe_geo",
@@ -94,8 +71,8 @@
       "open": false,
       "min_app_version": "2.5.0",
       "package": "packages/class_timer-1.0.0.zip",
-      "sha256": "61026846a70719fae4f895901829cfb45d011905a7bffbfbf71a57718b5fac4c",
-      "size": 5860,
+      "sha256": "2a6e6d193bb0d783f4132af1b481a8387d01bc5949d15a88a5f11fb717827b93",
+      "size": 5861,
       "artifact": "class_timer.pyc"
     },
     {
@@ -118,7 +95,7 @@
       "open": false,
       "min_app_version": "2.5.0",
       "package": "packages/weekly_digest-1.0.0.zip",
-      "sha256": "d0f477fd308e2d7b403e9e9a2a7d8411a1dc883e5080ff686b36550dc4529072",
+      "sha256": "491183b6abace2d58875d84f48545a2c67bbfc9c4fb5f2e84a4f98b249571729",
       "size": 7020,
       "artifact": "weekly_digest.pyc"
     }

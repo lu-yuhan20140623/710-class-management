@@ -761,6 +761,7 @@ class ScheduleViewer:
         tk.Label(win, text="本周课程表", font=(FONT, 18, "bold"),
                  bg=BG_MAIN, fg=FG_ACCENT).pack(pady=(14, 8))
 
+        sch.reload_config()
         grid = tk.Frame(win, bg=BG_PANEL)
         grid.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 16))
         tk.Label(grid, text="节次", font=(FONT, 10, "bold"), bg=BG_PANEL,
@@ -770,27 +771,17 @@ class ScheduleViewer:
                      fg=FG_TEXT).grid(row=0, column=c, padx=1, pady=1, sticky="nsew")
             grid.columnconfigure(c, weight=1)
 
-        for r, period in enumerate(sorted(sch.PERIODS), start=1):
-            start, end = sch.PERIODS[period]
-            tk.Label(grid, text=f"{period}\n{start:%H:%M}", font=(FONT, 8),
-                     bg=BG_PANEL, fg=FG_DIM).grid(row=r, column=0, padx=1, pady=1,
-                                                  sticky="nsew")
+        for r, block in enumerate(sch.BLOCKS, start=1):
+            tk.Label(grid, text=f"{block['name']}\n{block['start']:%H:%M}", font=(FONT, 8),
+                     bg=BG_PANEL, fg=FG_DIM, wraplength=90).grid(
+                         row=r, column=0, padx=1, pady=1, sticky="nsew")
             for c in range(5):
-                subject = sch.get_subject(c, period)
+                subject = sch.get_subject(c, block["id"])
                 tk.Label(grid, text=subject or "—", font=(FONT, 10),
                          bg=BG_CELL, fg=FG_TEXT if subject else FG_DIM,
                          wraplength=110).grid(row=r, column=c + 1, padx=1, pady=1,
                                               sticky="nsew")
             grid.rowconfigure(r, weight=1)
-
-        r = len(sch.PERIODS) + 1
-        tk.Label(grid, text=f"午间\n{sch.PRACTICE_START:%H:%M}", font=(FONT, 8),
-                 bg=BG_PANEL, fg=FG_DIM).grid(row=r, column=0, padx=1, pady=1, sticky="nsew")
-        for c in range(5):
-            tk.Label(grid, text=sch.PRACTICE_SUBJECTS.get(c, "—"), font=(FONT, 10),
-                     bg=BG_CELL, fg=FG_TEXT).grid(row=r, column=c + 1, padx=1, pady=1,
-                                                  sticky="nsew")
-        grid.rowconfigure(r, weight=1)
 
 
 # ===================== 教师端：值日生任命 =====================

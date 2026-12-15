@@ -85,7 +85,7 @@ object AppData {
                 list.add(Period(o.optInt("id"), o.optString("name"),
                     o.optString("start"), o.optString("end")))
             }
-            if (list.isNotEmpty()) extraSlots = list
+            extraSlots = list
         }
 
         val cells = ArrayList<CourseCell>()

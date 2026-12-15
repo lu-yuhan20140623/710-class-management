@@ -1,6 +1,7 @@
 """
 课程表数据层
-- 时间表、课程安排
+- 时间表（统一时间块，可增删改）、课程安排
+- 预备铃 / 倒计时设置
 - 调课（单节课替换）持久化
 - 禁用（时间段内整个程序暂停）持久化
 - 课节判断逻辑（含当前是否处于禁用时间段）
@@ -23,56 +24,53 @@ TIMETABLE_FILE = DATA_DIR / "timetable_config.json"  # 时间表 / 课表（插�
 # ---------- 星期枚举 ----------
 WEEKDAY_NAMES = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 
-# ---------- 时间表 ----------
-PERIODS = {
-    1: (time(8, 0),   time(8, 45)),
-    2: (time(9, 0),   time(9, 45)),
-    3: (time(10, 15), time(11, 0)),
-    4: (time(11, 10), time(11, 50)),
-    5: (time(13, 45), time(14, 30)),
-    6: (time(14, 45), time(15, 30)),
-    7: (time(15, 45), time(16, 30)),
+# ---------- 时间表（统一时间块） ----------
+# 每一行都是一个可增删的时间块：早读、正课、午间、晚辅都用同一种结构，
+# 插件里可以自由改名 / 调整时间 / 删除，不再区分「正课 / 小练 / 晚辅」。
+DEFAULT_BLOCKS = [
+    {"id": 1, "name": "第1节",    "start": time(8, 0),   "end": time(8, 45)},
+    {"id": 2, "name": "第2节",    "start": time(9, 0),   "end": time(9, 45)},
+    {"id": 3, "name": "第3节",    "start": time(10, 15), "end": time(11, 0)},
+    {"id": 4, "name": "第4节",    "start": time(11, 10), "end": time(11, 50)},
+    {"id": 5, "name": "午间小练", "start": time(12, 25), "end": time(12, 50)},
+    {"id": 6, "name": "第5节",    "start": time(13, 45), "end": time(14, 30)},
+    {"id": 7, "name": "第6节",    "start": time(14, 45), "end": time(15, 30)},
+    {"id": 8, "name": "第7节",    "start": time(15, 45), "end": time(16, 30)},
+    {"id": 9, "name": "晚辅",     "start": time(17, 10), "end": time(18, 10)},
+]
+
+# 预备铃：默认上课前 2 分钟响，预备铃前 2 分钟开始倒计时
+DEFAULT_PREBELL = {
+    "enabled": True,
+    "ahead_minutes": 2,
+    "countdown_lead_minutes": 2,
 }
-
-# 倒计时窗口 = 上课前 4 分钟 ~ 上课前 2 分钟（共 2 分钟）
-# 预备铃 = 上课前 2 分钟（倒计时在此刻结束）
-REMIND_AHEAD_MINUTES = 4
-PREBELL_AHEAD_MINUTES = 2
-
-# ---------- 午间小练 / 晚辅 ----------
-# 12:25–12:50 小练：周一、二、五数学，周三英语，周四语文
-PRACTICE_START = time(12, 25)
-PRACTICE_END = time(12, 50)
-PRACTICE_SUBJECTS = {0: "数学", 1: "数学", 2: "英语", 3: "语文", 4: "数学"}
-PRACTICE_NAME = "午间小练"
-
-# 17:10–18:10 晚辅（第 7 节 16:30 只是最后一节正课）
-EVENING_START = time(17, 10)
-EVENING_END = time(18, 10)
-EVENING_NAME = "晚辅"
-
-# 真正放学时间
-SCHOOL_END = EVENING_END
 
 # ---------- 课程表 ----------
 DEFAULT_SCHEDULE = {
-    0: {1: "语文", 2: "数学", 3: "生物", 4: "英语", 5: "体育", 6: "道法", 7: "地理"},
-    1: {1: "历史", 2: "语文", 3: "英语", 4: "信息", 5: "英语/心理", 6: "数学", 7: "班会"},
-    2: {1: "数学", 2: "英语", 3: "音乐", 4: "生物", 5: "体育", 6: "语文", 7: "选修课"},
-    3: {1: "英语", 2: "语文", 3: "数学", 4: "地理", 5: "历史", 6: "语文", 7: "劳动"},
-    4: {1: "语文", 2: "英语", 3: "体育", 4: "道法", 5: "数学", 6: "数学", 7: "美术"},
+    0: {1: "语文", 2: "数学", 3: "生物", 4: "英语", 5: "数学", 6: "体育", 7: "道法", 8: "地理"},
+    1: {1: "历史", 2: "语文", 3: "英语", 4: "信息", 5: "数学", 6: "英语/心理", 7: "数学", 8: "班会"},
+    2: {1: "数学", 2: "英语", 3: "音乐", 4: "生物", 5: "英语", 6: "体育", 7: "语文", 8: "选修课"},
+    3: {1: "英语", 2: "语文", 3: "数学", 4: "地理", 5: "语文", 6: "历史", 7: "语文", 8: "劳动"},
+    4: {1: "语文", 2: "英语", 3: "体育", 4: "道法", 5: "数学", 6: "数学", 7: "数学", 8: "美术"},
 }
 
-# 出厂默认值备份：插件修改后用于「恢复默认」，也用于配置缺失时回填
-BASE_PERIODS = {p: (s, e) for p, (s, e) in PERIODS.items()}
+# 出厂默认值备份：插件「恢复默认」与配置缺失回填都从这里取
+BASE_BLOCKS = [dict(b) for b in DEFAULT_BLOCKS]
 BASE_SCHEDULE = {d: dict(row) for d, row in DEFAULT_SCHEDULE.items()}
-BASE_PRACTICE = {
-    "start": PRACTICE_START, "end": PRACTICE_END,
-    "subjects": dict(PRACTICE_SUBJECTS), "name": PRACTICE_NAME,
-}
-BASE_EVENING = {
-    "start": EVENING_START, "end": EVENING_END, "name": EVENING_NAME,
-}
+BASE_PREBELL = dict(DEFAULT_PREBELL)
+
+# ---------- 运行期派生值（_apply_config 会重算） ----------
+BLOCKS = [dict(b) for b in BASE_BLOCKS]
+PERIODS = {b["id"]: (b["start"], b["end"]) for b in BLOCKS}
+PERIOD_NAMES = {b["id"]: b["name"] for b in BLOCKS}
+PREBELL_ENABLED = bool(BASE_PREBELL["enabled"])
+PREBELL_AHEAD_MINUTES = int(BASE_PREBELL["ahead_minutes"])
+COUNTDOWN_LEAD_MINUTES = int(BASE_PREBELL["countdown_lead_minutes"])
+# 兼容旧代码：从倒计时开始到正式上课的总提前分钟数
+REMIND_AHEAD_MINUTES = PREBELL_AHEAD_MINUTES + COUNTDOWN_LEAD_MINUTES
+# 真正放学时间 = 最后一个时间块的结束时间
+SCHOOL_END = max(b["end"] for b in BLOCKS)
 
 
 # ---------- 持久化辅助 ----------
@@ -99,15 +97,138 @@ def _parse_hm(text) -> time:
     return datetime.strptime(str(text).strip(), "%H:%M").time()
 
 
+def _clean_blocks(items) -> list:
+    """校验并规范化时间块：名称非空、时间 HH:MM、开始早于结束、id 唯一。"""
+    cleaned = []
+    seen = set()
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        try:
+            block_id = int(item.get("id", 0))
+        except (TypeError, ValueError):
+            block_id = 0
+        try:
+            start = _parse_hm(item.get("start"))
+            end = _parse_hm(item.get("end"))
+        except (TypeError, ValueError):
+            continue
+        if not name or start >= end or block_id <= 0 or block_id in seen:
+            continue
+        seen.add(block_id)
+        cleaned.append({"id": block_id, "name": name, "start": start, "end": end})
+    cleaned.sort(key=lambda b: (b["start"], b["id"]))
+    return cleaned
+
+
+def _legacy_blocks(raw: dict):
+    """旧版 periods / practice / evening 结构 → 统一时间块。
+
+    返回 (blocks, practice_id, evening_id)，后两者用于迁移旧课表里的午间科目。
+    """
+    items = []
+    periods = raw.get("periods")
+    if isinstance(periods, dict):
+        for key, value in periods.items():
+            if not isinstance(value, dict):
+                continue
+            try:
+                block_id = int(key)
+            except (TypeError, ValueError):
+                continue
+            items.append({"id": block_id, "name": f"第{block_id}节",
+                          "start": value.get("start"), "end": value.get("end")})
+
+    next_id = max([b["id"] for b in items], default=0) + 1
+    practice_id = evening_id = None
+
+    practice = raw.get("practice")
+    if isinstance(practice, dict):
+        items.append({"id": next_id,
+                      "name": str(practice.get("name") or "午间小练").strip(),
+                      "start": practice.get("start"), "end": practice.get("end")})
+        practice_id = next_id
+        next_id += 1
+
+    evening = raw.get("evening")
+    if isinstance(evening, dict):
+        items.append({"id": next_id,
+                      "name": str(evening.get("name") or "晚辅").strip(),
+                      "start": evening.get("start"), "end": evening.get("end")})
+        evening_id = next_id
+
+    return _clean_blocks(items), practice_id, evening_id
+
+
+def _read_blocks(raw: dict):
+    """优先读新版 blocks；缺失时从旧配置迁移。"""
+    blocks = _clean_blocks(raw.get("blocks") or [])
+    if blocks:
+        return blocks, None, None
+    return _legacy_blocks(raw)
+
+
+def _read_schedule(raw: dict, practice_id) -> dict:
+    schedule = {d: dict(row) for d, row in BASE_SCHEDULE.items()}
+    custom = raw.get("schedule")
+    if isinstance(custom, dict) and custom:
+        parsed = {}
+        for day_key, row in custom.items():
+            if not isinstance(row, dict):
+                continue
+            try:
+                day = int(day_key)
+            except (TypeError, ValueError):
+                continue
+            parsed[day] = {
+                int(pid): str(subject).strip()
+                for pid, subject in row.items()
+                if str(subject).strip() and str(pid).isdigit()
+            }
+        if parsed:
+            schedule = parsed
+
+    # 旧版午间小练按「星期 → 科目」存储，迁移到对应时间块
+    if practice_id is not None:
+        practice = raw.get("practice")
+        subjects = practice.get("subjects") if isinstance(practice, dict) else None
+        if isinstance(subjects, dict):
+            for day_key, subject in subjects.items():
+                try:
+                    day = int(day_key)
+                except (TypeError, ValueError):
+                    continue
+                text = str(subject).strip()
+                if text:
+                    schedule.setdefault(day, {})[practice_id] = text
+    return schedule
+
+
+def _read_prebell(raw: dict) -> dict:
+    data = dict(BASE_PREBELL)
+    custom = raw.get("prebell")
+    if isinstance(custom, dict):
+        if "enabled" in custom:
+            data["enabled"] = bool(custom["enabled"])
+        for key in ("ahead_minutes", "countdown_lead_minutes"):
+            try:
+                value = int(custom[key])
+            except (KeyError, TypeError, ValueError):
+                continue
+            data[key] = max(0, min(value, 30))
+    return data
+
+
 def _apply_config(force: bool = False) -> bool:
     """读取 timetable_config.json 并更新模块级默认值。
 
     每次调用先检查文件 mtime，未变化则直接返回，保证 0.5s 轮询也不会反复解析。
     返回是否发生了重新加载。
     """
-    global PERIODS, DEFAULT_SCHEDULE, PRACTICE_START, PRACTICE_END
-    global PRACTICE_SUBJECTS, PRACTICE_NAME, EVENING_START, EVENING_END
-    global EVENING_NAME, SCHOOL_END
+    global BLOCKS, PERIODS, PERIOD_NAMES, DEFAULT_SCHEDULE, SCHOOL_END
+    global PREBELL_ENABLED, PREBELL_AHEAD_MINUTES, COUNTDOWN_LEAD_MINUTES
+    global REMIND_AHEAD_MINUTES
 
     try:
         mtime = TIMETABLE_FILE.stat().st_mtime if TIMETABLE_FILE.exists() else None
@@ -117,99 +238,142 @@ def _apply_config(force: bool = False) -> bool:
         return False
     _config_cache["mtime"] = mtime
 
-    periods = {p: (s, e) for p, (s, e) in BASE_PERIODS.items()}
-    schedule = {d: dict(row) for d, row in BASE_SCHEDULE.items()}
-    practice = dict(BASE_PRACTICE, subjects=dict(BASE_PRACTICE["subjects"]))
-    evening = dict(BASE_EVENING)
-
     raw = _load_json(TIMETABLE_FILE, {}) if mtime is not None else {}
-    if isinstance(raw, dict):
-        custom_periods = raw.get("periods")
-        if isinstance(custom_periods, dict) and custom_periods:
-            parsed = {}
-            for key, value in custom_periods.items():
-                try:
-                    period = int(key)
-                    if not isinstance(value, dict):
-                        continue
-                    start, end = _parse_hm(value["start"]), _parse_hm(value["end"])
-                except (KeyError, TypeError, ValueError):
-                    continue
-                if start < end:
-                    parsed[period] = (start, end)
-            if parsed:
-                periods = dict(sorted(parsed.items()))
+    if not isinstance(raw, dict):
+        raw = {}
 
-        custom_schedule = raw.get("schedule")
-        if isinstance(custom_schedule, dict) and custom_schedule:
-            parsed_schedule = {}
-            for day_key, row in custom_schedule.items():
-                try:
-                    day = int(day_key)
-                except (TypeError, ValueError):
-                    continue
-                if not isinstance(row, dict):
-                    continue
-                parsed_schedule[day] = {
-                    int(p): str(subject).strip()
-                    for p, subject in row.items()
-                    if str(subject).strip() and str(p).isdigit()
-                }
-            if parsed_schedule:
-                schedule = parsed_schedule
+    blocks, practice_id, _ = _read_blocks(raw)
+    if not blocks:
+        blocks = [dict(b) for b in BASE_BLOCKS]
+    prebell = _read_prebell(raw)
 
-        custom_practice = raw.get("practice")
-        if isinstance(custom_practice, dict):
-            try:
-                p_start = _parse_hm(custom_practice["start"])
-                p_end = _parse_hm(custom_practice["end"])
-                if p_start < p_end:
-                    practice["start"], practice["end"] = p_start, p_end
-            except (KeyError, TypeError, ValueError):
-                pass
-            subjects = custom_practice.get("subjects")
-            if isinstance(subjects, dict):
-                parsed_subjects = {}
-                for day_key, subject in subjects.items():
-                    try:
-                        day = int(day_key)
-                    except (TypeError, ValueError):
-                        continue
-                    if str(subject).strip():
-                        parsed_subjects[day] = str(subject).strip()
-                if parsed_subjects:
-                    practice["subjects"] = parsed_subjects
-            if str(custom_practice.get("name", "")).strip():
-                practice["name"] = str(custom_practice["name"]).strip()
-
-        custom_evening = raw.get("evening")
-        if isinstance(custom_evening, dict):
-            try:
-                e_start = _parse_hm(custom_evening["start"])
-                e_end = _parse_hm(custom_evening["end"])
-                if e_start < e_end:
-                    evening["start"], evening["end"] = e_start, e_end
-            except (KeyError, TypeError, ValueError):
-                pass
-            if str(custom_evening.get("name", "")).strip():
-                evening["name"] = str(custom_evening["name"]).strip()
-
-    PERIODS = periods
-    DEFAULT_SCHEDULE = schedule
-    PRACTICE_START = practice["start"]
-    PRACTICE_END = practice["end"]
-    PRACTICE_SUBJECTS = practice["subjects"]
-    PRACTICE_NAME = practice["name"]
-    EVENING_START = evening["start"]
-    EVENING_END = evening["end"]
-    EVENING_NAME = evening["name"]
-    SCHOOL_END = EVENING_END
+    BLOCKS = blocks
+    PERIODS = {b["id"]: (b["start"], b["end"]) for b in blocks}
+    PERIOD_NAMES = {b["id"]: b["name"] for b in blocks}
+    DEFAULT_SCHEDULE = _read_schedule(raw, practice_id)
+    PREBELL_ENABLED = bool(prebell["enabled"])
+    PREBELL_AHEAD_MINUTES = int(prebell["ahead_minutes"])
+    COUNTDOWN_LEAD_MINUTES = int(prebell["countdown_lead_minutes"])
+    REMIND_AHEAD_MINUTES = (PREBELL_AHEAD_MINUTES if PREBELL_ENABLED else 0) \
+        + COUNTDOWN_LEAD_MINUTES
+    SCHOOL_END = max(b["end"] for b in blocks)
     return True
 
 
 def reload_config() -> bool:
     """插件保存配置后立即生效（主界面 + 本进程；其他进程按 mtime 自动跟进）。"""
     return _apply_config(force=True)
+
+
+def config() -> dict:
+    """当前生效的时间表 / 课表 / 预备铃（时间已转成 HH:MM 字符串）。"""
+    _apply_config()
+    return {
+        "blocks": [{"id": b["id"], "name": b["name"],
+                    "start": b["start"].strftime("%H:%M"),
+                    "end": b["end"].strftime("%H:%M")} for b in BLOCKS],
+        "schedule": {str(d): {str(pid): subject for pid, subject in row.items()}
+                     for d, row in DEFAULT_SCHEDULE.items()},
+        "prebell": {"enabled": PREBELL_ENABLED,
+                    "ahead_minutes": PREBELL_AHEAD_MINUTES,
+                    "countdown_lead_minutes": COUNTDOWN_LEAD_MINUTES},
+    }
+
+
+def save_config(blocks, schedule, prebell) -> dict:
+    """保存时间表 / 课表 / 预备铃设置并立即生效。
+
+    blocks:   [{"id": int|0, "name": str, "start": "HH:MM", "end": "HH:MM"}]，id<=0 视为新增
+    schedule: {星期: {时间块 id: 科目}}
+    prebell:  {"enabled": bool, "ahead_minutes": int, "countdown_lead_minutes": int}
+    校验失败抛 ValueError。
+    """
+    cleaned = []
+    used = set()
+    next_id = 1
+    for item in blocks or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        if not name:
+            raise ValueError("时间块名称不能为空")
+        try:
+            start = _parse_hm(item.get("start"))
+            end = _parse_hm(item.get("end"))
+        except (TypeError, ValueError):
+            raise ValueError(f"「{name}」的时间格式应为 HH:MM") from None
+        if start >= end:
+            raise ValueError(f"「{name}」的结束时间需晚于开始时间")
+        try:
+            block_id = int(item.get("id", 0))
+        except (TypeError, ValueError):
+            block_id = 0
+        if block_id <= 0 or block_id in used:
+            block_id = next_id
+        used.add(block_id)
+        next_id = max(next_id, block_id + 1)
+        cleaned.append({"id": block_id, "name": name, "start": start, "end": end})
+    if not cleaned:
+        raise ValueError("时间表至少需要保留一个时间块")
+    cleaned.sort(key=lambda b: (b["start"], b["id"]))
+
+    block_ids = used
+    clean_schedule = {}
+    for day_key, row in (schedule or {}).items():
+        if not isinstance(row, dict):
+            continue
+        try:
+            day = int(day_key)
+        except (TypeError, ValueError):
+            continue
+        row_out = {}
+        for pid, subject in row.items():
+            try:
+                pid = int(pid)
+            except (TypeError, ValueError):
+                continue
+            text = str(subject).strip()
+            if text and pid in block_ids:
+                row_out[pid] = text
+        if row_out:
+            clean_schedule[day] = row_out
+
+    payload = {
+        "blocks": [{"id": b["id"], "name": b["name"],
+                    "start": b["start"].strftime("%H:%M"),
+                    "end": b["end"].strftime("%H:%M")} for b in cleaned],
+        "schedule": {str(d): {str(pid): subject for pid, subject in row.items()}
+                     for d, row in sorted(clean_schedule.items())},
+        "prebell": _read_prebell({"prebell": prebell}),
+    }
+    _save_json(TIMETABLE_FILE, payload)
+
+    # 删除时间块后同步清理失效的临时调课，避免残留脏数据
+    overrides = _load_overrides()
+    kept = {}
+    for key, subject in overrides.items():
+        try:
+            day_text, period_text = str(key).split("-", 1)
+            day, period = int(day_text), int(period_text)
+        except (ValueError, TypeError):
+            continue
+        if period in block_ids and period in clean_schedule.get(day, {}):
+            kept[key] = subject
+    if kept != overrides:
+        _save_overrides(kept)
+
+    reload_config()
+    return config()
+
+
+def reset_config() -> dict:
+    """删除自定义配置，恢复出厂时间表 / 课表 / 预备铃。"""
+    try:
+        TIMETABLE_FILE.unlink()
+    except FileNotFoundError:
+        pass
+    reload_config()
+    return config()
 
 
 # ---------- 调课（单节课替换） ----------
@@ -336,30 +500,25 @@ def get_day_index(dt: datetime = None) -> int:
 
 
 def day_slots(day: int) -> list:
-    """当天所有需要提醒的时间块：正课 + 午间小练 + 晚辅。
+    """当天所有需要提醒的时间块（按开始时间排序）。
 
-    每项：{"key", "name", "subject", "start", "end", "kind"}
-    key 为正课时是节次 int，小练/晚辅为字符串。
+    每项：{"key", "name", "subject", "start", "end", "kind"}；key 即时间块 id。
     """
     _apply_config()
     slots = []
-    for p, (s, e) in PERIODS.items():
-        slots.append({"key": p, "name": f"第{p}节", "subject": get_subject(day, p),
-                      "start": s, "end": e, "kind": "period"})
-    slots.append({"key": "practice", "name": PRACTICE_NAME,
-                  "subject": PRACTICE_SUBJECTS.get(day, "小练"),
-                  "start": PRACTICE_START, "end": PRACTICE_END, "kind": "practice"})
-    slots.append({"key": "evening", "name": EVENING_NAME, "subject": EVENING_NAME,
-                  "start": EVENING_START, "end": EVENING_END, "kind": "evening"})
-    slots.sort(key=lambda x: x["start"])
+    for block in BLOCKS:
+        subject = get_subject(day, block["id"])
+        slots.append({"key": block["id"], "name": block["name"],
+                      "subject": subject or block["name"],
+                      "start": block["start"], "end": block["end"], "kind": "period"})
     return slots
 
 
 def find_current_period(dt: datetime = None):
     """
     根据当前时间判断当前处于哪个课节阶段。
-    正课、午间小练（12:25–12:50）、晚辅（17:10–18:10）统一按时间块处理，
-    三者都会触发倒计时 / 预备铃窗口。
+    所有时间块（正课 / 午间 / 晚辅 / 自定义）统一按时间块处理，
+    都会触发倒计时 / 预备铃窗口。
     """
     dt = dt or now()
     day = get_day_index(dt)
@@ -429,10 +588,12 @@ def find_current_period(dt: datetime = None):
             result["seconds_to_next"] = int((start_dt - dt).total_seconds())
             result["next_subject"] = slot["subject"]
 
-            start_remind = start_dt - timedelta(minutes=REMIND_AHEAD_MINUTES)
-            prebell_time = start_dt - timedelta(minutes=PREBELL_AHEAD_MINUTES)
-            result["is_counting"] = start_remind <= dt < prebell_time
-            result["is_prebell"] = prebell_time <= dt < start_dt
+            # 关掉预备铃时，倒计时直接以正式上课时间为终点
+            ahead = PREBELL_AHEAD_MINUTES if PREBELL_ENABLED else 0
+            prebell_time = start_dt - timedelta(minutes=ahead)
+            countdown_start = prebell_time - timedelta(minutes=COUNTDOWN_LEAD_MINUTES)
+            result["is_counting"] = countdown_start <= dt < prebell_time
+            result["is_prebell"] = PREBELL_ENABLED and prebell_time <= dt < start_dt
             result["seconds_to_prebell"] = int((prebell_time - dt).total_seconds())
             break
 

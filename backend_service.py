@@ -164,7 +164,7 @@ def ensure_homework(info: dict):
     now = datetime.now()
     if info.get("day", -1) < 0 or info.get("disabled"):
         return
-    if now.time() < sch.EVENING_END:
+    if now.time() < sch.SCHOOL_END:
         return
     day = now.strftime("%Y-%m-%d")
     if _homework_shown_today(day):

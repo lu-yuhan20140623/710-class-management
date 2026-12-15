@@ -34,10 +34,10 @@ MARKET_FILE = SITE_DIR / "market.json"
 # 上架顺序（同时也是官网市场页的默认排序）
 MARKET_IDS = [
     "time_table_editor",
-    "schedule_editor",
     "universe_geo",
     "class_timer",
     "weekly_digest",
+    "qwen_agent",
 ]
 
 FORCE_NUITKA = "--nuitka" in sys.argv

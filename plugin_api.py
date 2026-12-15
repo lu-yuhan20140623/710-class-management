@@ -21,7 +21,7 @@
         ctx.ball.register_skin("默认头像", image_path, default=True)
         ctx.events.on("score_changed", on_score_changed)
         ctx.scores.set_parser(parse_decimal)   # 可选：改写分值录入规则
-        ctx.schedule.set_periods({...})        # 可选：改时间表 / 课表（v2）
+        ctx.schedule.set_blocks([...])         # 可选：改时间表 / 课表（v2）
 
 设计要点（保证与别的插件兼容）：
 - 每个插件注册时拿到的都是同一个 ctx，各自的异常会被捕获，不会影响其他插件
@@ -409,39 +409,19 @@ class ScheduleBridge:
 
     # ---- 读取 ----
     def config(self) -> dict:
+        """{"blocks": [...], "schedule": {...}, "prebell": {...}}，时间已字符串化。"""
         core = self._core()
         core.reload_config()
-        return {
-            "periods": {str(p): {"start": s.strftime("%H:%M"),
-                                 "end": e.strftime("%H:%M")}
-                        for p, (s, e) in core.PERIODS.items()},
-            "schedule": {str(d): {str(p): subject for p, subject in row.items()}
-                         for d, row in core.DEFAULT_SCHEDULE.items()},
-            "practice": {
-                "start": core.PRACTICE_START.strftime("%H:%M"),
-                "end": core.PRACTICE_END.strftime("%H:%M"),
-                "name": core.PRACTICE_NAME,
-                "subjects": {str(d): subject
-                             for d, subject in core.PRACTICE_SUBJECTS.items()},
-            },
-            "evening": {
-                "start": core.EVENING_START.strftime("%H:%M"),
-                "end": core.EVENING_END.strftime("%H:%M"),
-                "name": core.EVENING_NAME,
-            },
-        }
+        return core.config()
 
-    def periods(self) -> dict:
-        return self.config()["periods"]
+    def blocks(self) -> list:
+        return self.config()["blocks"]
 
     def schedule(self) -> dict:
         return self.config()["schedule"]
 
-    def practice(self) -> dict:
-        return self.config()["practice"]
-
-    def evening(self) -> dict:
-        return self.config()["evening"]
+    def prebell(self) -> dict:
+        return self.config()["prebell"]
 
     def weekdays(self) -> list:
         return list(self._core().WEEKDAY_NAMES[:5])
@@ -449,123 +429,32 @@ class ScheduleBridge:
     def overrides(self) -> dict:
         return self._core().get_all_overrides()
 
-    # ---- 校验 ----
-    @staticmethod
-    def _time_text(text) -> str:
-        try:
-            return datetime.strptime(str(text).strip(), "%H:%M").strftime("%H:%M")
-        except (TypeError, ValueError):
-            raise ValueError(f"时间格式应为 HH:MM：{text}") from None
-
-    @classmethod
-    def _clean_periods(cls, periods) -> dict:
-        if not isinstance(periods, dict) or not periods:
-            raise ValueError("时间表不能为空")
-        cleaned = {}
-        for key, value in periods.items():
-            try:
-                period = int(key)
-            except (TypeError, ValueError):
-                raise ValueError(f"节次必须是数字：{key}") from None
-            if period <= 0 or not isinstance(value, dict):
-                raise ValueError(f"第 {key} 节的时间格式不正确")
-            start = cls._time_text(value.get("start"))
-            end = cls._time_text(value.get("end"))
-            if start >= end:
-                raise ValueError(f"第 {period} 节结束时间需晚于开始时间")
-            cleaned[str(period)] = {"start": start, "end": end}
-        return dict(sorted(cleaned.items(), key=lambda kv: int(kv[0])))
-
-    @classmethod
-    def _clean_schedule(cls, schedule) -> dict:
-        if not isinstance(schedule, dict):
-            raise ValueError("课表格式不正确")
-        cleaned = {}
-        for day_key, row in schedule.items():
-            try:
-                day = int(day_key)
-            except (TypeError, ValueError):
-                raise ValueError(f"星期必须是数字：{day_key}") from None
-            if not 0 <= day <= 6 or not isinstance(row, dict):
-                raise ValueError(f"星期 {day_key} 的课表格式不正确")
-            periods = {}
-            for period_key, subject in row.items():
-                try:
-                    period = int(period_key)
-                except (TypeError, ValueError):
-                    continue
-                text = str(subject).strip()
-                if text:
-                    periods[str(period)] = text
-            cleaned[str(day)] = periods
-        return cleaned
-
     # ---- 写入 ----
     def save(self, patch: dict):
-        """合并写入配置：可只传 periods / schedule / practice / evening 中的几项。"""
+        """合并写入配置：可只传 blocks / schedule / prebell 中的几项。"""
         if not isinstance(patch, dict):
             raise ValueError("配置必须是字典")
-        core = self._core()
-        raw = _load_json(core.TIMETABLE_FILE, {})
-        if not isinstance(raw, dict):
-            raw = {}
-
-        if "periods" in patch:
-            raw["periods"] = self._clean_periods(patch["periods"])
-        if "schedule" in patch:
-            raw["schedule"] = self._clean_schedule(patch["schedule"])
-        for key in ("practice", "evening"):
-            if not isinstance(patch.get(key), dict):
-                continue
-            current = raw.get(key)
-            merged = dict(current) if isinstance(current, dict) else {}
-            for field, value in patch[key].items():
-                if field == "subjects" and isinstance(value, dict):
-                    subjects = dict(merged.get("subjects") or {})
-                    for day_key, subject in value.items():
-                        try:
-                            day = int(day_key)
-                        except (TypeError, ValueError):
-                            continue
-                        text = str(subject).strip()
-                        if text:
-                            subjects[str(day)] = text
-                    merged["subjects"] = subjects
-                else:
-                    merged[field] = value
-            merged["start"] = self._time_text(merged.get("start"))
-            merged["end"] = self._time_text(merged.get("end"))
-            if merged["start"] >= merged["end"]:
-                raise ValueError(f"{'午间小练' if key == 'practice' else '晚辅'}"
-                                 "结束时间需晚于开始时间")
-            if str(merged.get("name", "")).strip():
-                merged["name"] = str(merged["name"]).strip()
-            raw[key] = merged
-
-        _save_json(core.TIMETABLE_FILE, raw)
-        core.reload_config()
+        current = self.config()
+        result = self._core().save_config(
+            patch.get("blocks", current["blocks"]),
+            patch.get("schedule", current["schedule"]),
+            patch.get("prebell", current["prebell"]),
+        )
         self._notify()
-        return self.config()
+        return result
 
-    def set_periods(self, periods: dict):
-        return self.save({"periods": periods})
+    def set_blocks(self, blocks):
+        return self.save({"blocks": blocks})
 
     def set_schedule(self, schedule: dict):
         return self.save({"schedule": schedule})
 
-    def set_practice(self, start, end, name=None, subjects=None):
-        patch = {"start": start, "end": end}
-        if name is not None:
-            patch["name"] = name
-        if subjects is not None:
-            patch["subjects"] = subjects
-        return self.save({"practice": patch})
-
-    def set_evening(self, start, end, name=None):
-        patch = {"start": start, "end": end}
-        if name is not None:
-            patch["name"] = name
-        return self.save({"evening": patch})
+    def set_prebell(self, enabled, ahead_minutes, countdown_lead_minutes):
+        return self.save({"prebell": {
+            "enabled": bool(enabled),
+            "ahead_minutes": int(ahead_minutes),
+            "countdown_lead_minutes": int(countdown_lead_minutes),
+        }})
 
     def set_override(self, day: int, period: int, subject: str):
         self._core().set_override(int(day), int(period), str(subject))
@@ -576,39 +465,8 @@ class ScheduleBridge:
         self._notify()
 
     def reset(self):
-        """删除自定义配置，恢复出厂时间表与课表。"""
-        core = self._core()
-        try:
-            core.TIMETABLE_FILE.unlink()
-        except FileNotFoundError:
-            pass
-        core.reload_config()
-        self._notify()
-        return self.config()
-
-    def reset_timetable(self):
-        """只恢复时间表（正课 / 小练 / 晚辅），保留自定义课表科目。"""
-        return self._reset_keys(("periods", "practice", "evening"))
-
-    def reset_schedule(self):
-        """只恢复出厂课表科目，保留自定义时间表。"""
-        return self._reset_keys(("schedule",))
-
-    def _reset_keys(self, keys):
-        core = self._core()
-        raw = _load_json(core.TIMETABLE_FILE, {})
-        if not isinstance(raw, dict):
-            raw = {}
-        for key in keys:
-            raw.pop(key, None)
-        if raw:
-            _save_json(core.TIMETABLE_FILE, raw)
-        else:
-            try:
-                core.TIMETABLE_FILE.unlink()
-            except FileNotFoundError:
-                pass
-        core.reload_config()
+        """删除自定义配置，恢复出厂时间表 / 课表 / 预备铃。"""
+        self._core().reset_config()
         self._notify()
         return self.config()
 

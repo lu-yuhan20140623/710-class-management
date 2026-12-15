@@ -124,48 +124,67 @@ class ScheduleUI:
 
         grid = tk.Frame(frame, bg=BG_PANEL)
         grid.pack(fill=tk.BOTH, expand=True, padx=10, pady=4)
+        self._grid = grid
+        self._cell_map = {}
+        self._period_labels = {}
+        self._build_grid()
+
+        self._legend = tk.Label(frame, text=self._legend_text(),
+                                font=("Microsoft YaHei UI", 8), bg=BG_PANEL, fg=FG_WARN)
+        self._legend.pack(anchor=tk.W, padx=10, pady=(2, 0))
+        tk.Label(frame, text="📱 触摸屏：左键点任意课程 → 弹出操作菜单",
+                 font=("Microsoft YaHei UI", 8), bg=BG_PANEL, fg=FG_DIM)\
+            .pack(anchor=tk.W, padx=10, pady=(2, 8))
+
+    def _legend_text(self) -> str:
+        return (f"🕘 {len(sch.BLOCKS)} 个时间块"
+                f"　🏫 放学 {sch.SCHOOL_END:%H:%M}"
+                "　（时间表 / 课表可在插件里增删）")
+
+    def _build_grid(self):
+        """按当前时间块重建课程网格（插件增删时间块后调用）。"""
+        grid = self._grid
+        for child in grid.winfo_children():
+            child.destroy()
+        self._cell_map = {}
+        self._period_labels = {}
 
         days = sch.WEEKDAY_NAMES[:5]
-        periods = list(range(1, 8))
+        blocks = sch.BLOCKS
 
         tk.Label(grid, text="", width=9, bg=BG_PANEL, fg=FG_DIM,
                  font=("Microsoft YaHei UI", 9, "bold")).grid(row=0, column=0, padx=1, pady=1)
-        self._period_labels = {}
-        for col, p in enumerate(periods, start=1):
-            s, e = sch.PERIODS[p]
-            label = tk.Label(grid, text=f"第{p}节\n{s.strftime('%H:%M')}",
+        for col, block in enumerate(blocks, start=1):
+            label = tk.Label(grid, text=f"{block['name']}\n{block['start']:%H:%M}",
                              bg=BG_PANEL, fg=FG_DIM,
                              font=("Microsoft YaHei UI", 8, "bold"))
             label.grid(row=0, column=col, padx=1, pady=1, sticky="nsew")
-            self._period_labels[p] = label
+            self._period_labels[block["id"]] = label
 
         for row, day in enumerate(days, start=1):
             day_idx = row - 1
             tk.Label(grid, text=day, width=9, bg=BG_PANEL, fg=FG_DIM,
-                     font=("Microsoft YaHei UI", 10, "bold")).grid(row=row, column=0,
-                                                                   padx=1, pady=1, sticky="nsew")
-            for col, p in enumerate(periods, start=1):
+                     font=("Microsoft YaHei UI", 10, "bold"))\
+                .grid(row=row, column=0, padx=1, pady=1, sticky="nsew")
+            for col, block in enumerate(blocks, start=1):
                 cell = tk.Label(grid, text="", bg=BG_CELL, fg=FG_TEXT,
                                 font=("Microsoft YaHei UI", 11),
-                                width=9, height=2, cursor="hand2")
+                                width=7, height=2, cursor="hand2")
                 cell.grid(row=row, column=col, padx=1, pady=1, sticky="nsew")
-                self._cell_map[(day_idx, p)] = cell
-                cell.bind("<Button-1>", lambda e, d=day_idx, pr=p, w=cell: self._on_cell_click(e, d, pr, w))
+                self._cell_map[(day_idx, block["id"])] = cell
+                cell.bind("<Button-1>",
+                          lambda e, d=day_idx, pr=block["id"], w=cell:
+                          self._on_cell_click(e, d, pr, w))
 
-        for c in range(len(periods) + 1):
+        # 增删时间块后重新分配行列权重，多余的旧行/列权重清零
+        for c in range(1, len(blocks) + 1):
             grid.columnconfigure(c, weight=1, uniform="col")
-        for r in range(len(days) + 1):
+        for c in range(len(blocks) + 1, 30):
+            grid.columnconfigure(c, weight=0, uniform="")
+        for r in range(1, len(days) + 1):
             grid.rowconfigure(r, weight=1, uniform="row")
-
-        tk.Label(frame,
-                 text=(f"🕛 午间小练 {sch.PRACTICE_START:%H:%M}–{sch.PRACTICE_END:%H:%M}"
-                       f"　🌙 晚辅 {sch.EVENING_START:%H:%M}–{sch.EVENING_END:%H:%M}"
-                       f"　🏫 放学 {sch.SCHOOL_END:%H:%M}"),
-                 font=("Microsoft YaHei UI", 8), bg=BG_PANEL, fg=FG_WARN)\
-            .pack(anchor=tk.W, padx=10, pady=(2, 0))
-        tk.Label(frame, text="📱 触摸屏：左键点任意课程 → 弹出操作菜单",
-                 font=("Microsoft YaHei UI", 8), bg=BG_PANEL, fg=FG_DIM)\
-            .pack(anchor=tk.W, padx=10, pady=(2, 8))
+        for r in range(len(days) + 1, 30):
+            grid.rowconfigure(r, weight=0, uniform="")
 
     def _build_side_panel(self, parent):
         # 侧栏宽度按 DPI 放大，否则高分屏上字号变大后文字会被裁掉
@@ -373,13 +392,10 @@ class ScheduleUI:
         self._render_disabled_hint()
 
     def refresh_timetable(self):
-        """插件修改时间表 / 课表后，刷新表头时间与全部课程单元格。"""
-        for p, label in getattr(self, "_period_labels", {}).items():
-            try:
-                start, _ = sch.PERIODS[p]
-                label.config(text=f"第{p}节\n{start.strftime('%H:%M')}")
-            except Exception:
-                pass
+        """插件修改时间表 / 课表后，重建网格并刷新全部课程单元格。"""
+        sch.reload_config()
+        self._build_grid()
+        self._legend.config(text=self._legend_text())
         self.refresh_grid()
 
     def _apply_current_colors(self):
@@ -500,7 +516,8 @@ class ScheduleUI:
             if info.get("is_counting"):
                 mm, ss = divmod(max(info.get("seconds_to_prebell", 0), 0), 60)
                 self.countdown_label.config(text=f"{mm:02d}:{ss:02d}", fg=FG_WARN)
-                self.hint_label.config(text="⏰ 2 分钟倒计时窗口（预备铃前）")
+                self.hint_label.config(
+                    text=f"⏰ 预备铃前 {sch.COUNTDOWN_LEAD_MINUTES} 分钟倒计时")
                 self._set_card_bg(BG_COUNTING)
             elif info.get("is_prebell"):
                 self.countdown_label.config(text="预备铃已响", fg=FG_PREBELL)
@@ -508,7 +525,12 @@ class ScheduleUI:
                 self._set_card_bg(BG_PREBELL)
             else:
                 self.countdown_label.config(text="--:--", fg=FG_ACCENT)
-                self.hint_label.config(text="临近上课前 4 分钟进入倒计时")
+                if sch.PREBELL_ENABLED:
+                    self.hint_label.config(
+                        text=f"临近上课前 {sch.REMIND_AHEAD_MINUTES} 分钟进入倒计时")
+                else:
+                    self.hint_label.config(
+                        text=f"临近上课前 {sch.COUNTDOWN_LEAD_MINUTES} 分钟进入倒计时")
                 self._set_card_bg(BG_CELL)
 
         elif info["state"] == "after_school":
