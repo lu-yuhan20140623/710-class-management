@@ -81,9 +81,11 @@ class TimeDebugDialog:
             self.entry.insert(0, target.strftime("%H:%M:%S"))
             self._status(f"已填入：{target.strftime('%H:%M:%S')}  —— {label}", FG_ACCENT)
 
-        countdown_minutes = (sch.REMIND_AHEAD_MINUTES if sch.PREBELL_ENABLED
-                             else sch.COUNTDOWN_LEAD_MINUTES)
-        prebell_minutes = sch.PREBELL_AHEAD_MINUTES if sch.PREBELL_ENABLED else 0
+        # 按下一节课所属时间块的预备铃设置计算快捷偏移
+        probe = sch.find_current_period()
+        prebell_on = probe.get("prebell_enabled", True)
+        prebell_minutes = probe.get("prebell_ahead_minutes", 0) if prebell_on else 0
+        countdown_minutes = prebell_minutes + probe.get("countdown_lead_minutes", 0)
         tk.Button(quick, text=f"课前 {countdown_minutes} 分（倒计开始）", width=18,
                   command=lambda: fill_quick(countdown_minutes, "backend 应立刻弹 overlay"),
                   bg=BG_CELL, fg=FG_TEXT, activebackground=BG_CELL_ALT,

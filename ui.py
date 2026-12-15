@@ -513,11 +513,15 @@ class ScheduleUI:
                 text=f"{s.strftime('%H:%M')} – {e.strftime('%H:%M')}" if s and e else "")
             self.next_subject_label.config(text=f"科目：{info.get('next_subject', '')}")
 
+            prebell_on = info.get("prebell_enabled", True)
+            lead = info.get("countdown_lead_minutes", 0)
+            ahead = info.get("prebell_ahead_minutes", 0)
             if info.get("is_counting"):
                 mm, ss = divmod(max(info.get("seconds_to_prebell", 0), 0), 60)
                 self.countdown_label.config(text=f"{mm:02d}:{ss:02d}", fg=FG_WARN)
                 self.hint_label.config(
-                    text=f"⏰ 预备铃前 {sch.COUNTDOWN_LEAD_MINUTES} 分钟倒计时")
+                    text=(f"⏰ 预备铃前 {lead} 分钟倒计时" if prebell_on
+                          else "⏰ 上课倒计时中"))
                 self._set_card_bg(BG_COUNTING)
             elif info.get("is_prebell"):
                 self.countdown_label.config(text="预备铃已响", fg=FG_PREBELL)
@@ -525,12 +529,9 @@ class ScheduleUI:
                 self._set_card_bg(BG_PREBELL)
             else:
                 self.countdown_label.config(text="--:--", fg=FG_ACCENT)
-                if sch.PREBELL_ENABLED:
-                    self.hint_label.config(
-                        text=f"临近上课前 {sch.REMIND_AHEAD_MINUTES} 分钟进入倒计时")
-                else:
-                    self.hint_label.config(
-                        text=f"临近上课前 {sch.COUNTDOWN_LEAD_MINUTES} 分钟进入倒计时")
+                self.hint_label.config(
+                    text="临近上课前 "
+                         f"{ahead + lead if prebell_on else lead} 分钟进入倒计时")
                 self._set_card_bg(BG_CELL)
 
         elif info["state"] == "after_school":

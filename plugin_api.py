@@ -409,7 +409,7 @@ class ScheduleBridge:
 
     # ---- 读取 ----
     def config(self) -> dict:
-        """{"blocks": [...], "schedule": {...}, "prebell": {...}}，时间已字符串化。"""
+        """{"blocks": [...], "schedule": {...}}；每个时间块自带预备铃设置。"""
         core = self._core()
         core.reload_config()
         return core.config()
@@ -420,9 +420,6 @@ class ScheduleBridge:
     def schedule(self) -> dict:
         return self.config()["schedule"]
 
-    def prebell(self) -> dict:
-        return self.config()["prebell"]
-
     def weekdays(self) -> list:
         return list(self._core().WEEKDAY_NAMES[:5])
 
@@ -431,14 +428,13 @@ class ScheduleBridge:
 
     # ---- 写入 ----
     def save(self, patch: dict):
-        """合并写入配置：可只传 blocks / schedule / prebell 中的几项。"""
+        """合并写入配置：可只传 blocks / schedule 中的一项或两项。"""
         if not isinstance(patch, dict):
             raise ValueError("配置必须是字典")
         current = self.config()
         result = self._core().save_config(
             patch.get("blocks", current["blocks"]),
             patch.get("schedule", current["schedule"]),
-            patch.get("prebell", current["prebell"]),
         )
         self._notify()
         return result
@@ -448,13 +444,6 @@ class ScheduleBridge:
 
     def set_schedule(self, schedule: dict):
         return self.save({"schedule": schedule})
-
-    def set_prebell(self, enabled, ahead_minutes, countdown_lead_minutes):
-        return self.save({"prebell": {
-            "enabled": bool(enabled),
-            "ahead_minutes": int(ahead_minutes),
-            "countdown_lead_minutes": int(countdown_lead_minutes),
-        }})
 
     def set_override(self, day: int, period: int, subject: str):
         self._core().set_override(int(day), int(period), str(subject))

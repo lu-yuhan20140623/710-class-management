@@ -2,7 +2,7 @@
 
 - 时间表：任意增删时间块（早读、正课、午间、晚辅……），名称 / 开始 / 结束都能改
 - 课表：按「星期 × 时间块」编辑科目，下拉框按最近使用时间排序，新科目保存后自动加入
-- 预备铃：开关、提前多久响铃、预备铃前多久开始倒计时
+- 预备铃：每个时间块单独设置是否响铃、提前多久、预备铃前多久开始倒计时
 - 保存后写入 timetable_config.json，主界面、倒计时、悬浮球、手机端立即生效
 
 源仓库：https://gitee.com/lu-yuhan20140623/710
@@ -17,9 +17,9 @@ import ui as theme
 PLUGIN = {
     "id": "time_table_editor",
     "name": "时间表 / 课表编辑",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "api_version": 2,
-    "description": "增删任意时间块、自定义名称、下拉选择科目、预备铃与倒计时设置，保存后全端生效",
+    "description": "增删任意时间块、自定义名称、下拉选择科目，每个时间块单独设置预备铃与倒计时，保存后全端生效",
     "author": "710",
     "requires": [],
     "priority": 30,
@@ -132,13 +132,14 @@ class TimetableEditor:
                     lambda e: canvas.yview_scroll(int(-e.delta / 120), "units"))
 
         for block in self.config_data["blocks"]:
-            self._add_block_row(block["id"], block["name"], block["start"], block["end"])
+            self._add_block_row(block)
 
         footer = tk.Frame(tab, bg=theme.BG_PANEL)
         footer.pack(fill=tk.X, padx=12, pady=(0, 8))
         self._button(footer, "＋ 添加时间块", self._add_block).pack(side=tk.LEFT)
 
-    def _add_block_row(self, block_id, name, start, end):
+    def _add_block_row(self, block):
+        block_id = int(block.get("id", 0))
         if block_id > 0:
             key = block_id
         else:
@@ -149,11 +150,17 @@ class TimetableEditor:
         row.pack(fill=tk.X, pady=3)
         row.columnconfigure(1, weight=1)
 
-        name_var = tk.StringVar(value=name)
-        start_var = tk.StringVar(value=start)
-        end_var = tk.StringVar(value=end)
+        name_var = tk.StringVar(value=str(block.get("name", "")))
+        start_var = tk.StringVar(value=str(block.get("start", "08:00")))
+        end_var = tk.StringVar(value=str(block.get("end", "08:45")))
         item = {"key": key, "id": block_id, "name": name_var,
-                "start": start_var, "end": end_var, "frame": row}
+                "start": start_var, "end": end_var, "frame": row,
+                "prebell_enabled": tk.BooleanVar(
+                    value=bool(block.get("prebell_enabled", True))),
+                "prebell_ahead": tk.IntVar(
+                    value=int(block.get("prebell_ahead_minutes", 2))),
+                "prebell_lead": tk.IntVar(
+                    value=int(block.get("countdown_lead_minutes", 2)))}
         self.block_rows.append(item)
 
         tk.Label(row, text="⋮⋮", width=3, bg=theme.BG_CELL, fg=theme.FG_DIM,
@@ -180,9 +187,12 @@ class TimetableEditor:
         except ValueError:
             start_dt = datetime(2000, 1, 1, 8, 0)
         end_dt = start_dt + timedelta(minutes=45)
-        self._add_block_row(0, "新时间块",
-                            start_dt.strftime("%H:%M"), end_dt.strftime("%H:%M"))
+        self._add_block_row({
+            "id": 0, "name": "新时间块",
+            "start": start_dt.strftime("%H:%M"), "end": end_dt.strftime("%H:%M"),
+        })
         self._rebuild_schedule_grid()
+        self._rebuild_prebell_grid()
 
     def _delete_block(self, item):
         if len(self.block_rows) <= 1:
@@ -197,6 +207,7 @@ class TimetableEditor:
         for key in [k for k in self.subject_vars if k[0] == item["key"]]:
             self.subject_vars.pop(key, None)
         self._rebuild_schedule_grid()
+        self._rebuild_prebell_grid()
 
     # ---------- 课表 ----------
     def _build_schedule_tab(self):
@@ -276,62 +287,49 @@ class TimetableEditor:
         tab = tk.Frame(self.nb, bg=theme.BG_PANEL)
         self.nb.add(tab, text="  预备铃  ")
 
-        prebell = self.config_data["prebell"]
-        self.prebell_enabled = tk.BooleanVar(value=bool(prebell["enabled"]))
-        self.prebell_ahead = tk.IntVar(value=int(prebell["ahead_minutes"]))
-        self.prebell_lead = tk.IntVar(value=int(prebell["countdown_lead_minutes"]))
+        tk.Label(tab, text="每个时间块单独设置：关闭后该时段不响预备铃，倒计时直接到上课时间",
+                 font=(FONT, 9), bg=theme.BG_PANEL, fg=theme.FG_DIM,
+                 anchor=tk.W).pack(fill=tk.X, padx=12, pady=(8, 4))
 
-        card = tk.Frame(tab, bg=theme.BG_CELL)
-        card.pack(fill=tk.X, padx=16, pady=(14, 8))
-        tk.Checkbutton(card, text="启用预备铃与倒计时", variable=self.prebell_enabled,
-                       command=self._sync_prebell_state, font=(FONT, 11, "bold"),
-                       bg=theme.BG_CELL, fg=theme.FG_TEXT,
-                       activebackground=theme.BG_CELL, activeforeground=theme.FG_ACCENT,
-                       selectcolor=theme.BG_PANEL, anchor=tk.W)\
-            .pack(fill=tk.X, padx=14, pady=(10, 4))
+        self.prebell_grid = tk.Frame(tab, bg=theme.BG_PANEL)
+        self.prebell_grid.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 4))
+        self._rebuild_prebell_grid()
 
-        line1 = tk.Frame(card, bg=theme.BG_CELL)
-        line1.pack(fill=tk.X, padx=14, pady=4)
-        tk.Label(line1, text="预备铃提前", font=(FONT, 10), bg=theme.BG_CELL,
-                 fg=theme.FG_TEXT).pack(side=tk.LEFT)
-        self.ahead_box = tk.Spinbox(line1, from_=0, to=30, textvariable=self.prebell_ahead,
-                                    width=5, justify=tk.CENTER, font=(FONT, 10),
-                                    bg=theme.BG_PANEL, fg=theme.FG_TEXT,
-                                    buttonbackground=theme.BG_PANEL, relief=tk.FLAT)
-        self.ahead_box.pack(side=tk.LEFT, padx=6)
-        tk.Label(line1, text="分钟（相对上课时间）", font=(FONT, 9), bg=theme.BG_CELL,
-                 fg=theme.FG_DIM).pack(side=tk.LEFT)
+        tk.Label(tab,
+                 text=("预备铃提前 = 相对上课时间；倒计时提前 = 相对预备铃"
+                       "（关闭预备铃时相对上课时间）。例如 2 + 2 = 上课前 4 分钟进入倒计时。"),
+                 font=(FONT, 9), bg=theme.BG_PANEL, fg=theme.FG_DIM,
+                 justify=tk.LEFT, anchor=tk.W, wraplength=760)\
+            .pack(fill=tk.X, padx=12, pady=(0, 8))
 
-        line2 = tk.Frame(card, bg=theme.BG_CELL)
-        line2.pack(fill=tk.X, padx=14, pady=4)
-        tk.Label(line2, text="预备铃前", font=(FONT, 10), bg=theme.BG_CELL,
-                 fg=theme.FG_TEXT).pack(side=tk.LEFT)
-        self.lead_box = tk.Spinbox(line2, from_=0, to=30, textvariable=self.prebell_lead,
-                                   width=5, justify=tk.CENTER, font=(FONT, 10),
-                                   bg=theme.BG_PANEL, fg=theme.FG_TEXT,
-                                   buttonbackground=theme.BG_PANEL, relief=tk.FLAT)
-        self.lead_box.pack(side=tk.LEFT, padx=6)
-        tk.Label(line2, text="分钟开始倒计时", font=(FONT, 9), bg=theme.BG_CELL,
-                 fg=theme.FG_DIM).pack(side=tk.LEFT)
+    def _rebuild_prebell_grid(self):
+        grid = self.prebell_grid
+        for child in grid.winfo_children():
+            child.destroy()
 
-        self.prebell_hint = tk.Label(
-            tab, text="", font=(FONT, 9), bg=theme.BG_PANEL, fg=theme.FG_DIM,
-            justify=tk.LEFT, anchor=tk.W, wraplength=760)
-        self.prebell_hint.pack(fill=tk.X, padx=16, pady=8)
-        self._sync_prebell_state()
+        for col, text in enumerate(("时间块", "预备铃", "提前（分钟）",
+                                    "倒计时提前（分钟）")):
+            tk.Label(grid, text=text, font=(FONT, 9, "bold"), bg=theme.BG_PANEL,
+                     fg=theme.FG_DIM, anchor=tk.W)\
+                .grid(row=0, column=col, padx=6, pady=4, sticky="w")
+        grid.columnconfigure(0, weight=1)
 
-    def _sync_prebell_state(self):
-        enabled = bool(self.prebell_enabled.get())
-        state = tk.NORMAL if enabled else tk.DISABLED
-        self.ahead_box.config(state=state)
-        self.lead_box.config(state=state)
-        if enabled:
-            self.prebell_hint.config(
-                text=("启用后：上课前若干分钟响预备铃，预备铃前若干分钟开始全屏倒计时。\n"
-                      "例如「预备铃提前 2 分钟、预备铃前 2 分钟开始倒计时」＝ 上课前 4 分钟进入倒计时。"))
-        else:
-            self.prebell_hint.config(
-                text="关闭后不响预备铃，只在上课前按倒计时提前量开始倒计时。")
+        for row, item in enumerate(self.block_rows, start=1):
+            tk.Label(grid, textvariable=item["name"], font=(FONT, 10),
+                     bg=theme.BG_PANEL, fg=theme.FG_TEXT, anchor=tk.W)\
+                .grid(row=row, column=0, padx=6, pady=3, sticky="w")
+            tk.Checkbutton(grid, variable=item["prebell_enabled"],
+                           font=(FONT, 10), bg=theme.BG_PANEL, fg=theme.FG_TEXT,
+                           activebackground=theme.BG_PANEL,
+                           activeforeground=theme.FG_ACCENT,
+                           selectcolor=theme.BG_CELL)\
+                .grid(row=row, column=1, padx=6, pady=3)
+            for col, var in ((2, item["prebell_ahead"]), (3, item["prebell_lead"])):
+                tk.Spinbox(grid, from_=0, to=30, textvariable=var, width=6,
+                           justify=tk.CENTER, font=(FONT, 10),
+                           bg=theme.BG_CELL, fg=theme.FG_TEXT,
+                           buttonbackground=theme.BG_CELL, relief=tk.FLAT)\
+                    .grid(row=row, column=col, padx=6, pady=3, sticky="w")
 
     # ===================== 操作 =====================
     def _button(self, parent, text, command, primary=False):
@@ -343,38 +341,37 @@ class TimetableEditor:
                          padx=14, pady=5, cursor="hand2")
 
     def _save(self):
-        blocks = []
-        next_id = max([item["id"] for item in self.block_rows if item["id"] > 0],
-                      default=0) + 1
-        for item in self.block_rows:
-            if item["id"] <= 0:
-                item["id"] = next_id
-                next_id += 1
-            blocks.append({"id": item["id"], "name": item["name"].get(),
-                           "start": item["start"].get(), "end": item["end"].get()})
-
-        week_count = len(self.ctx.schedule.weekdays())
-        schedule = {}
-        for day_key, row in self.config_data["schedule"].items():
-            if int(day_key) >= week_count:
-                schedule[day_key] = dict(row)
-        for item in self.block_rows:
-            for day in range(week_count):
-                var = self.subject_vars.get((item["key"], day))
-                if var is None:
-                    continue
-                text = var.get().strip()
-                if text:
-                    schedule.setdefault(str(day), {})[str(item["id"])] = text
-
         try:
-            prebell = {
-                "enabled": bool(self.prebell_enabled.get()),
-                "ahead_minutes": int(self.prebell_ahead.get()),
-                "countdown_lead_minutes": int(self.prebell_lead.get()),
-            }
-            self.ctx.schedule.save({"blocks": blocks, "schedule": schedule,
-                                    "prebell": prebell})
+            blocks = []
+            next_id = max([item["id"] for item in self.block_rows if item["id"] > 0],
+                          default=0) + 1
+            for item in self.block_rows:
+                if item["id"] <= 0:
+                    item["id"] = next_id
+                    next_id += 1
+                blocks.append({
+                    "id": item["id"], "name": item["name"].get(),
+                    "start": item["start"].get(), "end": item["end"].get(),
+                    "prebell_enabled": bool(item["prebell_enabled"].get()),
+                    "prebell_ahead_minutes": int(item["prebell_ahead"].get()),
+                    "countdown_lead_minutes": int(item["prebell_lead"].get()),
+                })
+
+            week_count = len(self.ctx.schedule.weekdays())
+            schedule = {}
+            for day_key, row in self.config_data["schedule"].items():
+                if int(day_key) >= week_count:
+                    schedule[day_key] = dict(row)
+            for item in self.block_rows:
+                for day in range(week_count):
+                    var = self.subject_vars.get((item["key"], day))
+                    if var is None:
+                        continue
+                    text = var.get().strip()
+                    if text:
+                        schedule.setdefault(str(day), {})[str(item["id"])] = text
+
+            self.ctx.schedule.save({"blocks": blocks, "schedule": schedule})
         except (ValueError, tk.TclError) as exc:
             messagebox.showwarning("时间表 / 课表编辑", str(exc), parent=self.win)
             return

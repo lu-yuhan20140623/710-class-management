@@ -27,24 +27,32 @@ WEEKDAY_NAMES = ["星期一", "星期二", "星期三", "星期四", "星期五"
 # ---------- 时间表（统一时间块） ----------
 # 每一行都是一个可增删的时间块：早读、正课、午间、晚辅都用同一种结构，
 # 插件里可以自由改名 / 调整时间 / 删除，不再区分「正课 / 小练 / 晚辅」。
-DEFAULT_BLOCKS = [
-    {"id": 1, "name": "第1节",    "start": time(8, 0),   "end": time(8, 45)},
-    {"id": 2, "name": "第2节",    "start": time(9, 0),   "end": time(9, 45)},
-    {"id": 3, "name": "第3节",    "start": time(10, 15), "end": time(11, 0)},
-    {"id": 4, "name": "第4节",    "start": time(11, 10), "end": time(11, 50)},
-    {"id": 5, "name": "午间小练", "start": time(12, 25), "end": time(12, 50)},
-    {"id": 6, "name": "第5节",    "start": time(13, 45), "end": time(14, 30)},
-    {"id": 7, "name": "第6节",    "start": time(14, 45), "end": time(15, 30)},
-    {"id": 8, "name": "第7节",    "start": time(15, 45), "end": time(16, 30)},
-    {"id": 9, "name": "晚辅",     "start": time(17, 10), "end": time(18, 10)},
-]
-
-# 预备铃：默认上课前 2 分钟响，预备铃前 2 分钟开始倒计时
+# 预备铃与倒计时按时间块单独设置，默认上课前 2 分钟响铃、铃前 2 分钟开始倒计时。
 DEFAULT_PREBELL = {
     "enabled": True,
     "ahead_minutes": 2,
     "countdown_lead_minutes": 2,
 }
+
+_DEFAULT_BLOCK_TIMES = [
+    (1, "第1节", 8, 0, 8, 45),
+    (2, "第2节", 9, 0, 9, 45),
+    (3, "第3节", 10, 15, 11, 0),
+    (4, "第4节", 11, 10, 11, 50),
+    (5, "午间小练", 12, 25, 12, 50),
+    (6, "第5节", 13, 45, 14, 30),
+    (7, "第6节", 14, 45, 15, 30),
+    (8, "第7节", 15, 45, 16, 30),
+    (9, "晚辅", 17, 10, 18, 10),
+]
+
+DEFAULT_BLOCKS = [
+    {"id": bid, "name": name, "start": time(h1, m1), "end": time(h2, m2),
+     "prebell_enabled": bool(DEFAULT_PREBELL["enabled"]),
+     "prebell_ahead_minutes": int(DEFAULT_PREBELL["ahead_minutes"]),
+     "countdown_lead_minutes": int(DEFAULT_PREBELL["countdown_lead_minutes"])}
+    for bid, name, h1, m1, h2, m2 in _DEFAULT_BLOCK_TIMES
+]
 
 # ---------- 课程表 ----------
 DEFAULT_SCHEDULE = {
@@ -64,11 +72,6 @@ BASE_PREBELL = dict(DEFAULT_PREBELL)
 BLOCKS = [dict(b) for b in BASE_BLOCKS]
 PERIODS = {b["id"]: (b["start"], b["end"]) for b in BLOCKS}
 PERIOD_NAMES = {b["id"]: b["name"] for b in BLOCKS}
-PREBELL_ENABLED = bool(BASE_PREBELL["enabled"])
-PREBELL_AHEAD_MINUTES = int(BASE_PREBELL["ahead_minutes"])
-COUNTDOWN_LEAD_MINUTES = int(BASE_PREBELL["countdown_lead_minutes"])
-# 兼容旧代码：从倒计时开始到正式上课的总提前分钟数
-REMIND_AHEAD_MINUTES = PREBELL_AHEAD_MINUTES + COUNTDOWN_LEAD_MINUTES
 # 真正放学时间 = 最后一个时间块的结束时间
 SCHOOL_END = max(b["end"] for b in BLOCKS)
 
@@ -97,8 +100,28 @@ def _parse_hm(text) -> time:
     return datetime.strptime(str(text).strip(), "%H:%M").time()
 
 
-def _clean_blocks(items) -> list:
+def _prebell_of(item: dict, defaults: dict) -> dict:
+    """读取单个时间块的预备铃设置，缺字段时回落到默认值（限制 0~30 分钟）。"""
+    def _minutes(key, default_key):
+        try:
+            value = int(item[key])
+        except (KeyError, TypeError, ValueError):
+            value = int(defaults[default_key])
+        return max(0, min(value, 30))
+
+    return {
+        "prebell_enabled": bool(item.get("prebell_enabled", defaults["enabled"])),
+        "prebell_ahead_minutes": _minutes("prebell_ahead_minutes", "ahead_minutes"),
+        "countdown_lead_minutes": _minutes("countdown_lead_minutes",
+                                           "countdown_lead_minutes"),
+    }
+
+
+def _clean_blocks(items, defaults=None) -> list:
     """校验并规范化时间块：名称非空、时间 HH:MM、开始早于结束、id 唯一。"""
+    fallback = dict(BASE_PREBELL)
+    if isinstance(defaults, dict):
+        fallback.update({k: defaults[k] for k in fallback if k in defaults})
     cleaned = []
     seen = set()
     for item in items or []:
@@ -117,12 +140,13 @@ def _clean_blocks(items) -> list:
         if not name or start >= end or block_id <= 0 or block_id in seen:
             continue
         seen.add(block_id)
-        cleaned.append({"id": block_id, "name": name, "start": start, "end": end})
+        cleaned.append({"id": block_id, "name": name, "start": start, "end": end,
+                        **_prebell_of(item, fallback)})
     cleaned.sort(key=lambda b: (b["start"], b["id"]))
     return cleaned
 
 
-def _legacy_blocks(raw: dict):
+def _legacy_blocks(raw: dict, defaults: dict):
     """旧版 periods / practice / evening 结构 → 统一时间块。
 
     返回 (blocks, practice_id, evening_id)，后两者用于迁移旧课表里的午间科目。
@@ -158,15 +182,16 @@ def _legacy_blocks(raw: dict):
                       "start": evening.get("start"), "end": evening.get("end")})
         evening_id = next_id
 
-    return _clean_blocks(items), practice_id, evening_id
+    return _clean_blocks(items, defaults), practice_id, evening_id
 
 
 def _read_blocks(raw: dict):
-    """优先读新版 blocks；缺失时从旧配置迁移。"""
-    blocks = _clean_blocks(raw.get("blocks") or [])
+    """优先读新版 blocks；缺失时从旧配置迁移。旧版全局 prebell 作为缺省值。"""
+    defaults = _read_prebell(raw)
+    blocks = _clean_blocks(raw.get("blocks") or [], defaults)
     if blocks:
         return blocks, None, None
-    return _legacy_blocks(raw)
+    return _legacy_blocks(raw, defaults)
 
 
 def _read_schedule(raw: dict, practice_id) -> dict:
@@ -227,8 +252,6 @@ def _apply_config(force: bool = False) -> bool:
     返回是否发生了重新加载。
     """
     global BLOCKS, PERIODS, PERIOD_NAMES, DEFAULT_SCHEDULE, SCHOOL_END
-    global PREBELL_ENABLED, PREBELL_AHEAD_MINUTES, COUNTDOWN_LEAD_MINUTES
-    global REMIND_AHEAD_MINUTES
 
     try:
         mtime = TIMETABLE_FILE.stat().st_mtime if TIMETABLE_FILE.exists() else None
@@ -245,17 +268,11 @@ def _apply_config(force: bool = False) -> bool:
     blocks, practice_id, _ = _read_blocks(raw)
     if not blocks:
         blocks = [dict(b) for b in BASE_BLOCKS]
-    prebell = _read_prebell(raw)
 
     BLOCKS = blocks
     PERIODS = {b["id"]: (b["start"], b["end"]) for b in blocks}
     PERIOD_NAMES = {b["id"]: b["name"] for b in blocks}
     DEFAULT_SCHEDULE = _read_schedule(raw, practice_id)
-    PREBELL_ENABLED = bool(prebell["enabled"])
-    PREBELL_AHEAD_MINUTES = int(prebell["ahead_minutes"])
-    COUNTDOWN_LEAD_MINUTES = int(prebell["countdown_lead_minutes"])
-    REMIND_AHEAD_MINUTES = (PREBELL_AHEAD_MINUTES if PREBELL_ENABLED else 0) \
-        + COUNTDOWN_LEAD_MINUTES
     SCHOOL_END = max(b["end"] for b in blocks)
     return True
 
@@ -265,27 +282,33 @@ def reload_config() -> bool:
     return _apply_config(force=True)
 
 
+def _serialize_blocks(blocks) -> list:
+    return [{"id": b["id"], "name": b["name"],
+             "start": b["start"].strftime("%H:%M"),
+             "end": b["end"].strftime("%H:%M"),
+             "prebell_enabled": bool(b["prebell_enabled"]),
+             "prebell_ahead_minutes": int(b["prebell_ahead_minutes"]),
+             "countdown_lead_minutes": int(b["countdown_lead_minutes"])}
+            for b in blocks]
+
+
 def config() -> dict:
-    """当前生效的时间表 / 课表 / 预备铃（时间已转成 HH:MM 字符串）。"""
+    """当前生效的时间表 / 课表（时间已转成 HH:MM 字符串）。"""
     _apply_config()
     return {
-        "blocks": [{"id": b["id"], "name": b["name"],
-                    "start": b["start"].strftime("%H:%M"),
-                    "end": b["end"].strftime("%H:%M")} for b in BLOCKS],
+        "blocks": _serialize_blocks(BLOCKS),
         "schedule": {str(d): {str(pid): subject for pid, subject in row.items()}
                      for d, row in DEFAULT_SCHEDULE.items()},
-        "prebell": {"enabled": PREBELL_ENABLED,
-                    "ahead_minutes": PREBELL_AHEAD_MINUTES,
-                    "countdown_lead_minutes": COUNTDOWN_LEAD_MINUTES},
     }
 
 
-def save_config(blocks, schedule, prebell) -> dict:
-    """保存时间表 / 课表 / 预备铃设置并立即生效。
+def save_config(blocks, schedule) -> dict:
+    """保存时间表 / 课表并立即生效。
 
-    blocks:   [{"id": int|0, "name": str, "start": "HH:MM", "end": "HH:MM"}]，id<=0 视为新增
+    blocks:   [{"id": int|0, "name": str, "start": "HH:MM", "end": "HH:MM",
+                "prebell_enabled": bool, "prebell_ahead_minutes": int,
+                "countdown_lead_minutes": int}]，id<=0 视为新增
     schedule: {星期: {时间块 id: 科目}}
-    prebell:  {"enabled": bool, "ahead_minutes": int, "countdown_lead_minutes": int}
     校验失败抛 ValueError。
     """
     cleaned = []
@@ -312,7 +335,8 @@ def save_config(blocks, schedule, prebell) -> dict:
             block_id = next_id
         used.add(block_id)
         next_id = max(next_id, block_id + 1)
-        cleaned.append({"id": block_id, "name": name, "start": start, "end": end})
+        cleaned.append({"id": block_id, "name": name, "start": start, "end": end,
+                        **_prebell_of(item, BASE_PREBELL)})
     if not cleaned:
         raise ValueError("时间表至少需要保留一个时间块")
     cleaned.sort(key=lambda b: (b["start"], b["id"]))
@@ -339,12 +363,9 @@ def save_config(blocks, schedule, prebell) -> dict:
             clean_schedule[day] = row_out
 
     payload = {
-        "blocks": [{"id": b["id"], "name": b["name"],
-                    "start": b["start"].strftime("%H:%M"),
-                    "end": b["end"].strftime("%H:%M")} for b in cleaned],
+        "blocks": _serialize_blocks(cleaned),
         "schedule": {str(d): {str(pid): subject for pid, subject in row.items()}
                      for d, row in sorted(clean_schedule.items())},
-        "prebell": _read_prebell({"prebell": prebell}),
     }
     _save_json(TIMETABLE_FILE, payload)
 
@@ -367,7 +388,7 @@ def save_config(blocks, schedule, prebell) -> dict:
 
 
 def reset_config() -> dict:
-    """删除自定义配置，恢复出厂时间表 / 课表 / 预备铃。"""
+    """删除自定义配置，恢复出厂时间表 / 课表。"""
     try:
         TIMETABLE_FILE.unlink()
     except FileNotFoundError:
@@ -502,7 +523,9 @@ def get_day_index(dt: datetime = None) -> int:
 def day_slots(day: int) -> list:
     """当天所有需要提醒的时间块（按开始时间排序）。
 
-    每项：{"key", "name", "subject", "start", "end", "kind"}；key 即时间块 id。
+    每项：{"key", "name", "subject", "start", "end", "kind",
+           "prebell_enabled", "prebell_ahead_minutes", "countdown_lead_minutes"}；
+    key 即时间块 id，预备铃设置跟随各自的时间块。
     """
     _apply_config()
     slots = []
@@ -510,7 +533,10 @@ def day_slots(day: int) -> list:
         subject = get_subject(day, block["id"])
         slots.append({"key": block["id"], "name": block["name"],
                       "subject": subject or block["name"],
-                      "start": block["start"], "end": block["end"], "kind": "period"})
+                      "start": block["start"], "end": block["end"], "kind": "period",
+                      "prebell_enabled": block["prebell_enabled"],
+                      "prebell_ahead_minutes": block["prebell_ahead_minutes"],
+                      "countdown_lead_minutes": block["countdown_lead_minutes"]})
     return slots
 
 
@@ -544,6 +570,9 @@ def find_current_period(dt: datetime = None):
         "is_counting": False,
         "is_prebell": False,
         "seconds_to_prebell": 0,
+        "prebell_enabled": bool(BASE_PREBELL["enabled"]),
+        "prebell_ahead_minutes": int(BASE_PREBELL["ahead_minutes"]),
+        "countdown_lead_minutes": int(BASE_PREBELL["countdown_lead_minutes"]),
         "disabled": disabled,
         "disabled_note": disabled_note,
         "school_end": SCHOOL_END,
@@ -587,13 +616,17 @@ def find_current_period(dt: datetime = None):
             result["next_end"] = datetime.combine(base_date, slot["end"])
             result["seconds_to_next"] = int((start_dt - dt).total_seconds())
             result["next_subject"] = slot["subject"]
+            result["prebell_enabled"] = slot["prebell_enabled"]
+            result["prebell_ahead_minutes"] = slot["prebell_ahead_minutes"]
+            result["countdown_lead_minutes"] = slot["countdown_lead_minutes"]
 
-            # 关掉预备铃时，倒计时直接以正式上课时间为终点
-            ahead = PREBELL_AHEAD_MINUTES if PREBELL_ENABLED else 0
+            # 关掉该时间块的预备铃时，倒计时直接以正式上课时间为终点
+            ahead = slot["prebell_ahead_minutes"] if slot["prebell_enabled"] else 0
             prebell_time = start_dt - timedelta(minutes=ahead)
-            countdown_start = prebell_time - timedelta(minutes=COUNTDOWN_LEAD_MINUTES)
+            countdown_start = prebell_time - timedelta(
+                minutes=slot["countdown_lead_minutes"])
             result["is_counting"] = countdown_start <= dt < prebell_time
-            result["is_prebell"] = PREBELL_ENABLED and prebell_time <= dt < start_dt
+            result["is_prebell"] = slot["prebell_enabled"] and prebell_time <= dt < start_dt
             result["seconds_to_prebell"] = int((prebell_time - dt).total_seconds())
             break
 

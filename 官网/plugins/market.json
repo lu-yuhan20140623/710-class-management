@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-15 22:21:18",
+  "updated_at": "2026-12-15 22:57:10",
   "plugins": [
     {
       "id": "time_table_editor",
       "name": "时间表 / 课表编辑",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "api_version": 2,
-      "description": "增删任意时间块、自定义名称、下拉选择科目、预备铃与倒计时设置，保存后全端生效",
+      "description": "增删任意时间块、自定义名称、下拉选择科目，每个时间块单独设置预备铃与倒计时，保存后全端生效",
       "author": "710",
       "category": "课表",
       "tags": [
@@ -22,9 +22,9 @@
       "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/time_table_editor.py",
       "open": true,
       "min_app_version": "2.5.0",
-      "package": "packages/time_table_editor-2.0.0.zip",
-      "sha256": "c2ce6ea191fca59730460afa7a7faba0bda833781c17257c3a96ae006d805a77",
-      "size": 5593,
+      "package": "packages/time_table_editor-2.1.0.zip",
+      "sha256": "66740cd4189c46029f6a29d455f077299603731dea41609ad369fd6038b73601",
+      "size": 5463,
       "artifact": "time_table_editor.py"
     },
     {
@@ -71,7 +71,7 @@
       "open": false,
       "min_app_version": "2.5.0",
       "package": "packages/class_timer-1.0.0.zip",
-      "sha256": "2a6e6d193bb0d783f4132af1b481a8387d01bc5949d15a88a5f11fb717827b93",
+      "sha256": "0593047526bba9e7dbf2e2dace4b78d1d87581d5817d60354262485e68207607",
       "size": 5861,
       "artifact": "class_timer.pyc"
     },
@@ -95,7 +95,7 @@
       "open": false,
       "min_app_version": "2.5.0",
       "package": "packages/weekly_digest-1.0.0.zip",
-      "sha256": "491183b6abace2d58875d84f48545a2c67bbfc9c4fb5f2e84a4f98b249571729",
+      "sha256": "a9e36f9318a825b9ed39082999030967a4484028a539acda36ab10cd4355e195",
       "size": 7020,
       "artifact": "weekly_digest.pyc"
     }

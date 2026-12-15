@@ -144,7 +144,9 @@ class CountdownWindow:
             mm, ss = divmod(max(info.get("seconds_to_prebell", 0), 0), 60)
             self.lbl_countdown.config(text=f"{mm:02d}:{ss:02d}", fg=FG_COUNT, font=("Consolas", 90, "bold"))
             self.lbl_subject.config(text=next_subject)
-            self.lbl_hint.config(text="⏰ 距离预备铃还有")
+            self.lbl_hint.config(
+                text="⏰ 距离预备铃还有" if info.get("prebell_enabled", True)
+                else "⏰ 距离上课还有")
             start = info.get("next_start")
             self.lbl_bottom.config(text=f"上课时间：{start.strftime('%H:%M') if start else ''}  课程：{next_subject}")
             return True
