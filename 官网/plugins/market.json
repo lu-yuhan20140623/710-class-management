@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-16 20:18:04",
+  "updated_at": "2026-12-16 20:34:31",
   "plugins": [
     {
       "id": "time_table_editor",
@@ -23,8 +23,8 @@
       "open": true,
       "min_app_version": "3.2.0",
       "package": "packages/time_table_editor-2.1.1.zip",
-      "sha256": "26951ab7fb1d6c21facdf0eb51b5e63cb6efd63929c1cdb9e2997867b884b581",
-      "size": 5969,
+      "sha256": "5247a9cd89cff31965632ba840fcd760c388a8e9561a4aac5c5489f9a47dc75b",
+      "size": 5992,
       "artifact": "time_table_editor.py"
     },
     {
