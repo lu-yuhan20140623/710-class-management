@@ -1,9 +1,9 @@
 {
-    "version":  "3.1.0",
-    "published_at":  "2026-12-13",
-    "previous_version":  "3.0.0",
-    "exe_changed":  false,
-    "notes":  "手机教师端把原来的「连接设置 / 云端绑定 / 班级与成员」三层弹窗合并成一个设置页，班级 ID、设备 ID、成员管理与家长账号一页直达；电脑端修复绑定后「手机 ID」栏显示为空的问题；家长端只显示自己孩子与所属小组的积分、卫生和排名，其他小组数据不再下发。",
+    "version":  "3.2.0",
+    "published_at":  "2026-12-16",
+    "previous_version":  "3.1.0",
+    "exe_changed":  true,
+    "notes":  "时间表改为任意时间块：想加几个就加几个，早读、正课、午间、晚辅都能自定义名称与起止时间，不再固定为正课/小练/晚辅；课表按「星期 × 时间块」编辑并支持科目下拉；预备铃与倒计时改为每个时间块单独设置；插件新增最低主程序版本声明，插件需要新版主程序时会提示更新而不是报错。",
     "site":  {
                  "android_version":  "3.1.0",
                  "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Android_3.1.0.apk",
@@ -14,9 +14,10 @@
                  "teacher_web":  "app/",
                  "parent_web":  "parent/",
                  "setup_size":  "18 MB",
-                 "hero_badge":  "教师端 / 家长端 双端分开",
+                 "hero_badge":  "时间表想加几个时间块就加几个",
                  "term":  "2026–2027 第一学期",
                  "versions":  [
+                                  "3.2.0",
                                   "3.1.0",
                                   "3.0.0",
                                   "2.5.8",
@@ -54,13 +55,9 @@
                                   "更早"
                               ]
              },
-    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v3.1.0",
+    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v3.2.0",
     "setup":  {
-                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Setup_3.1.0.exe",
-                  "sha256":  "567318C4FFF381DF4F2C0613B4A2A60389701A376CE406C021583500A1463687"
-              },
-    "renew":  {
-                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/renew_3.0.0_to_3.1.0.zip",
-                  "sha256":  "e30367b31800a6f8f12626afc6bc7c46a085b202511a98d43a7ce4e8ddb9af31"
+                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Setup_3.2.0.exe",
+                  "sha256":  "5D1B282747D80DEB9A4DF230CEDE244BC2EF62462761BFA19B519A6C62808F18"
               }
 }

@@ -17,8 +17,9 @@ import ui as theme
 PLUGIN = {
     "id": "time_table_editor",
     "name": "时间表 / 课表编辑",
-    "version": "2.1.0",
+    "version": "2.1.1",
     "api_version": 2,
+    "min_app_version": "3.2.0",
     "description": "增删任意时间块、自定义名称、下拉选择科目，每个时间块单独设置预备铃与倒计时，保存后全端生效",
     "author": "710",
     "requires": [],
@@ -40,12 +41,53 @@ PRESET_SUBJECTS = [
 _WINDOW = None
 
 
+def _version_tuple(text) -> tuple:
+    parts = []
+    for chunk in str(text or "0").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts or [0])
+
+
+def _host_version(ctx) -> str:
+    value = str(getattr(ctx, "version", "") or "").strip()
+    if value:
+        return value
+    try:
+        import version
+        return str(version.VERSION)
+    except Exception:
+        return "0.0.0"
+
+
+def _check_app_version(ctx) -> bool:
+    """新版时间表依赖「时间块」数据，旧主程序读不到会报错，这里提前拦住并提示更新。"""
+    need = str(PLUGIN.get("min_app_version") or "").strip()
+    current = _host_version(ctx)
+    if not need or _version_tuple(current) >= _version_tuple(need):
+        return True
+    parent = getattr(ctx, "app", None)
+    if not isinstance(parent, tk.Misc):
+        parent = None
+    messagebox.showwarning(
+        "需要更新主程序",
+        f"「时间表 / 课表编辑」需要主程序 v{need} 以上，"
+        f"当前主程序是 v{current}。\n\n"
+        "请先更新主程序，再使用本插件。",
+        parent=parent)
+    return False
+
+
 def register(ctx):
     ctx.ui.add_main_menu("⏰  时间表 / 课表编辑", lambda: open_window(ctx), order=30)
 
 
 def open_window(ctx):
     global _WINDOW
+    if not _check_app_version(ctx):
+        return None
     if _WINDOW is not None and _WINDOW.win.winfo_exists():
         _WINDOW.win.lift()
         _WINDOW.win.focus_set()

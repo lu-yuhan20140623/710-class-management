@@ -8,6 +8,7 @@
         "name": "积分分析中心",
         "version": "1.0.0",
         "api_version": 2,                # 兼容的框架版本（<= API_VERSION）
+        "min_app_version": "3.2.0",      # 可选：要求的主程序版本，过低时不加载并提示
         "description": "...",
         "author": "...",
         "requires": [],                  # 依赖的其他插件 id（按顺序加载）
@@ -29,6 +30,11 @@
 - 数据读写统一走 ctx.data，自动做小组总分同步，避免各插件各写一份
 - 每个插件有独立 settings（plugins_data/<id>.json）与日志前缀
 - 事件总线解耦：score_changed / class_changed / app_ready / ball_ready
+
+版本要求：
+- 插件写 "min_app_version" 声明所需主程序版本，主程序加载时比较 ctx.version，
+  版本不够就跳过加载并记录原因，而不是让插件带着旧数据结构抛异常
+- 插件自己也可以在打开窗口前比较 ctx.version，给用户弹「请更新主程序」提示
 """
 
 from __future__ import annotations
@@ -42,6 +48,22 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 API_VERSION = 2
+
+try:
+    from version import VERSION as APP_VERSION
+except Exception:  # 版本模块缺失时不影响插件框架本身
+    APP_VERSION = "0.0.0"
+
+
+def version_tuple(text) -> tuple:
+    """把 "3.2.0" / "v2.5" 之类文本转成可比较的元组。"""
+    parts = []
+    for chunk in str(text or "0").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts or [0])
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).parent.resolve()
@@ -869,6 +891,7 @@ class PluginContext:
         self.scores = ScopedScores(manager.scores, plugin_id)
         self.settings = PluginSettings(plugin_id)
         self.api_version = API_VERSION
+        self.version = APP_VERSION
 
     @property
     def plugin_dir(self) -> Path:
@@ -898,6 +921,7 @@ class PluginRecord:
         self.manifest = manifest
         self.module = None
         self.ok = False
+        self.blocked = False
         self.error = ""
 
 
@@ -1032,17 +1056,25 @@ class PluginManager:
             api_version = int(api_version)
         except (TypeError, ValueError):
             api_version = 1
-        if api_version > API_VERSION:
-            _log(f"插件 {pid} 需要 API v{api_version}，当前框架 v{API_VERSION}，已跳过")
-            return None
-        if not callable(getattr(module, "register", None)):
-            _log(f"插件 {pid} 缺少 register(ctx) 函数，已跳过")
-            return None
         manifest.setdefault("name", pid)
         manifest.setdefault("version", "1.0.0")
         manifest.setdefault("priority", 100)
+        if api_version > API_VERSION:
+            _log(f"插件 {pid} 需要 API v{api_version}，当前框架 v{API_VERSION}，已跳过")
+            return None
         record = PluginRecord(pid, path, manifest)
         record.module = module
+        min_app = str(manifest.get("min_app_version") or "").strip()
+        if min_app and version_tuple(APP_VERSION) < version_tuple(min_app):
+            # 版本不够时明确提示，而不是让插件按旧数据结构运行后抛异常
+            record.blocked = True
+            record.error = (f"需要主程序 v{min_app} 以上，当前 v{APP_VERSION}，"
+                            f"请更新主程序")
+            _log(f"插件 {pid} {record.error}，已跳过")
+            return record
+        if not callable(getattr(module, "register", None)):
+            _log(f"插件 {pid} 缺少 register(ctx) 函数，已跳过")
+            return None
         return record
 
     # ---- 加载（依赖排序 + 异常隔离） ----
@@ -1057,6 +1089,11 @@ class PluginManager:
         while pending:
             progressed = False
             for record in list(pending):
+                if record.blocked:
+                    # 主程序版本不够：保留原因供插件市场/设置页展示，不注册
+                    pending.remove(record)
+                    progressed = True
+                    continue
                 requires = record.manifest.get("requires") or []
                 if not isinstance(requires, (list, tuple)):
                     requires = []
@@ -1104,6 +1141,9 @@ class PluginManager:
         return self.records
 
     def _register(self, record: PluginRecord):
+        if record.blocked:
+            record.ok = False
+            return False
         if not self.is_enabled(record.id):
             record.ok = False
             record.error = ""

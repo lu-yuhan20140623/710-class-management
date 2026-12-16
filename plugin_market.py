@@ -248,6 +248,15 @@ def _package_url(item: dict, source: str) -> str:
 
 def install_from_market(item: dict, source: str = "",
                         hot_reload: bool = True) -> str:
+    need = str(item.get("min_app_version") or "").strip()
+    if need:
+        try:
+            from version import VERSION as app_version
+        except Exception:
+            app_version = "0.0.0"
+        if version_tuple(app_version) < version_tuple(need):
+            raise ValueError(
+                f"该插件需要主程序 v{need} 以上，当前 v{app_version}，请先更新主程序")
     url = _package_url(item, source)
     _log(f"下载插件包：{url}")
     data = _http_get(url, timeout=30)
