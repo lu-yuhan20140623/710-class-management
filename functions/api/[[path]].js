@@ -23,6 +23,15 @@ function fail(message, status = 400) {
   return json({ ok: false, error: message }, status);
 }
 
+// 快照内容哈希：客户端带 since/etag 时用于判断“数据没变”，避免重复下发整份密文
+async function etagOf(text) {
+  const buf = await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(String(text))
+  );
+  return [...new Uint8Array(buf)].slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 // ---------------- 存储（D1） ----------------
 let schemaReady = null;
 
@@ -1231,6 +1240,7 @@ async function putSnapshot(request, env, pcId, phoneId) {
     cipher,
     version: String(body.version || ""),
     updatedAt: Date.now(),
+    etag: await etagOf(cipher),
   });
   return json({ ok: true });
 }
@@ -1244,9 +1254,125 @@ async function getSnapshot(request, env, pcId) {
 
   const snap = await dbGet(env, `snap/${pcId}/${guard.auth.id}`);
   if (!snap) return json({ ok: true, exists: false });
-  return json({
-    ok: true, exists: true,
-    cipher: snap.cipher, version: snap.version, updatedAt: snap.updatedAt,
+
+  // 未变化判断：客户端带 since（上次的 updatedAt）或 etag 时只回一个小包
+  let etag = snap.etag;
+  if (!etag) {
+    // 旧记录没有 etag：补算一次并写回，避免每次轮询都重复哈希
+    etag = await etagOf(snap.cipher);
+    snap.etag = etag;
+    await dbSet(env, `snap/${pcId}/${guard.auth.id}`, snap);
+  }
+  const url = new URL(request.url);
+  const since = Number(url.searchParams.get("since") || 0);
+  const clientEtag = (url.searchParams.get("etag") || "").replace(/"/g, "");
+  const ifNoneMatch = (request.headers.get("if-none-match") || "").replace(/"/g, "");
+  const updatedAt = Number(snap.updatedAt || 0);
+  const unchanged =
+    (clientEtag && clientEtag === etag) ||
+    (since > 0 && updatedAt > 0 && updatedAt <= since) ||
+    (ifNoneMatch && ifNoneMatch === etag);
+
+  const headers = { ...JSON_HEADERS, etag: `"${etag}"` };
+  if (unchanged) {
+    if (ifNoneMatch) return new Response(null, { status: 304, headers });
+    return new Response(JSON.stringify({
+      ok: true, exists: true, changed: false, updatedAt, etag,
+    }), { status: 200, headers });
+  }
+  return new Response(JSON.stringify({
+    ok: true, exists: true, changed: true,
+    cipher: snap.cipher, version: snap.version, updatedAt, etag,
+  }), { status: 200, headers });
+}
+
+// ---------------- 快照变化推送（SSE） ----------------
+// Cloudflare 各 isolate 之间不共享内存，无法像自建 Node 那样广播，
+// 这里用“有界流”：连接建立后每 4 秒读一次 D1，变了就发事件，没变发心跳，
+// 25 秒后主动结束，客户端带 since 立即重连（相当于一条持续的长轮询）。
+const STREAM_TICK_MS = 4000;
+const STREAM_WINDOW_MS = 25 * 1000;
+
+async function streamSnapshot(request, env, pcId) {
+  const guard = await requireMemberDevice(request, env);
+  if (guard.error) return guard.error;
+
+  const meta = await pcMeta(env, pcId);
+  if (!meta || !findPhone(meta, guard.auth.id)) return fail("未绑定该电脑", 403);
+
+  const phoneId = guard.auth.id;
+  const since = Number(new URL(request.url).searchParams.get("since") || 0);
+  const encoder = new TextEncoder();
+  let timer = null;
+
+  const stream = new ReadableStream({
+    start(controller) {
+      let closed = false;
+      let lastSeen = since;
+      const startedAt = Date.now();
+      const sendText = (text) => {
+        if (closed) return false;
+        try {
+          controller.enqueue(encoder.encode(text));
+          return true;
+        } catch {
+          closed = true;
+          return false;
+        }
+      };
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        if (timer) clearTimeout(timer);
+        timer = null;
+        try {
+          controller.close();
+        } catch {
+          // 已关闭
+        }
+      };
+      const tick = async () => {
+        if (closed) return;
+        try {
+          const snap = await dbGet(env, `snap/${pcId}/${phoneId}`);
+          const updatedAt = Number((snap && snap.updatedAt) || 0);
+          if (snap && updatedAt > lastSeen) {
+            lastSeen = updatedAt;
+            sendText(`data: ${JSON.stringify({
+              v: 1, changed: true, updatedAt, etag: snap.etag || "",
+            })}\n\n`);
+          } else {
+            sendText(": ping\n\n");
+          }
+        } catch {
+          sendText(": ping\n\n");
+        }
+        if (closed) return;
+        if (Date.now() - startedAt >= STREAM_WINDOW_MS) {
+          close();
+          return;
+        }
+        timer = setTimeout(tick, STREAM_TICK_MS);
+      };
+
+      sendText("retry: 1500\n\n");
+      sendText(`data: ${JSON.stringify({ v: 1, hello: true, at: Date.now() })}\n\n`);
+      timer = setTimeout(tick, STREAM_TICK_MS);
+    },
+    cancel() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    },
+  });
+
+  // 注意：不要设置 Connection 头，由运行时管理
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store, no-transform",
+      "x-accel-buffering": "no",
+    },
   });
 }
 
@@ -1400,6 +1526,9 @@ export async function onRequest(context) {
       }
       if (seg[2] === "snapshot" && seg.length === 3 && method === "GET") {
         return await getSnapshot(request, env, pcId);
+      }
+      if (seg[2] === "stream" && seg.length === 3 && method === "GET") {
+        return await streamSnapshot(request, env, pcId);
       }
       if (seg[2] === "actions" && seg.length === 3) {
         if (method === "POST") return await postAction(request, env, pcId);

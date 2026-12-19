@@ -55,8 +55,20 @@ class MainActivity : Activity() {
     @Volatile
     private var polling = false
     private var thread: Thread? = null
+    // 快照推送长连接：收到事件只是唤醒轮询线程立刻拉一次
+    private var streamThread: Thread? = null
+    private var streamConn: java.net.HttpURLConnection? = null
+    @Volatile
+    private var streamGen = 0
+    @Volatile
+    private var streamOnline = false
     private var lastSnap: JSONObject? = null
     private var lastError = ""
+    // 条件拉取：带上次的版本号，服务端未变化时不再下发整份密文
+    @Volatile
+    private var lastSnapAt = 0L
+    private var lastSnapEtag = ""
+    private var errorStreak = 0
 
     // 登录页控件
     private lateinit var inClass: EditText
@@ -109,6 +121,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         polling = false
+        stopStream()
         super.onDestroy()
     }
 
@@ -341,6 +354,7 @@ class MainActivity : Activity() {
     private fun logout() {
         polling = false
         thread = null
+        stopStream()
         ParentStore.clearSession(this)
         lastSnap = null
         showLogin()
@@ -357,24 +371,42 @@ class MainActivity : Activity() {
         polling = true
         thread = Thread({
             while (polling) {
+                var ok = true
                 try {
-                    val snap = ParentApi.snapshot(this)
-                    if (snap != null) {
-                        lastError = ""
-                        ui.post {
-                            if (polling) {
-                                lastSnap = snap
-                                applySnapshot(snap)
-                                updateStatus("已更新 · " + (snap.optString("class_name")
-                                    .ifBlank { ParentStore.className(this) }) +
-                                        " · " + if (ParentStore.mode(this) == "lan") "局域网" else "云端", true)
+                    val res = ParentApi.snapshot(this, lastSnapAt, lastSnapEtag)
+                    if (res.unchanged) {
+                        lastSnapAt = res.updatedAt
+                        lastSnapEtag = res.etag
+                        if (lastError != "waiting") {
+                            lastError = ""
+                            ui.post {
+                                if (polling) updateStatus(
+                                    "已是最新 · " + ParentStore.className(this), true
+                                )
                             }
                         }
-                    } else if (lastError != "waiting") {
-                        lastError = "waiting"
-                        ui.post { updateStatus("等待电脑上传数据…", false) }
+                    } else {
+                        val snap = res.payload
+                        if (snap != null) {
+                            lastSnapAt = res.updatedAt
+                            lastSnapEtag = res.etag
+                            lastError = ""
+                            ui.post {
+                                if (polling) {
+                                    lastSnap = snap
+                                    applySnapshot(snap)
+                                    updateStatus("已更新 · " + (snap.optString("class_name")
+                                        .ifBlank { ParentStore.className(this) }) +
+                                            " · " + if (ParentStore.mode(this) == "lan") "局域网" else "云端", true)
+                                }
+                            }
+                        } else if (lastError != "waiting") {
+                            lastError = "waiting"
+                            ui.post { updateStatus("等待电脑上传数据…", false) }
+                        }
                     }
                 } catch (e: ParentHttpError) {
+                    ok = false
                     ui.post {
                         if (e.code == 401) {
                             updateStatus("登录已失效，请重新登录", false)
@@ -385,15 +417,120 @@ class MainActivity : Activity() {
                     }
                     if (e.code == 401) break
                 } catch (e: Exception) {
+                    ok = false
                     val msg = e.message ?: "网络异常"
                     if (msg != lastError) {
                         lastError = msg
                         ui.post { updateStatus("网络异常，稍后自动重试", false) }
                     }
                 }
-                try { Thread.sleep(5000) } catch (_: InterruptedException) { break }
+                // 正常 10 秒一轮（推送在线时只留 30 秒兜底）；连续失败按 10s→20s→40s 退避，最多 60 秒
+                errorStreak = if (ok) 0 else (errorStreak + 1).coerceAtMost(3)
+                val gap = when {
+                    !ok -> (10_000L shl errorStreak).coerceAtMost(60_000L)
+                    streamOnline -> 30_000L
+                    else -> 10_000L
+                }
+                try { Thread.sleep(gap) } catch (_: InterruptedException) { if (!polling) break }
             }
         }, "parent-poll").apply { isDaemon = true; start() }
+        startStream()
+    }
+
+    // ---------------- 快照推送 ----------------
+    private fun startStream() {
+        stopStream()
+        val gen = streamGen
+        streamThread = Thread({ streamLoop(gen) }, "parent-stream").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** 断线按 1s→2s→…→15s 退避重连，重连时带 since 补拉，断线期间的变化不会丢。 */
+    private fun streamLoop(gen: Int) {
+        var backoff = 1000L
+        while (polling && gen == streamGen) {
+            val url = ParentApi.streamUrl(this)
+            if (url == null || ParentStore.deviceId(this).isBlank()) {
+                if (!sleepQuiet(3000, gen)) return
+                continue
+            }
+            var conn: java.net.HttpURLConnection? = null
+            var online = false
+            try {
+                val query = if (lastSnapAt > 0L) "?since=$lastSnapAt" else ""
+                conn = (java.net.URL(url + query).openConnection() as java.net.HttpURLConnection)
+                streamConn = conn
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 6000
+                // 服务端 20 秒一次心跳，120 秒都没数据说明连接已死
+                conn.readTimeout = 120_000
+                conn.setRequestProperty("X-Device-Id", ParentStore.deviceId(this))
+                conn.setRequestProperty("Authorization", "Bearer " + ParentStore.secret(this))
+                conn.setRequestProperty("Accept", "text/event-stream")
+                if (conn.responseCode !in 200..299) {
+                    // 未授权等：交给轮询线程提示，过一会儿再试
+                    if (!sleepQuiet(15_000, gen)) return
+                    continue
+                }
+                online = true
+                streamOnline = true
+                backoff = 1000L
+                val reader = conn.inputStream.bufferedReader()
+                val data = StringBuilder()
+                while (polling && gen == streamGen) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) {
+                        if (data.isNotEmpty()) {
+                            onStreamEvent(data.toString())
+                            data.setLength(0)
+                        }
+                    } else if (line.startsWith("data:")) {
+                        data.append(line.substring(5).trim())
+                    }
+                }
+            } catch (_: Exception) {
+                // 断线：下面统一退避重连
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
+                streamConn = null
+                streamOnline = false
+            }
+            if (!polling || gen != streamGen) return
+            val wait = if (online) 500L else backoff
+            if (!sleepQuiet(wait + (0..800).random(), gen)) return
+            if (!online) backoff = (backoff * 2).coerceAtMost(15_000L)
+        }
+    }
+
+    private fun onStreamEvent(text: String) {
+        val msg = try { JSONObject(text) } catch (_: Exception) { return }
+        if (msg.optBoolean("hello")) return
+        val phoneId = msg.optString("phoneId")
+        if (phoneId.isNotEmpty() && phoneId != ParentStore.deviceId(this)) return
+        val at = msg.optLong("updatedAt", 0L)
+        // 版本号不比本地新就不用跑一轮
+        if (at > 0L && at <= lastSnapAt) return
+        thread?.interrupt()
+    }
+
+    private fun stopStream() {
+        streamGen++
+        streamThread?.interrupt()
+        streamThread = null
+        try { streamConn?.disconnect() } catch (_: Exception) {}
+        streamConn = null
+        streamOnline = false
+    }
+
+    private fun sleepQuiet(ms: Long, gen: Int): Boolean {
+        return try {
+            Thread.sleep(ms)
+            polling && gen == streamGen
+        } catch (_: InterruptedException) {
+            polling && gen == streamGen
+        }
     }
 
     private fun updateStatus(text: String, ok: Boolean) {

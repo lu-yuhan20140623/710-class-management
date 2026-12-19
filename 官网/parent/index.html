@@ -196,7 +196,12 @@
     token: ls("token"),
     students: [],
     key: null,
-    busy: false
+    busy: false,
+    // 条件拉取：带上次版本号，服务端未变化时只回一个小包
+    snapAt: 0,
+    snapEtag: "",
+    errorStreak: 0,
+    nextAt: 0
   };
 
   var D = {
@@ -269,6 +274,108 @@
     else if (/Android/i.test(ua)) os = "Android";
     else if (/Macintosh/i.test(ua)) os = "Mac";
     return ("家长 · " + os).slice(0, 32);
+  }
+
+  // ---------------- 快照推送（SSE） ----------------
+  // 与教师端一致：fetch 读事件流，事件里只有版本号，落后才条件拉取一次。
+  var stream = { ctrl: null, key: "", live: false, retry: 0, timer: 0, pending: false, lastTick: 0 };
+
+  function stopStream() {
+    if (stream.timer) { clearTimeout(stream.timer); stream.timer = 0; }
+    if (stream.ctrl) { try { stream.ctrl.abort(); } catch (e) {} stream.ctrl = null; }
+    stream.key = "";
+    stream.live = false;
+  }
+
+  function ensureStream() {
+    if (S.mode !== "cloud" || document.hidden || !S.classId || !S.pcId ||
+        !S.deviceId || !S.secret || !S.pcPub) {
+      stopStream();
+      return;
+    }
+    var key = S.pcId + "|" + S.deviceId;
+    if (stream.ctrl && stream.key === key) return;
+    stopStream();
+    connectStream(S.pcId, key);
+  }
+
+  function connectStream(pcId, key) {
+    var ctrl = window.AbortController ? new AbortController() : null;
+    stream.ctrl = ctrl;
+    stream.key = key;
+    var url = baseUrl() + "/api/pc/" + encodeURIComponent(pcId) + "/stream";
+    if (S.snapAt) url += "?since=" + S.snapAt;
+    fetch(url, {
+      headers: {
+        "X-Device-Id": S.deviceId,
+        "Authorization": "Bearer " + S.secret,
+        Accept: "text/event-stream"
+      },
+      cache: "no-store",
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (res) {
+      if (!res.ok || !res.body || !res.body.getReader) {
+        if (res.status === 401 || res.status === 403) { stopStream(); return null; }
+        retryStream();
+        return null;
+      }
+      stream.live = true;
+      stream.retry = 0;
+      return pumpStream(res.body.getReader());
+    }).catch(function () {
+      retryStream();
+    });
+  }
+
+  function pumpStream(reader) {
+    var decoder = new TextDecoder();
+    var buffer = "";
+    function step() {
+      return reader.read().then(function (chunk) {
+        if (chunk.done) { retryStream(); return null; }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        var idx;
+        while ((idx = buffer.indexOf("\n\n")) >= 0) {
+          var frame = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          handleStreamFrame(frame);
+        }
+        return step();
+      }).catch(function () {
+        retryStream();
+      });
+    }
+    return step();
+  }
+
+  function handleStreamFrame(frame) {
+    var data = "";
+    frame.split(/\r?\n/).forEach(function (line) {
+      if (line.indexOf("data:") === 0) data += line.slice(5).trim();
+    });
+    if (!data) return;
+    var msg;
+    try { msg = JSON.parse(data); } catch (e) { return; }
+    if (!msg || msg.hello) return;
+    if (msg.phoneId && msg.phoneId !== S.deviceId) return;
+    if (msg.updatedAt && S.snapAt && Number(msg.updatedAt) <= Number(S.snapAt)) return;
+    if (S.busy) { stream.pending = true; return; }
+    S.nextAt = 0;
+    tick();
+  }
+
+  function retryStream() {
+    stream.live = false;
+    stream.ctrl = null;
+    stream.key = "";
+    if (document.hidden || stream.timer) return;
+    stream.retry = Math.min((stream.retry || 0) + 1, 5);
+    var delay = Math.min(15000, 1000 * Math.pow(2, stream.retry - 1));
+    delay += Math.floor(Math.random() * 800);
+    stream.timer = setTimeout(function () {
+      stream.timer = 0;
+      ensureStream();
+    }, delay);
   }
 
   // ---------------- 登录 ----------------
@@ -393,6 +500,7 @@
   }
 
   function logout() {
+    stopStream();
     S.deviceId = ""; S.secret = ""; S.pcId = ""; S.pcPub = "";
     S.token = ""; S.classId = ""; S.sid = ""; S.studentName = ""; S.className = "";
     setLs("deviceId", ""); setLs("secret", ""); setLs("pcId", "");
@@ -424,32 +532,69 @@
     if (S.busy) return;
     if (!S.classId) return;
     S.busy = true;
+    stream.lastTick = Date.now();
+    var failed = false;
     var job;
     if (S.mode === "lan") {
       job = api("GET", "/api/parent/snapshot?token=" + encodeURIComponent(S.token), undefined, false);
     } else {
       if (!S.pcId || !S.deviceId) { S.busy = false; logout(); return; }
-      job = api("GET", "/api/pc/" + encodeURIComponent(S.pcId) + "/snapshot")
+      var snapPath = "/api/pc/" + encodeURIComponent(S.pcId) + "/snapshot";
+      if (S.snapAt) {
+        snapPath += "?since=" + S.snapAt +
+          "&etag=" + encodeURIComponent(S.snapEtag || "");
+      }
+      job = api("GET", snapPath)
         .then(function (snap) {
           if (!snap.exists) return null;
+          if (snap.changed === false) {
+            // 未变化：只更新版本号，不下载、不解密
+            S.snapAt = snap.updatedAt || S.snapAt;
+            S.snapEtag = snap.etag || S.snapEtag;
+            return { __unchanged: true };
+          }
           return keyFor().then(function (key) {
             return C.decryptText(key, snap.cipher);
+          }).then(function (plain) {
+            S.snapAt = snap.updatedAt || Date.now();
+            S.snapEtag = snap.etag || "";
+            return plain;
           });
         });
     }
     job.then(function (data) {
       if (!data) return;
+      if (data.__unchanged) {
+        setStatus("已是最新 · " + (D.className || S.className) + " · " +
+          (S.mode === "lan" ? "局域网" : "云端"), true);
+        return;
+      }
       var root = typeof data === "string" ? JSON.parse(data) : data;
       applySnapshot(root);
       setStatus("已更新 · " + (D.className || S.className) + " · " + (S.mode === "lan" ? "局域网" : "云端"), true);
     }).catch(function (err) {
+      failed = true;
+      S.errorStreak = (S.errorStreak || 0) + 1;
+      S.nextAt = Date.now() + Math.min(60000, 10000 * Math.pow(2, S.errorStreak - 1));
       if (err && err.code === 401) {
         if (S.mode === "lan") { setStatus("登录已过期，请重新登录", false); logout(); }
         else setStatus("本机已失效，请重新登录", false);
       } else {
         setStatus("连接失败：" + ((err && err.message) || "网络异常"), false);
       }
-    }).then(function () { S.busy = false; });
+    }).then(function () {
+      if (!failed) {
+        S.errorStreak = 0;
+        S.nextAt = 0;
+      }
+      S.busy = false;
+      // 云端模式下保持长连接；拉取期间有推送到达就补跑一次
+      if (!failed && S.mode === "cloud") ensureStream();
+      if (stream.pending) {
+        stream.pending = false;
+        tick();
+      }
+    });
   }
 
   function keyFor() {
@@ -765,10 +910,14 @@
   setInterval(function () {
     if (document.hidden) return;
     if (!S.classId) return;
+    if (S.nextAt && Date.now() < S.nextAt) return;
+    // 推送长连接在线时只做 60 秒兜底（家长端没有绑定收件箱）
+    if (stream.live && Date.now() - stream.lastTick < 60000) return;
     tick();
-  }, 5000);
+  }, 10000);
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) tick();
+    if (!document.hidden) { tick(); ensureStream(); }
+    else stopStream();
   });
 })();
 </script>

@@ -39,8 +39,10 @@ SETTINGS_FILE = cloud_relay.SETTINGS_FILE
 STATUS_FILE = cloud_relay.APP_DIR / "cloud_status.json"
 
 TICK = 2.0
-ACTIONS_POLL_GAP = 4.0
-PHONES_REFRESH_GAP = 10.0
+# 手机 -> 电脑的指令轮询：8 秒一次足够，降低后端请求量
+ACTIONS_POLL_GAP = 8.0
+# 已绑定手机列表 30 秒刷新一次即可
+PHONES_REFRESH_GAP = 30.0
 PUBLISH_MIN_GAP = 10.0
 RELAY_FALLBACK_AFTER = 20.0
 

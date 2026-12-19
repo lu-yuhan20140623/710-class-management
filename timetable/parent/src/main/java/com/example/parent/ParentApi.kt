@@ -64,6 +64,14 @@ object ParentStore {
 
 class ParentHttpError(val code: Int, message: String) : Exception(message)
 
+/** 云端快照拉取结果：unchanged=true 表示服务端判定内容没变，没有下载密文。 */
+class SnapshotResult(
+    val payload: JSONObject? = null,
+    val unchanged: Boolean = false,
+    val updatedAt: Long = 0L,
+    val etag: String = "",
+)
+
 /** 家长端网络：云端（加密快照）与教室局域网（token）两种通道。 */
 object ParentApi {
     // 与电脑端完全一致的 RFC 3526 group 14
@@ -124,6 +132,14 @@ object ParentApi {
             "/api/parent/students?class_id=" + enc(classId), null, false,
         ).optJSONArray("students") ?: JSONArray()
 
+    /** 快照推送地址：只有云端模式才有；事件里只有版本号，内容仍靠条件拉取。 */
+    fun streamUrl(ctx: Context): String? {
+        if (ParentStore.mode(ctx) == "lan") return null
+        val pcId = ParentStore.pcId(ctx)
+        if (pcId.isBlank()) return null
+        return cloudBase(ctx) + "/api/pc/" + enc(pcId) + "/stream"
+    }
+
     /** 云端登录：班级 ID + 学生 + 密钥；每个密钥只能绑一台设备。 */
     fun loginCloud(ctx: Context, classId: String, sid: String, key: String): JSONObject {
         val body = JSONObject()
@@ -144,20 +160,42 @@ object ParentApi {
     }
 
     /** 拉一次快照：云端解密，局域网直接拿过滤后的 JSON。 */
-    fun snapshot(ctx: Context): JSONObject? {
+    fun snapshot(ctx: Context, since: Long = 0L, etag: String = ""): SnapshotResult {
         if (ParentStore.mode(ctx) == "lan") {
             val token = ParentStore.token(ctx)
             val base = ParentStore.lanBase(ctx)
-            if (token.isBlank() || base.isBlank()) return null
-            return request(ctx, "GET", base, "/api/parent/snapshot?token=" + enc(token), null, false)
+            if (token.isBlank() || base.isBlank()) return SnapshotResult()
+            return SnapshotResult(payload = request(
+                ctx, "GET", base, "/api/parent/snapshot?token=" + enc(token), null, false
+            ))
         }
         val pcId = ParentStore.pcId(ctx)
-        if (pcId.isBlank()) return null
-        val res = request(ctx, "GET", cloudBase(ctx), "/api/pc/" + enc(pcId) + "/snapshot", null, true)
-        if (!res.optBoolean("exists")) return null
+        if (pcId.isBlank()) return SnapshotResult()
+        val query = if (since > 0L) {
+            "?since=$since&etag=" + enc(etag)
+        } else {
+            ""
+        }
+        val res = request(
+            ctx, "GET", cloudBase(ctx),
+            "/api/pc/" + enc(pcId) + "/snapshot" + query, null, true
+        )
+        if (!res.optBoolean("exists")) return SnapshotResult()
+        if (!res.optBoolean("changed", true)) {
+            // 未变化：只更新版本号，不解密
+            return SnapshotResult(
+                unchanged = true,
+                updatedAt = res.optLong("updatedAt", since),
+                etag = res.optString("etag", etag),
+            )
+        }
         val pub = ParentStore.pcPub(ctx)
-        if (pub.isBlank()) return null
+        if (pub.isBlank()) return SnapshotResult()
         val key = RelayCrypto.deriveKey(BigInteger(pub, 16), ParentStore.priv(ctx), P)
-        return JSONObject(RelayCrypto.decrypt(key, res.getString("cipher")))
+        return SnapshotResult(
+            payload = JSONObject(RelayCrypto.decrypt(key, res.getString("cipher"))),
+            updatedAt = res.optLong("updatedAt", System.currentTimeMillis()),
+            etag = res.optString("etag"),
+        )
     }
 }

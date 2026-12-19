@@ -180,9 +180,12 @@ class ApiClient(
                     "CBF6955817183995497CEA956AE515D2261898FA051015728E5A8AACAA68FF" +
                     "FFFFFFFFFFFFFF", 16)
 
-        // 上一次请求一结束就发下一次，只留极小间隔；失败才退避
-        private const val IDLE_GAP_MS = 600L
+        // 快照未变化时服务端只回一个小包；5 秒一轮足够及时，退到后台时 onStop 会停掉
+        private const val IDLE_GAP_MS = 5000L
+        // 推送长连接在线时只保留 30 秒兜底轮询（变化由服务端即时推来）
+        private const val STREAM_GAP_MS = 30_000L
         private const val ERROR_GAP_MS = 5000L
+        private const val MAX_ERROR_GAP_MS = 60_000L
         private const val ROLE_REFRESH_GAP = 60_000L
 
         class HttpError(val code: Int, message: String) : Exception(message)
@@ -386,11 +389,20 @@ class ApiClient(
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
     private var thread: Thread? = null
+    // 快照推送长连接：收到事件只是唤醒轮询线程立即拉一次
+    private var streamThread: Thread? = null
+    private var streamConn: HttpURLConnection? = null
+    @Volatile private var streamGen = 0
+    @Volatile private var streamOnline = false
     private var lastStatus = ""
     private val pendingDecisions = ArrayList<JSONObject>()
     private var lastRolePc = ""
     private var lastRoleAt = 0L
     private var lastTeacherPoll = 0L
+    // 上一次拿到的快照版本：带 since/etag 请求，服务端未变化时不再下发整份密文
+    @Volatile private var lastSnapAt = 0L
+    private var lastSnapEtag = ""
+    private var errorStreak = 0
     // 已经弹过窗的绑定申请：手机没点之前不重复弹
     private val shownRequests = HashSet<String>()
 
@@ -402,11 +414,21 @@ class ApiClient(
             isDaemon = true
             start()
         }
+        streamThread = Thread({ streamLoop(++streamGen) }, "api-cloud-stream").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     fun stop() {
         running = false
+        streamGen++
+        thread?.interrupt()
         thread = null
+        streamThread?.interrupt()
+        streamThread = null
+        try { streamConn?.disconnect() } catch (_: Exception) {}
+        streamConn = null
     }
 
     fun enqueueDecision(id: String, approve: Boolean) {
@@ -414,6 +436,93 @@ class ApiClient(
             pendingDecisions.add(JSONObject().put("id", id).put("approve", approve))
         }
         thread?.interrupt()
+    }
+
+    /**
+     * 长连接：电脑端一上传，服务端立刻推一条事件，这里把轮询线程叫醒立即拉取，
+     * 变化 1 秒内就能看到。断线（服务端重启、网络切换）按 1s→2s→…→15s 退避重连，
+     * 重连时带 since 补拉，断线期间的变化不会丢。
+     */
+    private fun streamLoop(gen: Int) {
+        var backoff = 1000L
+        while (alive(gen)) {
+            val pcId = ApiStore.activeId(ctx)
+            if (pcId.isBlank() || ApiStore.deviceId(ctx).isBlank()) {
+                if (!sleepQuiet(3000, gen)) return
+                continue
+            }
+            var conn: HttpURLConnection? = null
+            var online = false
+            try {
+                val query = if (lastSnapAt > 0L) "?since=$lastSnapAt" else ""
+                conn = URL(ApiStore.base(ctx) + "/api/pc/$pcId/stream$query")
+                    .openConnection() as HttpURLConnection
+                streamConn = conn
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 6000
+                // 服务端 20 秒一次心跳，120 秒都没数据说明连接已死
+                conn.readTimeout = 120_000
+                conn.setRequestProperty("X-Device-Id", ApiStore.deviceId(ctx))
+                conn.setRequestProperty("Authorization", "Bearer " + ApiStore.secret(ctx))
+                conn.setRequestProperty("Accept", "text/event-stream")
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    // 未授权/被解绑：交给轮询线程提示，过一会儿再试
+                    if (!sleepQuiet(15_000, gen)) return
+                    continue
+                }
+                online = true
+                streamOnline = true
+                backoff = 1000L
+                val reader = conn.inputStream.bufferedReader()
+                val data = StringBuilder()
+                while (alive(gen)) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) {
+                        if (data.isNotEmpty()) {
+                            onStreamEvent(data.toString())
+                            data.setLength(0)
+                        }
+                    } else if (line.startsWith("data:")) {
+                        data.append(line.substring(5).trim())
+                    }
+                    // 冒号开头的是心跳注释，忽略即可
+                }
+            } catch (_: Exception) {
+                // 断线：下面统一退避重连
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
+                streamConn = null
+                streamOnline = false
+            }
+            if (!alive(gen)) return
+            val wait = if (online) 500L else backoff
+            if (!sleepQuiet(wait + (0..800).random(), gen)) return
+            if (!online) backoff = (backoff * 2).coerceAtMost(15_000L)
+        }
+    }
+
+    private fun onStreamEvent(text: String) {
+        val msg = try { JSONObject(text) } catch (_: Exception) { return }
+        if (msg.optBoolean("hello")) return
+        val phoneId = msg.optString("phoneId")
+        if (phoneId.isNotEmpty() && phoneId != ApiStore.deviceId(ctx)) return
+        val at = msg.optLong("updatedAt", 0L)
+        // 版本号不比本地新就不用跑一轮
+        if (at > 0L && at <= lastSnapAt) return
+        thread?.interrupt()
+    }
+
+    private fun alive(gen: Int): Boolean = running && gen == streamGen
+
+    /** 可被 stop() 打断的等待；返回 false 表示已经停止。 */
+    private fun sleepQuiet(ms: Long, gen: Int): Boolean {
+        return try {
+            Thread.sleep(ms)
+            alive(gen)
+        } catch (_: InterruptedException) {
+            alive(gen)
+        }
     }
 
     private fun status(text: String, ok: Boolean) {
@@ -449,11 +558,20 @@ class ApiClient(
                 ok = false
                 status("官网云端不可达：${e.message ?: e.javaClass.simpleName}", false)
             }
-            // 请求完成即进入下一轮，不再固定等 8 秒
+            // 成功：5 秒一轮；连续失败：5s→10s→20s→40s→60s 指数退避
             val spent = System.currentTimeMillis() - started
-            val gap = if (ok) IDLE_GAP_MS else ERROR_GAP_MS
+            if (ok) {
+                errorStreak = 0
+            } else {
+                errorStreak = (errorStreak + 1).coerceAtMost(4)
+            }
+            val gap = when {
+                !ok -> (ERROR_GAP_MS shl errorStreak).coerceAtMost(MAX_ERROR_GAP_MS)
+                streamOnline -> STREAM_GAP_MS
+                else -> IDLE_GAP_MS
+            }
             try {
-                Thread.sleep((gap - spent).coerceAtLeast(0))
+                Thread.sleep((gap - spent).coerceAtLeast(1000L))
             } catch (_: InterruptedException) {
             }
         }
@@ -490,17 +608,29 @@ class ApiClient(
             BigInteger(pc.pub, 16), ApiStore.priv(ctx), P
         )
 
-        val res = request(ctx, "GET", "/api/pc/$pcId/snapshot")
-        if (res.optBoolean("exists")) {
+        val query = if (lastSnapAt > 0L) {
+            "?since=$lastSnapAt&etag=" +
+                java.net.URLEncoder.encode(lastSnapEtag, "UTF-8")
+        } else {
+            ""
+        }
+        val res = request(ctx, "GET", "/api/pc/$pcId/snapshot$query")
+        if (!res.optBoolean("exists")) {
+            status("官网云端 · 等待电脑上传…", false)
+        } else if (!res.optBoolean("changed", true)) {
+            // 未变化：服务端只回了 updatedAt/etag，不下载、不解密
+            lastSnapAt = res.optLong("updatedAt", lastSnapAt)
+            status("官网云端 · 已连接", true)
+        } else {
             try {
                 val json = JSONObject(RelayCrypto.decrypt(k, res.getString("cipher")))
+                lastSnapAt = res.optLong("updatedAt", System.currentTimeMillis())
+                lastSnapEtag = res.optString("etag")
                 if (running) handler.post { onSnapshot(json) }
                 status("官网云端 · 已连接", true)
             } catch (_: Exception) {
                 status("官网云端 · 等待电脑端刷新…", false)
             }
-        } else {
-            status("官网云端 · 等待电脑上传…", false)
         }
 
         flushDecisions(pcId, k)

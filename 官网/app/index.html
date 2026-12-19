@@ -244,7 +244,14 @@
     membership: null,
     queue: [],
     keyCache: { pub: "", key: null },
-    busy: false
+    busy: false,
+    // 条件拉取：带上次版本号，服务端未变化时只回一个小包
+    snapAt: 0,
+    snapEtag: "",
+    inboxAt: 0,
+    memberAt: 0,
+    errorStreak: 0,
+    nextAt: 0
   };
 
   // 3.0.0：初中预设科目，班主任也可以自己输入
@@ -378,16 +385,27 @@
     if (S.busy) return;
     S.busy = true;
     var currentPc = null;
+    var failed = false;
     Promise.resolve()
       .then(ensureDevice)
-      .then(function () { return api("GET", "/api/pair/inbox"); })
-      .then(function (inbox) {
-        (inbox.requests || []).forEach(function (item) {
-          if (!item || !item.requestId) return;
-          if (S.shownBind.has(item.requestId) || S.answeredBind.has(item.requestId)) return;
-          S.shownBind.add(item.requestId);
-          askBind(item);
+      .then(function () {
+        // 绑定收件箱：已绑定后 30 秒看一次就够，避免每轮都发请求
+        if (S.active && Date.now() - S.inboxAt < 30000) return null;
+        S.inboxAt = Date.now();
+        return api("GET", "/api/pair/inbox").then(function (inbox) {
+          (inbox.requests || []).forEach(function (item) {
+            if (!item || !item.requestId) return;
+            if (S.shownBind.has(item.requestId) || S.answeredBind.has(item.requestId)) return;
+            S.shownBind.add(item.requestId);
+            askBind(item);
+          });
+          return null;
         });
+      })
+      .then(function () {
+        // 班级/身份信息 60 秒刷新一次即可
+        if (S.active && Date.now() - S.memberAt < 60000) return null;
+        S.memberAt = Date.now();
         return refreshMembership();
       })
       .then(function () {
@@ -406,29 +424,48 @@
         }
         currentPc = pc;
         return keyFor(pc).then(function (key) {
-          return api("GET", "/api/pc/" + encodeURIComponent(pc.id) + "/snapshot")
+          var snapPath = "/api/pc/" + encodeURIComponent(pc.id) + "/snapshot";
+          if (S.snapAt) {
+            snapPath += "?since=" + S.snapAt +
+              "&etag=" + encodeURIComponent(S.snapEtag || "");
+          }
+          return api("GET", snapPath)
             .then(function (snap) {
               if (!snap.exists) {
                 setStatus("云端 · 等待电脑上传…", false);
                 return null;
               }
+              if (snap.changed === false) {
+                // 未变化：服务端只回了版本号，不下载、不解密
+                S.snapAt = snap.updatedAt || S.snapAt;
+                S.snapEtag = snap.etag || S.snapEtag;
+                setStatus("已连接 · " + D.className + " · 云端", true);
+                return null;
+              }
               return C.decryptText(key, snap.cipher).then(function (plain) {
+                S.snapAt = snap.updatedAt || Date.now();
+                S.snapEtag = snap.etag || "";
                 applySnapshot(JSON.parse(plain));
                 setStatus("已连接 · " + D.className + " · 云端", true);
               }).catch(function () {
                 setStatus("云端 · 等待电脑端刷新…", false);
               });
             })
-            .then(function () { return flushDecisions(pc.id, key); });
+            .then(function () { return flushDecisions(pc.id, key); })
+            .then(function () { ensureStream(); });
         });
       })
       .catch(function (err) {
+        failed = true;
+        S.errorStreak = (S.errorStreak || 0) + 1;
+        S.nextAt = Date.now() + Math.min(60000, 8000 * Math.pow(2, S.errorStreak - 1));
         if (err && err.code === 401) {
           S.deviceId = "";
           S.secret = "";
           persistDevice();
           setStatus("云端身份失效，正在重新注册…", false);
         } else if (err && err.code === 403) {
+          stopStream();
           var joined = S.membership &&
             (S.membership.isHead || S.membership.memberRole === "teacher" || S.membership.memberRole === "legacy");
           if (joined) {
@@ -442,7 +479,18 @@
           setStatus("云端不可达：" + ((err && err.message) || "网络错误"), false);
         }
       })
-      .then(function () { S.busy = false; });
+      .then(function () {
+        if (!failed) {
+          S.errorStreak = 0;
+          S.nextAt = 0;
+        }
+        S.busy = false;
+        // 拉取过程中有推送到达：补跑一次，避免漏掉这次变化
+        if (stream.pending) {
+          stream.pending = false;
+          tick();
+        }
+      });
   }
 
   function flushDecisions(pcId, key) {
@@ -455,6 +503,111 @@
       S.queue = S.queue.filter(function (d) { return list.indexOf(d) < 0; });
       return null;
     });
+  }
+
+  // ---------------- 快照推送（SSE） ----------------
+  // EventSource 不能自定义鉴权头，这里用 fetch + ReadableStream 自己解析事件。
+  // 事件里只有版本号，收到后本地落后才条件拉取一次：省流量，又能 1 秒内看到变化。
+  var stream = { ctrl: null, key: "", live: false, retry: 0, timer: 0, pending: false };
+
+  function stopStream() {
+    if (stream.timer) { clearTimeout(stream.timer); stream.timer = 0; }
+    if (stream.ctrl) { try { stream.ctrl.abort(); } catch (e) {} stream.ctrl = null; }
+    stream.key = "";
+    stream.live = false;
+  }
+
+  function ensureStream() {
+    var pc = S.pcs.filter(function (p) { return p.id === S.active; })[0];
+    if (document.hidden || !S.active || !pc || !pc.pub || !S.deviceId || !S.secret) {
+      stopStream();
+      return;
+    }
+    var key = pc.id + "|" + S.deviceId;
+    if (stream.ctrl && stream.key === key) return;
+    stopStream();
+    connectStream(pc.id, key);
+  }
+
+  function connectStream(pcId, key) {
+    var ctrl = window.AbortController ? new AbortController() : null;
+    stream.ctrl = ctrl;
+    stream.key = key;
+    var url = baseUrl() + "/api/pc/" + encodeURIComponent(pcId) + "/stream";
+    if (S.snapAt) url += "?since=" + S.snapAt;
+    fetch(url, {
+      headers: {
+        "X-Device-Id": S.deviceId,
+        "Authorization": "Bearer " + S.secret,
+        Accept: "text/event-stream"
+      },
+      cache: "no-store",
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (res) {
+      if (!res.ok || !res.body || !res.body.getReader) {
+        // 未授权/被解绑交给常规轮询提示，不再重连
+        if (res.status === 401 || res.status === 403) { stopStream(); return null; }
+        retryStream();
+        return null;
+      }
+      stream.live = true;
+      stream.retry = 0;
+      return pumpStream(res.body.getReader());
+    }).catch(function () {
+      retryStream();
+    });
+  }
+
+  function pumpStream(reader) {
+    var decoder = new TextDecoder();
+    var buffer = "";
+    function step() {
+      return reader.read().then(function (chunk) {
+        if (chunk.done) { retryStream(); return null; }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        var idx;
+        // 事件之间以空行分隔
+        while ((idx = buffer.indexOf("\n\n")) >= 0) {
+          var frame = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          handleStreamFrame(frame);
+        }
+        return step();
+      }).catch(function () {
+        retryStream();
+      });
+    }
+    return step();
+  }
+
+  function handleStreamFrame(frame) {
+    var data = "";
+    frame.split(/\r?\n/).forEach(function (line) {
+      if (line.indexOf("data:") === 0) data += line.slice(5).trim();
+    });
+    if (!data) return;
+    var msg;
+    try { msg = JSON.parse(data); } catch (e) { return; }
+    if (!msg || msg.hello) return;
+    if (msg.phoneId && msg.phoneId !== S.deviceId) return;
+    if (msg.updatedAt && S.snapAt && Number(msg.updatedAt) <= Number(S.snapAt)) return;
+    if (S.busy) { stream.pending = true; return; }
+    S.nextAt = 0;
+    tick();
+  }
+
+  function retryStream() {
+    stream.live = false;
+    stream.ctrl = null;
+    stream.key = "";
+    if (document.hidden || stream.timer) return;
+    stream.retry = Math.min((stream.retry || 0) + 1, 5);
+    var delay = Math.min(15000, 1000 * Math.pow(2, stream.retry - 1));
+    delay += Math.floor(Math.random() * 800);
+    stream.timer = setTimeout(function () {
+      stream.timer = 0;
+      ensureStream();
+    }, delay);
   }
 
   // ---------------- 绑定与确认 ----------------
@@ -2076,10 +2229,14 @@
   setTimeout(maybeShowGuide, 6000);
   setInterval(function () {
     if (document.hidden) return;
+    if (S.nextAt && Date.now() < S.nextAt) return;
+    // 推送长连接在线时：变化由事件即时触发，这里只做 30 秒兜底与绑定收件箱刷新
+    if (stream.live && Date.now() - S.inboxAt < 30000) return;
     tick();
-  }, 4000);
+  }, 8000);
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) tick();
+    if (!document.hidden) { tick(); ensureStream(); }
+    else stopStream();
   });
 })();
 </script>
