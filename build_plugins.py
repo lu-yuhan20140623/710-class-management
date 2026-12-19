@@ -2,6 +2,7 @@
 
 用法：
     python build_plugins.py            # 闭源插件优先 Nuitka 编译，失败回退 .pyc
+    python build_plugins.py functionapp  # 只重建指定插件，其余沿用旧清单条目
     python build_plugins.py --nuitka   # 强制要求 Nuitka（未安装则报错）
     python build_plugins.py --source   # 闭源插件也直接打包 .py（仅本地调试，勿发布）
 
@@ -37,6 +38,7 @@ MARKET_IDS = [
     "universe_geo",
     "class_timer",
     "weekly_digest",
+    "functionapp",
 ]
 
 FORCE_NUITKA = "--nuitka" in sys.argv
@@ -138,14 +140,30 @@ def build_package(plugin_id: str) -> dict:
     package = PACKAGE_DIR / f"{plugin_id}-{version}.zip"
     package_dir = source.parent if source.parent.name == plugin_id else None
 
-    if package_dir and (is_open or SOURCE_MODE):
-        # 目录插件：整包压缩，保留 id/plugin.py + 资源文件
+    if package_dir:
+        # 目录插件：整包压缩；闭源目录额外排除明文源码与加密打包脚本
+        if (package_dir / "_encrypt.py").is_file() and not SOURCE_MODE:
+            result = subprocess.run(
+                [sys.executable, str(package_dir / "_encrypt.py")],
+                cwd=str(package_dir), capture_output=True, text=True,
+            )
+            if result.returncode != 0:
+                detail = (result.stderr or result.stdout or "").strip().splitlines()
+                raise RuntimeError("加密打包失败：" + (detail[-1] if detail else "未知错误"))
+            print("  [加密] 已重新生成密文模块")
+        skip_dirs = {"__pycache__"}
+        skip_files = set()
+        if not is_open and not SOURCE_MODE:
+            skip_dirs.add("src")
+            skip_files.add("_encrypt.py")
         with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as zf:
             for file in sorted(package_dir.rglob("*")):
-                if not file.is_file() or "__pycache__" in file.parts:
+                if not file.is_file():
                     continue
-                arc = f"{plugin_id}/{file.relative_to(package_dir).as_posix()}"
-                zf.write(file, arc)
+                rel = file.relative_to(package_dir)
+                if skip_dirs.intersection(rel.parts) or rel.name in skip_files:
+                    continue
+                zf.write(file, f"{plugin_id}/{rel.as_posix()}")
         arcname = f"{plugin_id}/"
     elif is_open or SOURCE_MODE:
         artifact = source
@@ -160,7 +178,7 @@ def build_package(plugin_id: str) -> dict:
             artifact = compile_with_bytecode(source, plugin_id)
         arcname = artifact.name
 
-    if not package_dir or not (is_open or SOURCE_MODE):
+    if not package_dir:
         with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.write(artifact, arcname)
 
@@ -191,25 +209,31 @@ def build_package(plugin_id: str) -> dict:
 
 def main():
     shutil.rmtree(BUILD_DIR, ignore_errors=True)
-    items = []
-    for plugin_id in MARKET_IDS:
+    targets = [arg for arg in sys.argv[1:] if not arg.startswith("--")] or MARKET_IDS
+    built = {}
+    for plugin_id in targets:
         try:
-            items.append(build_package(plugin_id))
+            built[plugin_id] = build_package(plugin_id)
         except Exception as exc:
             print(f"[失败] {plugin_id}：{exc}")
 
-    # Android 插件由 gradle 单独打包，重新生成清单时保留已有条目
+    # 未参与本次构建的插件（Android 插件由 gradle 单独打包）沿用旧清单条目
+    previous = {}
     if MARKET_FILE.exists():
         try:
             previous = json.loads(MARKET_FILE.read_text(encoding="utf-8"))
         except Exception:
             previous = {}
-        built = {item["id"] for item in items}
-        for item in previous.get("plugins", []):
-            platforms = [str(p).lower() for p in item.get("platforms") or []]
-            if item.get("id") and item["id"] not in built and "android" in platforms:
-                items.append(item)
-                print(f"[保留] {item['id']} v{item.get('version')}（Android 插件）")
+    items = []
+    for item in previous.get("plugins", []):
+        plugin_id = item.get("id")
+        if not plugin_id:
+            continue
+        if plugin_id in built:
+            items.append(built.pop(plugin_id))
+        else:
+            items.append(item)
+    items.extend(built.values())
 
     market = {
         "schema": 1,
