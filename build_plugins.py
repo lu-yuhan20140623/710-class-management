@@ -78,6 +78,16 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def normalize_platforms(manifest: dict) -> list[str]:
+    """插件支持的平台，缺省为 Windows；Android 插件由 gradle 单独打包。"""
+    raw = manifest.get("platforms")
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list) or not raw:
+        raw = ["windows"]
+    return [str(p).strip().lower() for p in raw if str(p).strip()]
+
+
 def compile_with_nuitka(source: Path, plugin_id: str) -> Path | None:
     """用 Nuitka 编译成扩展模块（.pyd），源码不随包分发。"""
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
@@ -167,6 +177,7 @@ def build_package(plugin_id: str) -> dict:
         "homepage": manifest.get("homepage", ""),
         "open_source": manifest.get("open_source", "") if is_open else "",
         "open": is_open,
+        "platforms": normalize_platforms(manifest),
         "min_app_version": str(manifest.get("min_app_version") or "2.5.0"),
         "package": f"packages/{package.name}",
         "sha256": sha256_file(package),
@@ -186,6 +197,19 @@ def main():
             items.append(build_package(plugin_id))
         except Exception as exc:
             print(f"[失败] {plugin_id}：{exc}")
+
+    # Android 插件由 gradle 单独打包，重新生成清单时保留已有条目
+    if MARKET_FILE.exists():
+        try:
+            previous = json.loads(MARKET_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            previous = {}
+        built = {item["id"] for item in items}
+        for item in previous.get("plugins", []):
+            platforms = [str(p).lower() for p in item.get("platforms") or []]
+            if item.get("id") and item["id"] not in built and "android" in platforms:
+                items.append(item)
+                print(f"[保留] {item['id']} v{item.get('version')}（Android 插件）")
 
     market = {
         "schema": 1,

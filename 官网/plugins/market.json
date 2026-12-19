@@ -1,7 +1,34 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-16 20:34:31",
+  "updated_at": "2026-12-19 17:26:00",
   "plugins": [
+    {
+      "id": "android_quick_call",
+      "name": "快捷点名（Android 一体机）",
+      "version": "1.0.0",
+      "api_version": 1,
+      "description": "一体机 DEX 插件示例：主菜单、积分菜单与悬浮球快捷点名，支持事件总线与插件数据 API",
+      "author": "710",
+      "category": "课堂",
+      "tags": [
+        "Android",
+        "一体机",
+        "快捷点名",
+        "DEX 插件"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "timetable/sample-plugin",
+      "open": true,
+      "platforms": [
+        "android"
+      ],
+      "min_app_version": "1.2.0",
+      "package": "packages/android_quick_call-1.0.0.apk",
+      "sha256": "4c4bddc3ca07cc6fede12389d9b4120402fc366f781952fc44e42f22eae2aec0",
+      "size": 635864,
+      "artifact": "Entry.class"
+    },
     {
       "id": "time_table_editor",
       "name": "时间表 / 课表编辑",
@@ -21,6 +48,9 @@
       "homepage": "",
       "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/time_table_editor.py",
       "open": true,
+      "platforms": [
+        "windows"
+      ],
       "min_app_version": "3.2.0",
       "package": "packages/time_table_editor-2.1.1.zip",
       "sha256": "5247a9cd89cff31965632ba840fcd760c388a8e9561a4aac5c5489f9a47dc75b",
@@ -46,6 +76,9 @@
       "homepage": "https://relativity-sandbox.pages.dev/",
       "open_source": "https://github.com/lu-yuhan20140623/relativity-sandbox/",
       "open": true,
+      "platforms": [
+        "windows"
+      ],
       "min_app_version": "2.5.0",
       "package": "packages/universe_geo-1.1.0.zip",
       "sha256": "3964adf293ff66b75905d973aeb48468ffc0a974305b73222959e8c44faffb6d",
@@ -69,6 +102,9 @@
       "homepage": "",
       "open_source": "",
       "open": false,
+      "platforms": [
+        "windows"
+      ],
       "min_app_version": "2.5.0",
       "package": "packages/class_timer-1.0.0.zip",
       "sha256": "f657f4133840859d3cd446eda56f3d87efe3f1065e39f75811490789cb4d8799",
@@ -93,6 +129,9 @@
       "homepage": "",
       "open_source": "",
       "open": false,
+      "platforms": [
+        "windows"
+      ],
       "min_app_version": "2.5.0",
       "package": "packages/weekly_digest-1.0.0.zip",
       "sha256": "46884f5d03167860a14a1884ab140f7854cce8a11cc3a28436a10f44da02e887",
