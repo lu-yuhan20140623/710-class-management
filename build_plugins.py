@@ -154,8 +154,8 @@ def build_package(plugin_id: str) -> dict:
         skip_dirs = {"__pycache__"}
         skip_files = set()
         if not is_open and not SOURCE_MODE:
-            skip_dirs.add("src")
-            skip_files.add("_encrypt.py")
+            skip_dirs.update({"src", "build"})
+            skip_files.update({"_encrypt.py", "_build_runtime.py"})
         with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as zf:
             for file in sorted(package_dir.rglob("*")):
                 if not file.is_file():
