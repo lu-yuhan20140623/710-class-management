@@ -151,6 +151,7 @@ archive_state.json
 .archive.lock
 积分记录.xlsx
 卫生记录.xlsx
+周次汇总.xlsx
 boot_state.json
 settings.json
 relay_secret.json
@@ -188,6 +189,9 @@ patch_*.zip
 timetable.zip
 plugin_package.zip
 *.apk
+# Android 一体机端内置插件与官网可下载插件包（体积较小，需随仓库发布）
+!timetable/teacher/src/main/assets/sample_plugin.apk
+!官网/plugins/packages/android_quick_call-1.0.0.apk
 
 # 身份数据（含教师手机号、学生与值日生密钥）
 roles.json
@@ -231,3 +235,6 @@ private713/
 
 # 局域网授权设备名单（本机运行数据）
 lan_devices.json
+
+# 函数绘图运行环境分片（托管在 Gitee Release，勿提交）
+官网/plugins/packages/functionapp_runtime/
