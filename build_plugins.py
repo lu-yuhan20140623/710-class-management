@@ -38,6 +38,7 @@ MARKET_IDS = [
     "universe_geo",
     "class_timer",
     "weekly_digest",
+    "week_summary",
     "functionapp",
 ]
 
