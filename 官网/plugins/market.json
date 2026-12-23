@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-23 19:19:31",
+  "updated_at": "2026-12-23 19:49:32",
   "plugins": [
     {
       "id": "android_quick_call",
@@ -141,9 +141,9 @@
     {
       "id": "functionapp",
       "name": "函数绘图",
-      "version": "2.2.2",
+      "version": "2.3.0",
       "api_version": 1,
-      "description": "一元函数表达式输入、2D/3D 绘图、求导与积分计算（内置运行环境，无需本机装 Python）",
+      "description": "一元函数表达式输入、2D/3D 绘图、求导与积分计算（仅使用插件内置运行环境）",
       "author": "710",
       "category": "工具",
       "tags": [
@@ -160,9 +160,9 @@
         "windows"
       ],
       "min_app_version": "2.5.0",
-      "package": "packages/functionapp-2.2.2.zip",
-      "sha256": "c6570e16253f9c26eb1c75b80765b0b640c1de50393a53fde750695996c0903c",
-      "size": 424491,
+      "package": "packages/functionapp-2.3.0.zip",
+      "sha256": "27ef0292904937084b531df97d9ec9567ade7261a68813a29983cde40d92e1f7",
+      "size": 424278,
       "artifact": "functionapp/"
     },
     {
