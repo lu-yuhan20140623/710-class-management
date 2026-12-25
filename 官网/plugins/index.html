@@ -80,6 +80,8 @@
   footer{border-top:1px solid var(--line);padding:26px 0;font-size:13px;color:var(--dim)}
   footer .wrap{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
   .hint{margin:16px 0 0;font-size:13px;color:var(--dim);line-height:1.7}
+  .cta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:20px 0 0}
+  .cta-note{font-size:12.5px;color:var(--dim)}
   @media(max-width:640px){h1{font-size:27px}.grid{grid-template-columns:1fr}
     .platform-bar{display:flex;width:100%}.seg{flex:1;padding:8px 10px}}
 </style>
@@ -91,6 +93,8 @@
     <b>课程表</b><span class="sub">PLUGIN MARKET</span>
     <span class="spacer"></span>
     <a class="link" href="/">官网首页</a>
+    <a class="link" href="/suggest.html">产品建议</a>
+    <a class="link" href="submit.html">开发者中心</a>
     <a class="link" href="/bug.html">Bug 反馈</a>
     <a class="link" href="https://gitee.com/lu-yuhan20140623/710" target="_blank" rel="noreferrer">Gitee</a>
   </div>
@@ -105,6 +109,13 @@
     <button class="seg on" role="tab" data-platform="全部">全部</button>
     <button class="seg" role="tab" data-platform="windows">Windows</button>
     <button class="seg" role="tab" data-platform="android">Android</button>
+    <button class="seg" role="tab" data-platform="web">网页</button>
+  </div>
+
+  <div class="cta">
+    <a class="btn primary" href="submit.html">投稿插件</a>
+    <a class="btn" href="agreement.html">投放规则</a>
+    <span class="cta-note">第三方插件需开发者手机号绑定 + 实名认证，并通过平台审核后才会公开展示</span>
   </div>
 
   <div class="toolbar" id="toolbar">
@@ -150,13 +161,25 @@
   function platformMatches(item, target){
     if(target === '全部') return true;
     var list = platformsOf(item);
-    return list.indexOf(target) >= 0 || list.indexOf('all') >= 0;
+    if(list.indexOf('all') >= 0) return true;
+    if(target === 'android'){
+      return list.some(function(p){ return p.indexOf('android') === 0; });
+    }
+    if(target === 'web') return list.indexOf('web') >= 0;
+    return list.indexOf(target) >= 0;
   }
 
   function platformBadges(item){
-    var names = {windows:'Windows', android:'Android', all:'全平台'};
-    return platformsOf(item).map(function(p){
-      var cls = p === 'android' ? 'android' : (p === 'all' ? '' : 'win');
+    var names = {
+      windows:'Windows', android:'安卓端', android_teacher:'安卓教师端',
+      android_parent:'安卓家长端', android_device:'一体机', web:'网页端', all:'全平台'
+    };
+    var list = platformsOf(item);
+    if(list.some(function(p){ return p.indexOf('android_') === 0; })){
+      list = list.filter(function(p){ return p !== 'android'; });
+    }
+    return list.map(function(p){
+      var cls = p.indexOf('android') === 0 ? 'android' : (p === 'web' ? '' : (p === 'all' ? '' : 'win'));
       return '<span class="pf ' + cls + '">' + esc(names[p] || p) + '</span>';
     }).join('');
   }
@@ -173,7 +196,9 @@
     grid.innerHTML = visible.map(function(item){
       var open = item.open;
       var isApk = /\.apk$/i.test(item.package || '');
-      var tags = (item.tags || []).map(function(tag){ return '<span class="tag">' + esc(tag) + '</span>'; }).join('');
+      var tagList = (item.tags || []).slice();
+      if(open && item.license) tagList = [item.license].concat(tagList);
+      var tags = tagList.map(function(tag){ return '<span class="tag">' + esc(tag) + '</span>'; }).join('');
       var source = item.open_source
         ? '<a class="btn" href="' + esc(item.open_source) + '" target="_blank" rel="noreferrer">开源仓库</a>' : '';
       var homepage = item.homepage
@@ -182,7 +207,9 @@
         '<div class="top"><h2>' + esc(item.name) + '</h2>' + platformBadges(item) +
         '<span class="badge ' + (open ? 'open">开源' : 'closed">闭源') + '</span></div>' +
         '<div class="meta"><span>v' + esc(item.version) + '</span><span>' + esc(item.category || '其他') +
-        '</span><span>' + esc(item.author || '710') + '</span></div>' +
+        '</span><span>' + esc(item.author || '710') + '</span>' +
+        (item.min_app_version ? '<span>需主程序 v' + esc(item.min_app_version) + '</span>' : '') +
+        '</div>' +
         '<p class="desc">' + esc(item.description) + '</p>' +
         '<div class="tags">' + tags + '</div>' +
         '<div class="actions">' +
@@ -191,9 +218,10 @@
         source + homepage + '</div></article>';
     }).join('');
     empty.hidden = visible.length > 0;
-    var tip = 'Windows 插件为 zip 包，可在电脑端「插件市场 → 离线安装」选择；Android 插件为 apk 包，可在一体机「插件」页面离线安装。';
-    if(platform === 'windows') tip = 'Windows 插件为 zip 包，可在电脑端「插件市场 → 离线安装」选择。';
-    if(platform === 'android') tip = 'Android 插件为 apk 包，可在一体机「插件」页面离线安装。';
+    var tip = 'Windows 插件为 zip 包，可在电脑端「插件市场 → 离线安装」选择；Android 插件为 apk 包，可在一体机「插件」页面离线安装。第三方插件由开发者独立提供。';
+    if(platform === 'windows') tip = 'Windows 插件为 zip 包，可在电脑端「插件市场 → 离线安装」选择。第三方插件由开发者独立提供。';
+    if(platform === 'android') tip = 'Android 插件为 apk 包，可在一体机「插件」页面离线安装。第三方插件由开发者独立提供。';
+    if(platform === 'web') tip = '网页端插件由开发者独立提供，具体接入方式以插件说明为准。';
     hint.textContent = '共 ' + items.length + ' 个插件，当前显示 ' + visible.length + ' 个。' + tip;
   }
 
@@ -221,7 +249,7 @@
   }
 
   function buildPlatformCounts(){
-    var labels = {windows:'Windows', android:'Android'};
+    var labels = {windows:'Windows', android:'Android', web:'网页'};
     Array.prototype.forEach.call(platformBar.querySelectorAll('.seg'), function(btn){
       var target = btn.dataset.platform;
       var count = items.filter(function(item){ return platformMatches(item, target); }).length;
@@ -248,7 +276,9 @@
     return res.json();
   }).then(function(data){
     items = (data.plugins || []).filter(function(item){ return item && item.id; });
-    updated.textContent = data.updated_at ? '清单更新：' + data.updated_at : '';
+    var updatedText = data.updated_at ? '清单更新：' + data.updated_at : '';
+    if(data.third_party_count) updatedText += ' · 第三方插件 ' + data.third_party_count + ' 个';
+    updated.textContent = updatedText;
     buildPlatformCounts(); buildCategories(); render();
   }).catch(function(err){
     hint.textContent = '插件清单加载失败：' + err.message + '。请刷新重试。';

@@ -117,6 +117,17 @@ def version_tuple(text: str) -> tuple:
 
 
 # ===================== 清单 =====================
+def supports_windows(item: dict) -> bool:
+    """清单可能含安卓端 / 网页端第三方插件，电脑端市场只展示支持 Windows 的条目。"""
+    platforms = item.get("platforms")
+    if isinstance(platforms, str):
+        platforms = [platforms]
+    if not platforms:
+        return True
+    names = {str(p).strip().lower() for p in platforms if p}
+    return not names or bool(names & {"windows", "all"})
+
+
 def fetch_market(timeout: float = 8.0) -> dict:
     """拉取清单；全部地址失败时回退本地缓存。"""
     last_error = ""
@@ -469,7 +480,8 @@ class MarketWindow:
                 kind, payload = self.queue.get_nowait()
                 if kind == "market":
                     self.items = [i for i in payload.get("plugins", [])
-                                  if isinstance(i, dict) and i.get("id")]
+                                  if isinstance(i, dict) and i.get("id")
+                                  and supports_windows(i)]
                     self.source = payload.get("_source", "")
                     offline = payload.get("_offline")
                     self._refresh_installed()
