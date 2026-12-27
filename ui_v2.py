@@ -121,10 +121,15 @@ class TeacherPage(tk.Canvas):
                 return
         for key, (x0, y0, x1, y1) in self._btn_rects.items():
             if x0 <= x <= x1 and y0 <= y <= y1:
-                {"score": self.ui._open_student_score,
-                 "hygiene": self.ui._open_hygiene,
-                 "settings": self.ui._open_settings,
-                 "more": self.ui._open_more_menu}.get(key, lambda: None)()
+                handlers = {"score": self.ui._open_student_score,
+                            "hygiene": self.ui._open_hygiene,
+                            "settings": self.ui._open_settings}
+                if key == "more":
+                    # 以「⋯」按钮左上角（屏幕坐标）为锚点，菜单向上展开贴在按钮上方
+                    self.ui._open_more_menu(anchor=(self.winfo_rootx() + x0,
+                                                    self.winfo_rooty() + y0))
+                else:
+                    handlers.get(key, lambda: None)()
                 return
 
     def render(self):
@@ -478,6 +483,7 @@ class ScheduleUIV2(ScheduleUI):
         self._cell_map = {}        # 兼容外部引用（旧网格已由 Canvas 绘制）
         self._debug_win = None
         self._menu_win = None
+        self._menu_anchor = None   # 最近一次点击的入口位置（屏幕坐标），菜单据此弹出
         self._plugin_vars = {}
         self._plugin_top_buttons = []
         self._status_text = ""
@@ -597,31 +603,58 @@ class ScheduleUIV2(ScheduleUI):
         mw, mh = max(s(280, k), menu.winfo_reqwidth()), menu.winfo_reqheight()
         from ui_theme import work_area
         wl, wt, wr, wb = work_area(self.root)
-        cx = self.root.winfo_rootx() + self.root.winfo_width() // 2
-        cy = self.root.winfo_rooty() + self.root.winfo_height() // 3
-        x = max(wl + 4, min(cx - mw // 2, wr - mw - 4))
-        y = max(wt + 4, min(cy, wb - mh - 4))
-        menu.geometry(f"{mw}x{mh}+{x}+{y}")
+        # 菜单贴着点击位置弹出；下方放不下就翻到点击点上方
+        ax = getattr(event, "x_root", None)
+        ay = getattr(event, "y_root", None)
+        if ax is None or ay is None:
+            ax = self.root.winfo_rootx() + self.root.winfo_width() // 2
+            ay = self.root.winfo_rooty() + self.root.winfo_height() // 3
+        x, y = ax + s(8, k), ay + s(8, k)
+        if y + mh > wb - 4:
+            y = ay - mh - s(8, k)
+        x = max(wl + 4, min(x, wr - mw - 4))
+        y = max(wt + 4, min(y, wb - mh - 4))
+        menu.geometry(f"{mw}x{mh}+{int(x)}+{int(y)}")
         menu.deiconify()
         menu.bind("<FocusOut>", lambda e: self._dismiss_menu())
         menu.focus_set()
 
-    def _popup_menu(self, build_fn):
-        """从窗口底部弹出下拉菜单，替代旧版依赖按钮坐标的 tk_popup。"""
+    def _popup_menu(self, build_fn, anchor=None):
+        """在指定屏幕坐标（菜单左上角）弹出下拉菜单，避免固定贴在窗口底部。
+
+        anchor 为空时退回「⋯」按钮记录的位置；仍未记录则贴在窗口右下角。
+        """
         menu = tk.Menu(self.root, tearoff=0, bg=self.theme["bg_panel"],
                        fg=self.theme["text_primary"],
                        activebackground=self.theme["bg_hover"],
                        activeforeground=self.theme["text_primary"],
                        bd=0, font=fnt("body", self.k))
         build_fn(menu)
-        x = self.root.winfo_rootx() + self.root.winfo_width() - s(200, self.k)
-        y = self.root.winfo_rooty() + self.root.winfo_height()
+        menu.update_idletasks()
+        mw, mh = menu.winfo_reqwidth(), menu.winfo_reqheight()
+        from ui_theme import work_area
+        wl, wt, wr, wb = work_area(self.root)
+        if anchor is None:
+            anchor = self._menu_anchor
+        if anchor is None:
+            anchor = (self.root.winfo_rootx() + self.root.winfo_width() - s(200, self.k),
+                      self.root.winfo_rooty() + self.root.winfo_height())
+        ax, ay = anchor
+        # 入口多在窗口右下，优先向上展开；上方放不下再向下
+        x, y = ax, ay - mh - s(6, self.k)
+        if y < wt + 4:
+            y = ay + s(6, self.k)
+        x = max(wl + 4, min(x, wr - mw - 4))
+        y = max(wt + 4, min(y, wb - mh - 4))
         try:
-            menu.tk_popup(x, y)
+            menu.tk_popup(int(x), int(y))
         finally:
             menu.grab_release()
 
-    def _open_more_menu(self):
+    def _open_more_menu(self, anchor=None):
+        if anchor is not None:
+            self._menu_anchor = anchor
+
         def build(menu):
             menu.add_command(label="📋  值日生任命", command=self._open_duty_admin)
             menu.add_command(label="🧩  插件 / 悬浮球", command=self._open_plugin_menu)

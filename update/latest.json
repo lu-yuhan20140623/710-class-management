@@ -1,9 +1,13 @@
 {
-    "version":  "4.0.0",
+    "version":  "4.0.1",
     "published_at":  "2026-12-27",
-    "previous_version":  "3.2.0",
-    "exe_changed":  true,
-    "notes":  "四端独立启动：教师端 / 学生端 / 值日生端 / 查看信息 拆成四个独立入口，各自有图标和桌面快捷方式，可以同时打开、互不影响，打开后不需要再选身份；教师端与查看信息换成全新浅色 / 深色卡片界面（圆角色块课表、渐变倒计时卡、本周小组积分榜，启动时跟随系统深浅色）；教师端右侧只保留「积分 / 卫生 / 设置」三个入口，值日生任命、插件、局域网、调试工具收进「⋯」更多菜单；查看信息纯只读、免密钥，新增本周卫生扣分卡片；开机统计报表同步换新风格；卸载程序不再删除任何用户数据。",
+    "previous_version":  "4.0.0",
+    "exe_changed":  false,
+    "notes":  "修复弹窗位置：临时调课菜单改为贴着被点击的课表格子出现（下方空间不足自动翻到上方），「⋯」更多菜单与插件子菜单改为贴着按钮向上展开，所有弹出菜单都会自动避开屏幕边缘不被裁切。本次只改动业务代码，启动器与依赖未变，可直接用增量补丁更新。",
+    "renew":  {
+                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.1/renew_4.0.0_to_4.0.1.zip",
+                  "sha256":  "d2e8a24e16c588d67c506bbbcd374262e199983bf94e99b28fecd1e5292dcbfd"
+              },
     "site":  {
                  "android_version":  "3.2.0",
                  "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Android_3.2.0.apk",
@@ -17,6 +21,7 @@
                  "hero_badge":  "四端独立启动，界面全面换新",
                  "term":  "2026–2027 第一学期",
                  "versions":  [
+                                  "4.0.1",
                                   "4.0.0",
                                   "3.2.0",
                                   "3.1.0",
@@ -56,9 +61,9 @@
                                   "更早"
                               ]
              },
-    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.0.0",
+    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.0.1",
     "setup":  {
-                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.0/ClassSchedule_Setup_4.0.0.exe",
-                  "sha256":  "FA0048FC670C274A6F2B5B2FA1D2BD3B25527C4DB16668D16705936A2D47DE1B"
+                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.1/ClassSchedule_Setup_4.0.1.exe",
+                  "sha256":  "199676FE6B3D436D9E2738E25A0B0B3C5DD775FF0F49155E2E64ED188C4EDF58"
               }
 }
