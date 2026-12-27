@@ -155,7 +155,7 @@ def build_package(plugin_id: str) -> dict:
         skip_dirs = {"__pycache__"}
         skip_files = set()
         if not is_open and not SOURCE_MODE:
-            skip_dirs.update({"src", "build"})
+            skip_dirs.update({"src", "build", "runtime"})
             skip_files.update({"_encrypt.py", "_build_runtime.py",
                                "_sign_manifest.py", "_signing_key.bin"})
         with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -164,6 +164,8 @@ def build_package(plugin_id: str) -> dict:
                     continue
                 rel = file.relative_to(package_dir)
                 if skip_dirs.intersection(rel.parts) or rel.name in skip_files:
+                    continue
+                if rel.suffix == ".part":
                     continue
                 zf.write(file, f"{plugin_id}/{rel.as_posix()}")
         arcname = f"{plugin_id}/"
