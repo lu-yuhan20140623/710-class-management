@@ -1,12 +1,12 @@
 {
-    "version":  "4.0.1",
+    "version":  "4.0.2",
     "published_at":  "2026-12-27",
     "previous_version":  "4.0.0",
     "exe_changed":  false,
-    "notes":  "修复弹窗位置：临时调课菜单改为贴着被点击的课表格子出现（下方空间不足自动翻到上方），「⋯」更多菜单与插件子菜单改为贴着按钮向上展开，所有弹出菜单都会自动避开屏幕边缘不被裁切。本次只改动业务代码，启动器与依赖未变，可直接用增量补丁更新。",
+    "notes":  "修复弹窗位置：临时调课菜单贴着被点击的课表格子出现（下方空间不足自动翻到上方），「⋯」更多菜单与插件子菜单贴着按钮向上展开，所有弹出菜单自动避开屏幕边缘。同时修复 4.0.1 增量包漏带 version.py 导致更新后仍反复提示有新版本的问题。本次只改业务代码，启动器与依赖未变。",
     "renew":  {
-                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.1/renew_4.0.0_to_4.0.1.zip",
-                  "sha256":  "d2e8a24e16c588d67c506bbbcd374262e199983bf94e99b28fecd1e5292dcbfd"
+                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.2/renew_4.0.0_to_4.0.2.zip",
+                  "sha256":  "1d711480d2465a15fd4dba1daf27f219737ab8f3485b499f6d4be99df3de16f7"
               },
     "site":  {
                  "android_version":  "3.2.0",
@@ -21,7 +21,7 @@
                  "hero_badge":  "四端独立启动，界面全面换新",
                  "term":  "2026–2027 第一学期",
                  "versions":  [
-                                  "4.0.1",
+                                  "4.0.2",
                                   "4.0.0",
                                   "3.2.0",
                                   "3.1.0",
@@ -61,9 +61,9 @@
                                   "更早"
                               ]
              },
-    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.0.1",
+    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.0.2",
     "setup":  {
-                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.1/ClassSchedule_Setup_4.0.1.exe",
-                  "sha256":  "199676FE6B3D436D9E2738E25A0B0B3C5DD775FF0F49155E2E64ED188C4EDF58"
+                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.2/ClassSchedule_Setup_4.0.2.exe",
+                  "sha256":  "12A9368DE9BA0EEAE6756F9FBC6BE98CF31EE73F8FDBBACEBC5085DAE6A1BDED"
               }
 }

@@ -2,7 +2,8 @@
 
 依据「元旦插件/元旦主持稿.docx」四人主持稿与「元旦插件/元旦晚会.pptx」幻灯片
 生成的全屏晚会背景 / 提词字幕：
-- 自动发现「元旦插件」目录里最新的 PPTX，缓存缺失或 PPT 更新时自动重新导出，
+- 自动发现「元旦插件」目录里最新的 PPTX（插件包内自带一份，也可换成主程序目录下的最新版），
+  缓存缺失或 PPT 更新时自动重新导出，
   全屏自适应屏幕大小展示幻灯片（随主持稿章节切换，可手动翻页、跳转、叠加提词）
 - 显示「函数绘图 / 函数视频表演」页时，出现「点击播放函数演示」按钮，
   点击后跳转到函数绘图沉浸展示（纯函数曲线动画，播放一次后停留在最后一帧，不循环），
@@ -25,7 +26,7 @@ from pathlib import Path
 PLUGIN = {
     "id": "new_year_gala",
     "name": "元旦晚会背景",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "api_version": 1,
     "description": "全屏展示元旦晚会 PPT 与主持稿提词，函数演示页可点击跳转函数绘图沉浸动画并返回",
     "author": "710",
@@ -69,9 +70,17 @@ SPEAKER_COLOR = {
 }
 FONT = "Microsoft YaHei UI"
 
-# PPT 与幻灯片缓存（随主程序目录定位；自动发现最新 PPT 并在更新后重建缓存）
-APP_ROOT = Path(__file__).resolve().parent.parent
-PPT_DIR = APP_ROOT / "元旦插件"
+# PPT 与幻灯片缓存（相对插件自身位置定位，不依赖任何绝对路径）
+# 依次查找：插件包内 <插件目录>/元旦插件 → 主程序目录/元旦插件 → plugins_data 下的元旦插件
+PLUGIN_HOME = Path(__file__).resolve().parent
+APP_ROOT = (PLUGIN_HOME.parent if PLUGIN_HOME.name in ("plugins", "plugins_closed")
+            else PLUGIN_HOME.parent.parent)
+PPT_DIR_NAME = "元旦插件"
+PPT_DIRS = (
+    PLUGIN_HOME / PPT_DIR_NAME,
+    APP_ROOT / PPT_DIR_NAME,
+    APP_ROOT / "plugins_data" / "new_year_gala" / PPT_DIR_NAME,
+)
 SLIDE_DIR = APP_ROOT / "plugins_data" / "new_year_gala" / "slides"
 STAMP_FILE = SLIDE_DIR / "cache.json"
 SLIDE_W, SLIDE_H = 2560, 1440   # 高分辨率导出，适配高分屏全屏铺满
@@ -135,11 +144,9 @@ def _cached_slides() -> list[int]:
 
 
 def _find_ppt() -> Path | None:
-    """自动发现元旦插件目录里最新的 PPTX（忽略 Office 临时锁文件）。"""
-    if not PPT_DIR.is_dir():
-        return None
-    candidates = [p for p in PPT_DIR.glob("*.pptx")
-                  if not p.name.startswith("~$")]
+    """在候选目录里自动发现最新的 PPTX（忽略 Office 临时锁文件）。"""
+    candidates = [p for d in PPT_DIRS if d.is_dir()
+                  for p in d.glob("*.pptx") if not p.name.startswith("~$")]
     return max(candidates, key=lambda p: p.stat().st_mtime_ns) if candidates else None
 
 
@@ -500,7 +507,7 @@ class GalaBackground:
             self._slide_error = ""
             return
         if not info["path"]:
-            self._slide_error = f"找不到 PPT：{PPT_DIR}"
+            self._slide_error = "找不到 PPT，请放到：" + " 或 ".join(str(d) for d in PPT_DIRS)
             return
         self._slide_error = ""
         self._rendering = True
