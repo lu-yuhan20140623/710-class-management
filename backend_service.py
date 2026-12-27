@@ -138,7 +138,7 @@ def kill_overlay():
 
 
 # ---------- 作业弹窗 ----------
-# 晚辅结束后把当天作业全屏展示一次；同一天只弹一次（状态记在 homework_shown.json）
+# 晚辅开始时把当天作业全屏展示一次；同一天只弹一次（状态记在 homework_shown.json）
 homework_proc: subprocess.Popen | None = None
 
 
@@ -159,12 +159,12 @@ def _mark_homework_shown(day: str):
 
 
 def ensure_homework(info: dict):
-    """晚辅结束后（当天）弹一次作业窗口；没有作业就不弹。"""
+    """晚辅开始时（当天）弹一次作业窗口；没有作业就不弹。"""
     global homework_proc
     now = datetime.now()
     if info.get("day", -1) < 0 or info.get("disabled"):
         return
-    if now.time() < sch.SCHOOL_END:
+    if now.time() < getattr(sch, "EVENING_START", sch.SCHOOL_END):
         return
     day = now.strftime("%Y-%m-%d")
     if _homework_shown_today(day):
@@ -366,7 +366,7 @@ def main():
             elif should_have:
                 ensure_overlay()      # 窗口被误关时自动拉起
 
-            # 晚辅结束后展示当天作业（每天一次），交给独立进程，不阻塞这里
+            # 晚辅开始时展示当天作业（每天一次），交给独立进程，不阻塞这里
             ensure_homework(info)
 
             time.sleep(0.5)

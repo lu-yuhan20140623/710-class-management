@@ -3,9 +3,12 @@
 ; 生成 Setup.exe 安装程序
 ; ============================================================
 #define MyAppName "课程表"
-#define MyAppVersion "3.2.0"
+#define MyAppVersion "4.0.0"
 #define MyAppPublisher "七年级10班"
 #define MyAppExeName "ClassSchedule.exe"
+#define MyStudentName "ClassSchedule_Student.exe"
+#define MyDutyName "ClassSchedule_Duty.exe"
+#define MyViewerName "ClassSchedule_Viewer.exe"
 #define MyBackendName "ClassSchedule_Backend.exe"
 #define MyOverlayName "ClassSchedule_Overlay.exe"
 #define MyHomeworkName "ClassSchedule_Homework.exe"
@@ -46,13 +49,16 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 ;   Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Files]
-; 四个主 EXE（onedir 启动器，本身很小）
+; 四端入口 + 后台/倒计时/作业/悬浮球（onedir 启动器，本身很小）
 Source: "dist\{#MyAppExeName}";         DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\{#MyStudentName}";        DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\{#MyDutyName}";           DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\{#MyViewerName}";         DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\{#MyBackendName}";        DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\{#MyOverlayName}";        DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\{#MyHomeworkName}";       DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\{#MyBallName}";           DestDir: "{app}"; Flags: ignoreversion
-; 四个 EXE 共用的 Python 运行时，只打包一份
+; 全部 EXE 共用的 Python 运行时，只打包一份
 Source: "dist\_internal\*";             DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; 业务代码与版本清单（补丁按 app/ 下的文件替换）
 Source: "dist\app\*.py";                DestDir: "{app}\app"; Flags: ignoreversion
@@ -65,38 +71,49 @@ Source: "dist\student_data.txt";        DestDir: "{app}"; Flags: onlyifdoesntexi
 Source: "dist\group_data.txt";          DestDir: "{app}"; Flags: onlyifdoesntexist skipifsourcedoesntexist
 
 [Icons]
-; 开始菜单 → 主程序
-Name: "{group}\{#MyAppName}（主界面）"; Filename: "{app}\{#MyAppExeName}"
+; 开始菜单 → 四端入口（各带自己的图标，避免显示默认白图标）
+Name: "{group}\{#MyAppName} · 教师端";   Filename: "{app}\{#MyAppExeName}";  IconFilename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppName} · 学生端";   Filename: "{app}\{#MyStudentName}"; IconFilename: "{app}\{#MyStudentName}"
+Name: "{group}\{#MyAppName} · 值日生端"; Filename: "{app}\{#MyDutyName}";    IconFilename: "{app}\{#MyDutyName}"
+Name: "{group}\{#MyAppName} · 查看信息"; Filename: "{app}\{#MyViewerName}";  IconFilename: "{app}\{#MyViewerName}"
 ; 开始菜单 → 卸载
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
 ; 桌面快捷方式（可选，询问用户）
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName} · 教师端";   Filename: "{app}\{#MyAppExeName}";  IconFilename: "{app}\{#MyAppExeName}";  Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName} · 学生端";   Filename: "{app}\{#MyStudentName}"; IconFilename: "{app}\{#MyStudentName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName} · 值日生端"; Filename: "{app}\{#MyDutyName}";    IconFilename: "{app}\{#MyDutyName}";    Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName} · 查看信息"; Filename: "{app}\{#MyViewerName}";  IconFilename: "{app}\{#MyViewerName}";  Tasks: desktopicon
 
 [Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加图标:"; Flags: unchecked
+Name: "desktopicon"; Description: "创建四个入口的桌面快捷方式"; GroupDescription: "附加图标:"; Flags: unchecked
 Name: "startbackend"; Description: "启动后台服务（建议勾选）"; GroupDescription: "安装后立即:"; Flags: checkedonce
 
 [Run]
 ; 安装完成后可选：启动后台服务（用户勾选 startbackend）
 Filename: "{app}\{#MyBackendName}"; Description: "启动后台服务"; Flags: nowait postinstall skipifsilent unchecked; OnlyBelowVersion: 0; Check: WizardIsTaskSelected('startbackend')
-; 启动主界面
-Filename: "{app}\{#MyAppExeName}"; Description: "打开课程表主界面"; Flags: nowait postinstall skipifsilent unchecked
+; 启动教师端主界面
+Filename: "{app}\{#MyAppExeName}"; Description: "打开课程表 · 教师端"; Flags: nowait postinstall skipifsilent unchecked
 
 [Registry]
 ; 注册开机自启（HKCU，不需要管理员权限）
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#MyAppRegName}"; ValueData: """{app}\{#MyBackendName}"""; Flags: uninsdeletevalue
 
 [UninstallDelete]
-; 卸载时删除 EXE 目录（但保留用户数据）
-Type: filesandordirs; Name: "{app}"
+; 只清理程序自身的运行时代码目录，绝不删除用户数据（名单 / 积分 / 卫生 / 密钥 / 插件数据）
+Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\app"
+Type: files; Name: "{app}\version.json"
 
 [Code]
-// 安装/升级前先停掉正在运行的四个进程，否则 exe 被占用无法覆盖
+// 安装/升级前先停掉正在运行的程序，否则 exe 被占用无法覆盖
 function InitializeSetup: Boolean;
 var
   ResultCode: Integer;
 begin
   Exec('taskkill.exe', '/F /IM ClassSchedule.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM ClassSchedule_Student.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM ClassSchedule_Duty.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM ClassSchedule_Viewer.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Backend.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Overlay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Homework.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
@@ -111,8 +128,11 @@ var
   ResultCode: Integer;
 begin
   Result := True;
-  // 停掉可能在跑的四个 EXE
+  // 停掉可能在跑的全部 EXE
   Exec('taskkill.exe', '/F /IM ClassSchedule.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM ClassSchedule_Student.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM ClassSchedule_Duty.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM ClassSchedule_Viewer.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Backend.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Overlay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ClassSchedule_Homework.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);

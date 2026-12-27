@@ -23,6 +23,8 @@
         ctx.events.on("score_changed", on_score_changed)
         ctx.scores.set_parser(parse_decimal)   # 可选：改写分值录入规则
         ctx.schedule.set_blocks([...])         # 可选：改时间表 / 课表（v2）
+        ctx.plugins.expose({"my_action": fn})  # 可选：暴露能力供其他插件调用
+        ctx.plugins.call("other_plugin", "their_action")  # 调用其他插件
 
 设计要点（保证与别的插件兼容）：
 - 每个插件注册时拿到的都是同一个 ctx，各自的异常会被捕获，不会影响其他插件
@@ -874,6 +876,96 @@ class ScopedEvents(_ScopedProxy):
         self._subs.clear()
 
 
+# ===================== 插件互调桥 =====================
+class PluginBridge:
+    """插件间调用：一个插件可暴露具名能力，供其他已启用插件安全调用。
+
+    提供能力（在 register(ctx) 里）：
+        ctx.plugins.expose({"open_immersive": lambda **kw: ...})
+
+    调用能力：
+        ctx.plugins.call("functionapp", "open_immersive")
+        ctx.plugins.open("functionapp", immersive=True)
+
+    若被调用插件没有暴露 "open" 能力，open() 自动回退到它注册的功能菜单入口。
+    """
+
+    def __init__(self, manager):
+        self.manager = manager
+        self._actions: dict[str, dict] = {}
+
+    def expose(self, owner: str, api: dict):
+        if not isinstance(api, dict):
+            raise TypeError("插件能力必须是 {名称: 可调用对象} 字典")
+        pid = str(owner)
+        bucket = self._actions.setdefault(pid, {})
+        for name, fn in api.items():
+            if not callable(fn):
+                raise TypeError(f"插件能力 {pid}.{name} 必须是可调用对象")
+            bucket[str(name)] = fn
+        return True
+
+    def remove_owner(self, owner: str):
+        self._actions.pop(str(owner), None)
+
+    def is_ready(self, plugin_id: str) -> bool:
+        pid = str(plugin_id)
+        return (self.manager is not None
+                and self.manager.is_enabled(pid)
+                and pid in self.manager.contexts)
+
+    def has(self, plugin_id: str, action: str = "open") -> bool:
+        pid = str(plugin_id)
+        if not self.is_ready(pid):
+            return False
+        name = str(action or "open")
+        if name in self._actions.get(pid, {}):
+            return True
+        return name in ("open", "entry", "") and self.manager.ui.entry_count(pid) > 0
+
+    def get(self, plugin_id: str, action: str = "open"):
+        pid = str(plugin_id)
+        if not self.is_ready(pid):
+            return None
+        return self._actions.get(pid, {}).get(str(action or "open"))
+
+    def call(self, plugin_id: str, action: str = "open", *args, **kwargs):
+        pid = str(plugin_id)
+        name = str(action or "open")
+        fn = self.get(pid, name)
+        if fn is None:
+            if name in ("open", "entry", ""):
+                return open_plugin_entry(pid)
+            _log(f"插件 {pid} 未提供能力 {name}")
+            return False
+        try:
+            return fn(*args, **kwargs)
+        except Exception:
+            _log(f"调用插件能力 {pid}.{name} 失败：\n{traceback.format_exc()}")
+            return False
+
+    def open(self, plugin_id: str, **kwargs):
+        return self.call(plugin_id, "open", **kwargs)
+
+    def list(self) -> list:
+        """已启用且已加载的插件及其可调用能力（供插件动态发现）。"""
+        if self.manager is None:
+            return []
+        return [{
+            "id": r.id,
+            "name": r.manifest.get("name", r.id),
+            "version": r.manifest.get("version", ""),
+            "ready": self.is_ready(r.id),
+            "actions": sorted(self._actions.get(r.id, {})),
+            "has_entry": self.manager.ui.entry_count(r.id) > 0,
+        } for r in self.manager.records if self.is_ready(r.id)]
+
+
+class ScopedPlugins(_ScopedProxy):
+    def expose(self, api: dict):
+        return self._target.expose(self._owner, api)
+
+
 # ===================== 插件上下文 =====================
 class PluginContext:
     def __init__(self, manager, plugin_id, manifest, module):
@@ -889,6 +981,7 @@ class PluginContext:
         self.ball = ScopedBall(manager.ball, plugin_id)
         self.events = ScopedEvents(manager.events, plugin_id)
         self.scores = ScopedScores(manager.scores, plugin_id)
+        self.plugins = ScopedPlugins(manager.plugins, plugin_id)
         self.settings = PluginSettings(plugin_id)
         self.api_version = API_VERSION
         self.version = APP_VERSION
@@ -907,11 +1000,12 @@ class PluginContext:
         _log(f"[{self.id}] {message}")
 
     def detach(self):
-        """禁用插件时撤掉它注册的事件监听与分值解析能力。"""
+        """禁用插件时撤掉它注册的事件监听、分值解析与对外能力。"""
         self.events.detach()
         self.manager.ui.remove_owner(self.id)
         self.manager.ball.remove_owner(self.id)
         self.manager.scores.remove_owner(self.id)
+        self.manager.plugins.remove_owner(self.id)
 
 
 class PluginRecord:
@@ -937,6 +1031,7 @@ class PluginManager:
         self.scores = ScoreBridge(self)
         self.ui = UIBridge(app, self)
         self.ball = BallBridge(ball, self)
+        self.plugins = PluginBridge(self)
         self.records: list[PluginRecord] = []
         self.contexts: dict[str, PluginContext] = {}
         self._loaded = False
@@ -979,6 +1074,7 @@ class PluginManager:
         self.ui.remove_owner(plugin_id)
         self.ball.remove_owner(plugin_id)
         self.scores.remove_owner(plugin_id)
+        self.plugins.remove_owner(plugin_id)
         record = next((r for r in self.records if r.id == plugin_id), None)
         if record is not None:
             record.ok = False
@@ -1133,6 +1229,7 @@ class PluginManager:
         """重新扫描并加载插件目录（市场安装 / 卸载后立即生效）。"""
         for plugin_id in list(self.contexts):
             self._unregister(plugin_id)
+        self.plugins._actions.clear()
         self.records.clear()
         self._loaded = False
         self.discover()
@@ -1263,16 +1360,33 @@ def plugin_infos() -> list:
     } for r in _manager.records]
 
 
-def open_plugin_entry(plugin_id: str) -> bool:
+def open_plugin_entry(plugin_id: str, **kwargs) -> bool:
     """打开插件注册的功能窗口；没有可打开入口时返回 False。"""
     if _manager is None:
         return False
     plugin_id = str(plugin_id)
+    if not _manager.is_enabled(plugin_id):
+        return False
+    exposed = _manager.plugins.get(plugin_id, "open")
+    if exposed is not None:
+        try:
+            exposed(**kwargs)
+            return True
+        except Exception:
+            _log(f"打开插件 {plugin_id} 失败：\n{traceback.format_exc()}")
+            return False
+    if kwargs:
+        return False
     for item in list(_manager.ui._main_menus) + list(_manager.ui._score_menus):
-        if item.get("owner") == plugin_id and _manager.is_enabled(plugin_id):
+        if item.get("owner") == plugin_id:
             item["callback"]()
             return True
     return False
+
+
+def call_plugin(plugin_id: str, action: str = "open", *args, **kwargs):
+    """全局入口：调用某个插件暴露的能力。"""
+    return _manager.plugins.call(plugin_id, action, *args, **kwargs) if _manager else False
 
 
 def is_plugin_enabled(plugin_id: str) -> bool:

@@ -1,22 +1,23 @@
 {
-    "version":  "3.2.0",
-    "published_at":  "2026-12-16",
-    "previous_version":  "3.1.0",
+    "version":  "4.0.0",
+    "published_at":  "2026-12-27",
+    "previous_version":  "3.2.0",
     "exe_changed":  true,
-    "notes":  "时间表改为任意时间块：想加几个就加几个，早读、正课、午间、晚辅都能自定义名称与起止时间，不再固定为正课/小练/晚辅；课表按「星期 × 时间块」编辑并支持科目下拉；预备铃与倒计时改为每个时间块单独设置；插件新增最低主程序版本声明，插件需要新版主程序时会提示更新而不是报错。",
+    "notes":  "四端独立启动：教师端 / 学生端 / 值日生端 / 查看信息 拆成四个独立入口，各自有图标和桌面快捷方式，可以同时打开、互不影响，打开后不需要再选身份；教师端与查看信息换成全新浅色 / 深色卡片界面（圆角色块课表、渐变倒计时卡、本周小组积分榜，启动时跟随系统深浅色）；教师端右侧只保留「积分 / 卫生 / 设置」三个入口，值日生任命、插件、局域网、调试工具收进「⋯」更多菜单；查看信息纯只读、免密钥，新增本周卫生扣分卡片；开机统计报表同步换新风格；卸载程序不再删除任何用户数据。",
     "site":  {
-                 "android_version":  "3.1.0",
-                 "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Android_3.1.0.apk",
-                 "android_pc_version":  "1.1.0",
-                 "android_pc_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_AndroidPC_1.1.0.apk",
+                 "android_version":  "3.2.0",
+                 "apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Android_3.2.0.apk",
+                 "android_pc_version":  "1.2.0",
+                 "android_pc_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_AndroidPC_1.2.0.apk",
                  "parent_version":  "1.0.0",
-                 "parent_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.1.0/ClassSchedule_Parent_1.0.0.apk",
+                 "parent_apk":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Parent_1.0.0.apk",
                  "teacher_web":  "app/",
                  "parent_web":  "parent/",
-                 "setup_size":  "18 MB",
-                 "hero_badge":  "时间表想加几个时间块就加几个",
+                 "setup_size":  "17 MB",
+                 "hero_badge":  "四端独立启动，界面全面换新",
                  "term":  "2026–2027 第一学期",
                  "versions":  [
+                                  "4.0.0",
                                   "3.2.0",
                                   "3.1.0",
                                   "3.0.0",
@@ -55,9 +56,9 @@
                                   "更早"
                               ]
              },
-    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v3.2.0",
+    "release_url":  "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.0.0",
     "setup":  {
-                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Setup_3.2.0.exe",
-                  "sha256":  "5D1B282747D80DEB9A4DF230CEDE244BC2EF62462761BFA19B519A6C62808F18"
+                  "url":  "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.0/ClassSchedule_Setup_4.0.0.exe",
+                  "sha256":  "FA0048FC670C274A6F2B5B2FA1D2BD3B25527C4DB16668D16705936A2D47DE1B"
               }
 }

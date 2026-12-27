@@ -20,6 +20,11 @@ SCREEN_H = u.GetSystemMetrics(1)
 
 # 插件代码目录：tracks.json 等随插件发布的只读资源
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
+# 自带依赖：playwright / pyee / greenlet 随插件一起发布，优先从插件 _deps 加载，
+# 避免依赖宿主机是否安装这些库。置于 sys.path 最前，覆盖系统同名包。
+_DEPS_DIR = os.path.join(PLUGIN_DIR, "_deps")
+if os.path.isdir(_DEPS_DIR) and _DEPS_DIR not in sys.path:
+    sys.path.insert(0, _DEPS_DIR)
 # 插件数据目录：登录态、日志、截图（打包后与 plugins/ 同级）
 APP_DIR = os.path.dirname(os.path.dirname(PLUGIN_DIR))
 DATA_DIR = os.path.join(APP_DIR, "plugins_data", "qwen_agent")
@@ -29,14 +34,21 @@ TRACKS_FILE = os.path.join(PLUGIN_DIR, "tracks.json")
 LOG = os.path.join(DATA_DIR, "replay.log")
 PROFILE_DIR = os.path.join(DATA_DIR, "edge_profile")  # 持久登录态，IP 风控前置条件
 
+BUNDLED_CUA_EXE = os.path.join(PLUGIN_DIR, "_tools", "cua-driver", "cua-driver.exe")
 DEFAULT_CUA_EXE = r"C:\Users\10324\AppData\Local\Programs\Cua\cua-driver\bin\cua-driver.exe"
 
 
 def _find_cua_exe():
-    """按 环境变量 > 常见安装路径 > PATH 顺序查找 cua-driver。"""
+    """按 环境变量 > 插件自带 > 常见安装路径 > PATH 顺序查找 cua-driver。
+
+    插件自带版本（_tools/cua-driver/，含 sdk.dll 与 node runtime）优先，
+    保证换机后无需另装 Cua Driver 即可后台投递。
+    """
     env = os.environ.get("QWEN_CUA_EXE")
     if env and os.path.isfile(env):
         return env
+    if os.path.isfile(BUNDLED_CUA_EXE):
+        return BUNDLED_CUA_EXE
     if os.path.isfile(DEFAULT_CUA_EXE):
         return DEFAULT_CUA_EXE
     for name in ("cua-driver.exe", "cua-driver"):
@@ -52,6 +64,80 @@ def _find_cua_exe():
 
 
 CUA_EXE = _find_cua_exe()
+
+
+def _no_window_kwargs():
+    """subprocess 通用参数：完全隐藏子进程控制台窗口。
+
+    插件跑在无控制台的 GUI（PyInstaller windowed）进程里；subprocess 启动
+    cua-driver / cmd / powershell 这类控制台程序时，Windows 会为每个子进程
+    新建一个可见的黑窗口，换机后表现为「一直弹命令行窗口」。CREATE_NO_WINDOW
+    让子进程不分配控制台，STARTUPINFO 的 SW_HIDE 再兜底一次。
+    """
+    kwargs = {}
+    if os.name == "nt":
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        kwargs["creationflags"] = flags
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0x0001)
+        si.wShowWindow = 0  # SW_HIDE
+        kwargs["startupinfo"] = si
+    return kwargs
+
+
+# Cua Driver 用「后台 daemon + call 连接」的模式工作：call 只是连到运行中的
+# daemon（命名管道）。别的电脑只拷了 exe、没装/没自启动 daemon 时 call 会失败。
+# 这里用插件私有 socket，按需自行拉起 daemon，不依赖系统是否安装过 Cua。
+CUA_SOCKET = r"\\.\pipe\qwen-agent-cua-" + str(os.getpid())
+_CUA_DAEMON_READY = False
+
+
+def _cua_run(args, timeout=20):
+    if not CUA_EXE:
+        return None
+    try:
+        return subprocess.run(
+            [CUA_EXE] + args, capture_output=True, text=True,
+            timeout=timeout, encoding="utf-8", errors="replace",
+            cwd=os.path.dirname(CUA_EXE), **_no_window_kwargs(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def ensure_cua_daemon():
+    """确认 Cua daemon 可用；没有就用插件自带 exe 拉起一个私有 daemon。"""
+    global _CUA_DAEMON_READY
+    if not cua_available():
+        return False
+    if _CUA_DAEMON_READY:
+        return True
+    st = _cua_run(["status", "--socket", CUA_SOCKET], timeout=10)
+    if st is None or "is running" not in (st.stdout or ""):
+        log("  启动 Cua daemon (私有 socket)")
+        try:
+            kw = _no_window_kwargs()
+            kw["creationflags"] = kw.get("creationflags", 0) | \
+                getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            subprocess.Popen(
+                [CUA_EXE, "serve", "--socket", CUA_SOCKET, "--no-overlay"],
+                cwd=os.path.dirname(CUA_EXE),
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, **kw,
+            )
+        except OSError as exc:
+            log(f"  Cua daemon 启动失败：{exc}")
+            return False
+        for _ in range(20):
+            time.sleep(0.4)
+            st = _cua_run(["status", "--socket", CUA_SOCKET], timeout=8)
+            if st is not None and "is running" in (st.stdout or ""):
+                break
+    if st is None or "is running" not in (st.stdout or ""):
+        log("  Cua daemon 未能就绪")
+        return False
+    _CUA_DAEMON_READY = True
+    return True
 
 
 def cua_available():
@@ -243,16 +329,80 @@ def type_text(text):
         time.sleep(pause)
 
 
+def _edge_window_rect(title_hint):
+    """按标题片段找可见的 Edge 顶层窗口，返回 (left, top, right, bottom)。"""
+    matches = []
+    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.wintypes.BOOL,
+                                     ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
+
+    def cb(hwnd, _):
+        if not u.IsWindowVisible(hwnd):
+            return True
+        n = u.GetWindowTextLengthW(hwnd)
+        if not n:
+            return True
+        buf = ctypes.create_unicode_buffer(n + 1)
+        u.GetWindowTextW(hwnd, buf, n + 1)
+        title = buf.value
+        if "Edge" in title and (title_hint in title or "千问" in title or "通义" in title):
+            rect = ctypes.wintypes.RECT()
+            u.GetWindowRect(hwnd, ctypes.byref(rect))
+            area = ((rect.right - rect.left) * (rect.bottom - rect.top)
+                    if (rect.right > rect.left and rect.bottom > rect.top) else 0)
+            matches.append((area, (rect.left, rect.top, rect.right, rect.bottom)))
+        return True
+
+    u.EnumWindows(WNDENUMPROC(cb), 0)
+    if not matches:
+        return None
+    matches.sort(key=lambda x: x[0], reverse=True)
+    return matches[0][1]
+
+
+def _system_dpi_scale():
+    """系统 DPI / 96，作为窗口 rect 不可用时的缩放兜底。"""
+    try:
+        hdc = u.GetDC(0)
+        dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88)  # LOGPIXELSX
+        u.ReleaseDC(0, hdc)
+        if dpi and dpi > 0:
+            return dpi / 96.0
+    except Exception:
+        pass
+    return 1.0
+
+
 def page_to_screen(page, px, py):
-    """DOM 页面坐标(CSS像素) -> 屏幕物理坐标。映射已用 host_calib 验证。"""
+    """DOM 页面坐标(CSS像素) -> 屏幕物理坐标。
+
+    关键修正：不能用 SCREEN_H - innerHeight*dpr 反推顶部栏——devicePixelRatio
+    在高 DPI/多显示器下常被 Chromium 报成 1，会把点击整体算偏下几百像素。
+    改用真实窗口矩形自校准缩放：scale = 物理窗宽 / CSS outerWidth，网页视口
+    原点 = 窗口左上 + 边框/顶部栏(CSS) * scale。已用真实点击验证。
+    """
     info = page.evaluate("""() => ({sx:screenX,sy:screenY,ow:outerWidth,oh:outerHeight,
         iw:innerWidth,ih:innerHeight,dpr:devicePixelRatio})""")
-    dpr = info['dpr'] or 1
-    # 高 DPI 最大化 Edge 的 outerWidth/innerWidth 会失真；用真实屏幕高度反推顶部栏。
-    chrome_h = max(0, SCREEN_H - info['ih'] * dpr)
-    sx = (info['sx'] + px) * dpr
-    # screenY 与 chrome_h 都表示顶部偏移，不能叠加，否则滑块按下点会低约 100px。
-    sy = chrome_h + py * dpr
+    ow, oh = info['ow'] or 1, info['oh'] or 1
+    iw, ih = info['iw'] or ow, info['ih'] or oh
+    title = ""
+    try:
+        title = page.title() or ""
+    except Exception:
+        pass
+    rect = _edge_window_rect(title.split("-")[0].strip())
+    if rect and (rect[2] - rect[0]) > 0:
+        left, top, right, bottom = rect
+        scale = (right - left) / float(ow)
+        border_x = (ow - iw) / 2.0
+        chrome_h = oh - ih  # 标签栏 + 地址栏，CSS 像素
+        # left/top 已是窗口左上角的绝对物理坐标，不能再叠加 screenX/screenY
+        sx = left + (border_x + px) * scale
+        sy = top + (chrome_h + py) * scale
+    else:
+        # 兜底：系统 DPI 缩放 + DOM 的 screenX/screenY（均为 CSS 像素）
+        scale = _system_dpi_scale()
+        sx = (info['sx'] + px) * scale
+        sy = (info['sy'] + (oh - ih) + py) * scale
     return (max(0, min(SCREEN_W - 1, sx)), max(0, min(SCREEN_H - 1, sy)))
 
 
@@ -326,12 +476,14 @@ class CuaBackend:
         self.snap_path = os.path.join(DATA_DIR, f"cua_snap_{os.getpid()}.png")
 
     def call(self, tool, args):
-        if not cua_available():
-            raise RuntimeError("未找到 cua-driver.exe，已回退系统输入")
+        if not ensure_cua_daemon():
+            raise RuntimeError("Cua daemon 不可用，已回退系统输入")
         p = subprocess.run(
-            [CUA_EXE, "call", tool, json.dumps(args, ensure_ascii=False)],
+            [CUA_EXE, "call", tool, json.dumps(args, ensure_ascii=False),
+             "--socket", CUA_SOCKET],
             capture_output=True, text=True, timeout=90,
             encoding="utf-8", errors="replace",
+            cwd=os.path.dirname(CUA_EXE), **_no_window_kwargs(),
         )
         if p.returncode != 0:
             raise RuntimeError(f"Cua {tool}: {p.stdout[:300]} {p.stderr[:200]}")
@@ -432,14 +584,20 @@ class CuaBackend:
         return self._viewport_frame
 
     def to_screen(self, px, py):
-        """DOM CSS 坐标 -> 物理屏幕坐标，用 Cua 窗口边界反推顶部栏高度。"""
+        """DOM CSS 坐标 -> 物理屏幕坐标。用 Cua 物理窗口边界自校准缩放，
+        不再依赖 devicePixelRatio（高 DPI 常被报成 1，会把点击算偏下）。"""
         info = self.page.evaluate(
-            "() => ({ih:innerHeight, dpr:devicePixelRatio || 1})")
-        dpr = info["dpr"] or 1
-        win_h = self.bounds.get("height", SCREEN_H)
-        chrome_h = max(0, win_h - info["ih"] * dpr)
-        return (self.bounds.get("x", 0) + px * dpr,
-                self.bounds.get("y", 0) + chrome_h + py * dpr)
+            "() => ({ow:outerWidth, oh:outerHeight, iw:innerWidth, ih:innerHeight})")
+        ow = info.get("ow") or 1
+        ih = info.get("ih") or info.get("oh") or 1
+        win_w = self.bounds.get("width", 0) or self.bounds.get("w", 0)
+        win_h = self.bounds.get("height", 0) or self.bounds.get("h", 0)
+        scale = (win_w / float(ow)) if win_w > 0 else _system_dpi_scale()
+        border_x = (ow - (info.get("iw") or ow)) / 2.0
+        chrome_h = (info.get("oh") or ow) - ih
+        # bounds x/y 已是窗口左上角绝对物理坐标，不再叠加 screenX/screenY
+        return (self.bounds.get("x", 0) + (border_x + px) * scale,
+                self.bounds.get("y", 0) + (chrome_h + py) * scale)
 
     def to_cua(self, px, py):
         sx, sy = self.to_screen(px, py)
@@ -1181,6 +1339,7 @@ def execute_command(command, cwd=None):
         p = subprocess.run(
             args, cwd=cwd, capture_output=True, text=True,
             timeout=180, encoding="utf-8", errors="replace",
+            **_no_window_kwargs(),
         )
         return {
             "exit_code": p.returncode,

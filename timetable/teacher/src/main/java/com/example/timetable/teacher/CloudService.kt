@@ -31,6 +31,7 @@ object CloudService {
     private val secureRandom = SecureRandom()
     private val aesKeys = ConcurrentHashMap<String, SecretKeySpec>()
     private val publishedDigest = ConcurrentHashMap<String, String>()
+    private val members = ConcurrentHashMap<String, Map<String, Any?>>()
 
     @Volatile
     var status: String = "未启用"
@@ -41,6 +42,8 @@ object CloudService {
     /** 只有这台手机确认的「重置密钥」才生效，与 Windows 端规则一致。 */
     @Volatile
     private var resetPhone = ""
+
+    fun resetPhoneId(): String = resetPhone
 
     private var lastPhones = 0L
     private var lastPub = 0L
@@ -170,13 +173,16 @@ object CloudService {
         resetPhone = data.str("resetPhoneId")
         val phones = data["phones"].asList()
         aesKeys.clear()
+        members.clear()
         phones.forEach { raw ->
             val item = raw.asMap()
+            val phoneId = item.str("phoneId")
+            if (phoneId.isNotBlank()) members[phoneId] = item
             val pubHex = item.str("pub")
             if (pubHex.isBlank()) return@forEach
             val peer = runCatching { BigInteger(pubHex, 16) }.getOrNull() ?: return@forEach
             val shared = peer.modPow(priv, prime)
-            aesKeys[item.str("phoneId")] = aesKey(shared)
+            aesKeys[phoneId] = aesKey(shared)
         }
         pairedPhones = aesKeys.size
     }
@@ -196,8 +202,13 @@ object CloudService {
                             Approvals.decide(decision.str("id"), decision.flag("approve"))
                         }
                     }
-                    payload["homework"].asList().forEach { item ->
+                    payload["homework"].asList().forEach homework@ { item ->
                         val row = item.asMap()
+                        // 3.0.0：普通老师只能布置本人学科；班主任/旧版设备不受限
+                        val member = members[action.str("phoneId")] ?: emptyMap()
+                        val limit = if (member.str("memberRole") == "teacher") member.str("subject") else ""
+                        val subject = row.str("subject")
+                        if (limit.isNotBlank() && subject != limit) return@homework
                         HomeworkService.add(
                             row.str("date"),
                             row.str("subject"),
@@ -213,7 +224,7 @@ object CloudService {
         }
     }
 
-    fun bindPhone(phoneId: String): String {
+    fun bindPhone(phoneId: String, replace: Boolean = false): String {
         val cfg = config()
         if (cfg.str("device_id").isBlank()) return "电脑尚未注册，请稍后重试"
         if (cfg.str("priv").isBlank()) {
@@ -224,7 +235,7 @@ object CloudService {
         val pub = generator.modPow(priv, prime).toString(16)
         val data = call(
             "POST", "/api/bind",
-            linkedMapOf("phoneId" to phoneId.trim(), "pub" to pub, "replace" to false),
+            linkedMapOf("phoneId" to phoneId.trim(), "pub" to pub, "replace" to replace),
             cfg, 8000,
         )
         return "已发起绑定请求（${data.str("requestId").ifBlank { "等待手机确认" }}）"

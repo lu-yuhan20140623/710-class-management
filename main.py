@@ -1,13 +1,18 @@
 """
-课程表 · 完整客户端入口
-- 开机自启检查并修正注册表
+课程表 · 客户端入口（四端独立启动）
+
+四端各自独立 exe，可直接双开互不干扰：
+    teacher ← launcher_main.py       教师端：主界面（需教师密钥）
+    student ← launcher_student.py    学生端：学生只读门户（需学生密钥）
+    duty    ← launcher_duty.py       值日生端：积分 / 卫生管理（需专用密钥）
+    viewer  ← launcher_viewer.py     查看信息：免密只读
+
+- 教师端开机自启检查并修正注册表，并负责自动更新、开机统计报表
 - 本地 BackendService 线程（刷新右侧面板 + 网格高亮，不拉 overlay）
-- ScheduleUI 主窗口：课程表网格 + 实时倒计时面板 + 时间调试工具
 - overlay_window.py / 桌面悬浮球由 backend_service.py（独立常驻）负责拉起并保活
 - 关闭时若本次改过系统时间会自动恢复北京时间
 """
 
-import os
 import subprocess
 import sys
 import threading
@@ -38,6 +43,11 @@ import time_debug
 import update_checker
 from backend import BackendService
 from ui import ScheduleUI, _apply_ttk_theme, enable_high_dpi
+
+# UI 风格开关：True 使用新风格（ui_v2），False 回退旧版 ui.ScheduleUI
+USE_NEW_UI = True
+if USE_NEW_UI:
+    from ui_v2 import ScheduleUIV2
 
 
 def _cli_report(text: str, error: bool = False):
@@ -378,62 +388,29 @@ def _boot_update(root, backend) -> bool:
     return False
 
 
-def main():
+# 四个独立入口：role -> (单实例互斥体名, 显示名)
+ROLE_INFO = {
+    "teacher": ("Teacher", "教师端"),
+    "student": ("Student", "学生端"),
+    "duty": ("Duty", "值日生端"),
+    "viewer": ("Viewer", "查看信息"),
+}
+
+
+def _ensure_backend():
+    """GUI 启动时确认后台常驻进程；不在就自动唤醒。"""
     try:
-        import touch_keyboard
-        touch_keyboard.install_global()
-    except Exception:
-        pass
-    if _handle_cli():
-        return
-    # 0. 单实例：已有主界面在运行时，把它带到前台后退出
-    if not instance_guard.acquire("Main"):
-        if not instance_guard.activate_all_windows():
-            _cli_report("课程表已经在运行，请勿重复打开。")
-        return
-    # 1. 开机自启注册（若缺失或指向错误脚本则自动修正为 backend_service.py）
-    just_registered, msg = autostart.ensure_registered()
-    if just_registered:
-        print(f"[课程表] 自动注册开机自启：{msg}")
-    else:
-        print(f"[课程表] 开机自启：{msg}")
+        if autostart.is_backend_running():
+            print(f"[课程表] 后台服务运行中  PID={autostart.backend_pid()}")
+            return
+        ok, m = autostart.start_backend()
+        print(f"[课程表] 后台服务未运行，{'已自动唤醒：' if ok else '唤醒失败：'}{m}")
+    except Exception as exc:
+        print(f"[课程表] 后台服务检查失败：{exc}")
 
-    # 1.6 GUI 启动时确认后台常驻进程；不在就自动唤醒
-    def _ensure_backend():
-        try:
-            if autostart.is_backend_running():
-                print(f"[课程表] 后台服务运行中  PID={autostart.backend_pid()}")
-                return
-            ok, m = autostart.start_backend()
-            print(f"[课程表] 后台服务未运行，{'已自动唤醒：' if ok else '唤醒失败：'}{m}")
-        except Exception as exc:
-            print(f"[课程表] 后台服务检查失败：{exc}")
 
-    threading.Thread(target=_ensure_backend, name="backend-wake", daemon=True).start()
-
-    # 1.5 上次改过系统时间但没恢复（崩溃/断电/强杀）→ 启动时自动校正
-    if time_debug.time_was_modified():
-        print("[课程表] 上次修改的系统时间未恢复，正在后台尝试校正…")
-        threading.Thread(target=time_debug.auto_restore_if_needed, daemon=True).start()
-
-    # 2. 本地 backend 线程 —— 仅负责右侧面板和网格高亮刷新
-    #    overlay_window.py 的拉起由独立的 backend_service.py 负责
-    backend = BackendService(tick_interval=0.5)
-    backend.start()
-
-    # 3. Tk 主窗口
-    #    DPI 感知必须在创建窗口前设置，否则高分辨率屏上整体发虚
-    enable_high_dpi()
-    root = tk.Tk()
-    enable_high_dpi(root)          # 按实际 DPI 调整字体缩放
-    _apply_ttk_theme(root)
-    root.withdraw()                # 开机弹窗期间不显示空白主窗
-
-    # 2.5 自动更新：开机时检查并安装（不再等进入教师端）
-    if _boot_update(root, backend):
-        return
-
-    # 2.6 开机统计：前一工作日卫生（跨周加积分），并补做错过的定时重置
+def _boot_stats(root):
+    """开机统计（前一工作日卫生，跨周加积分）+ 补做错过的定时重置。"""
     try:
         from hygiene import maybe_show_boot_report
         maybe_show_boot_report(root)
@@ -446,42 +423,20 @@ def main():
     except Exception as e:
         print(f"[课程表] 定时重置检查失败：{e}")
 
-    # 3. 身份选择（教师端 / 学生端 / 值日生端 / 查看信息）
-    root.withdraw()
+
+def _start_teacher(root, backend):
+    """教师端：教师密钥 → 新风格主界面。"""
     import entry
-    try:
-        mode, payload = entry.choose(root)
-    except Exception as e:
-        messagebox.showerror("启动失败", f"身份选择界面加载失败：{e}", parent=root)
+    root.withdraw()
+    if not entry.TeacherLoginDialog(root).ok:
         backend.stop()
         root.destroy()
-        return
-    if mode is None:
-        backend.stop()
-        root.destroy()
-        return
-    if mode != "teacher":
-        try:
-            entry.open_target(root, mode, payload)
-        except Exception as e:
-            messagebox.showerror("启动失败", f"{e}", parent=root)
-            backend.stop()
-            root.destroy()
-            return
-        print(f"[课程表] 已以「{mode}」身份进入")
-        try:
-            root.mainloop()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            backend.stop()
         return
 
-    ui = ScheduleUI(root, backend)
+    ui = ScheduleUIV2(root, backend) if USE_NEW_UI else ScheduleUI(root, backend)
     root.deiconify()
     ui._system_time_modified = False   # 给关闭时恢复北京时间用
 
-    # 4. 关闭钩子
     def on_close():
         # 若调时间工具改过系统时间，关窗时恢复
         if (getattr(ui, "_system_time_modified", False)
@@ -504,16 +459,123 @@ def main():
         backend.stop()
         root.destroy()
 
+    # 新风格无边框窗口的关闭（红点 / Alt+F4 / 系统关闭）统一走 on_close
+    if hasattr(ui, "shell"):
+        ui.shell.on_close = on_close
     root.protocol("WM_DELETE_WINDOW", on_close)
 
-    print("[课程表] 已启动 · 2026-2027 第一学期")
+    print("[课程表] 教师端已启动 · 2026-2027 第一学期")
     try:
         root.mainloop()
     except KeyboardInterrupt:
         print("\n[课程表] 收到中断，正在退出…")
     finally:
         backend.stop()
-        print("[课程表] 已退出")
+        print("[课程表] 教师端已退出")
+
+
+def _start_other(root, role: str):
+    """学生端 / 值日生端 / 查看信息：登录（查看信息免密）后直接打开目标窗口。"""
+    import entry
+    payload = None
+    if role == "student":
+        d = entry.StudentLoginDialog(root)
+        if not d.ok:
+            root.destroy()
+            return
+        payload = {"sid": d.sid, "name": d.name, "cls": d.cls}
+    elif role == "duty":
+        d = entry.DutyLoginDialog(root)
+        if not d.ok:
+            root.destroy()
+            return
+        payload = {"duty": d.duty, "cls": d.cls}
+
+    try:
+        win = entry.open_target(root, role, payload)
+    except Exception as e:
+        messagebox.showerror("启动失败", f"{e}", parent=root)
+        root.destroy()
+        return
+
+    # 父窗口是隐藏的 Tk 根窗口时，新建窗口可能被系统以最小化方式创建，
+    # 延时恢复两次（部分环境首次恢复无效），确保打开即可见
+    def _present():
+        try:
+            win.deiconify()
+            win.state("normal")
+            win.lift()
+        except tk.TclError:
+            pass
+
+    root.after(250, _present)
+    root.after(800, _present)
+    print(f"[课程表] 已打开「{ROLE_INFO[role][1]}」")
+    try:
+        root.mainloop()
+    except KeyboardInterrupt:
+        pass
+
+
+def run(role: str = "teacher"):
+    """按角色启动入口：teacher / student / duty / viewer。"""
+    if role not in ROLE_INFO:
+        role = "teacher"
+    mutex, label = ROLE_INFO[role]
+    try:
+        import touch_keyboard
+        touch_keyboard.install_global()
+    except Exception:
+        pass
+    if _handle_cli():
+        return
+    # 0. 单实例：同端已在运行时，把它带到前台后退出（四端使用各自互斥体，可同时打开）
+    if not instance_guard.acquire(mutex):
+        if not instance_guard.activate_all_windows():
+            _cli_report(f"课程表 · {label}已经在运行，请勿重复打开。")
+        return
+    # 1. 开机自启注册由教师端负责（若缺失或指向错误脚本则自动修正为 backend_service.py）
+    if role == "teacher":
+        just_registered, msg = autostart.ensure_registered()
+        if just_registered:
+            print(f"[课程表] 自动注册开机自启：{msg}")
+        else:
+            print(f"[课程表] 开机自启：{msg}")
+
+    threading.Thread(target=_ensure_backend, name="backend-wake", daemon=True).start()
+
+    # 1.5 上次改过系统时间但没恢复（崩溃/断电/强杀）→ 启动时自动校正
+    if time_debug.time_was_modified():
+        print("[课程表] 上次修改的系统时间未恢复，正在后台尝试校正…")
+        threading.Thread(target=time_debug.auto_restore_if_needed, daemon=True).start()
+
+    # 2. 本地 backend 线程 —— 仅教师端需要（右侧面板和网格高亮刷新）
+    #    overlay_window.py 的拉起由独立的 backend_service.py 负责
+    backend = None
+    if role == "teacher":
+        backend = BackendService(tick_interval=0.5)
+        backend.start()
+
+    # 3. Tk 主窗口
+    #    DPI 感知必须在创建窗口前设置，否则高分辨率屏上整体发虚
+    enable_high_dpi()
+    root = tk.Tk()
+    enable_high_dpi(root)          # 按实际 DPI 调整字体缩放
+    _apply_ttk_theme(root)
+    root.withdraw()                # 弹窗期间不显示空白主窗
+
+    if role == "teacher":
+        # 自动更新与开机统计只在教师端执行，避免多端重复检查
+        if _boot_update(root, backend):
+            return
+        _boot_stats(root)
+        _start_teacher(root, backend)
+    else:
+        _start_other(root, role)
+
+
+def main():
+    run("teacher")
 
 
 if __name__ == "__main__":

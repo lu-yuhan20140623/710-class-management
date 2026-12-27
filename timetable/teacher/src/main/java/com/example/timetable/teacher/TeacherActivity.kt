@@ -321,24 +321,20 @@ class SchedulePage(context: Context, private val readOnly: Boolean = false) : Pa
         }
         table.addView(header, MATCH_PARENT, WRAP_CONTENT)
 
-        val rows = ScheduleService.periods.map { it.name to it.clock }.toMutableList()
-        rows.add(ScheduleService.practice.name to ScheduleService.practice.clock)
-        rows.add(ScheduleService.evening.name to ScheduleService.evening.clock)
+        val blocks = ScheduleService.blocks()
 
-        rows.forEachIndexed { rowIndex, (name, clock) ->
+        blocks.forEachIndexed { rowIndex, block ->
             val tr = TableRow(context)
-            tr.addView(context.uiText(name, 13, FG_TEXT), cellParams(1f))
-            tr.addView(context.uiText(clock, 12, FG_DIM), cellParams(1f))
+            tr.addView(context.uiText(block.name, 13, FG_TEXT), cellParams(1f))
+            tr.addView(context.uiText(block.clock, 12, FG_DIM), cellParams(1f))
             (0 until 5).forEach { day ->
-                val pid = if (rowIndex < ScheduleService.periods.size) rowIndex + 1 else if (rowIndex == 7) 99 else 100
-                val subject = if (pid <= 7) ScheduleService.subject(day, pid)
-                else if (pid == 99) ScheduleService.practiceSubjects[day] ?: "小练" else "晚辅"
-                val cell = context.uiText(subject, 14, if (pid <= 7) FG_OK else FG_WARN).apply {
+                val subject = ScheduleService.subject(day, block.id)
+                val cell = context.uiText(subject, 14, if (rowIndex % 2 == 0) FG_OK else FG_WARN).apply {
                     gravity = Gravity.CENTER
                     setBackgroundColor(if (rowIndex % 2 == 0) BG_CELL else BG_PANEL)
-                    tag = day * 100 + pid
+                    tag = day * 1000 + block.id
                     setPadding(2, context.dp(8), 2, context.dp(8))
-                    if (!readOnly) setOnClickListener { editSubject(day, pid) }
+                    if (!readOnly) setOnClickListener { editSubject(day, block.id, block.name) }
                 }
                 tr.addView(cell, cellParams(1f))
             }
@@ -350,17 +346,18 @@ class SchedulePage(context: Context, private val readOnly: Boolean = false) : Pa
         setMargins(1, 1, 1, 1)
     }
 
-    private fun editSubject(day: Int, period: Int) {
-        if (period > 7) {
-            Toast.makeText(context, "午间小练和晚辅为固定安排", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val input = context.uiEdit("科目", ScheduleService.subject(day, period))
+    private fun editSubject(day: Int, period: Int, blockName: String) {
+        val current = ScheduleService.subject(day, period)
+        val options = ScheduleService.subjectOptions().toMutableList()
+        if (current.isNotBlank() && !options.contains(current)) options.add(0, current)
+        if (options.isEmpty()) options.add("")
+        val spinner = context.uiSpinner(options)
+        spinner.setSelection(options.indexOf(current).coerceAtLeast(0))
         AlertDialog.Builder(context)
-            .setTitle("调课 · ${ScheduleService.weekdayNames[day]} 第${period}节")
-            .setView(input)
+            .setTitle("调课 · ${ScheduleService.weekdayNames[day]} $blockName")
+            .setView(spinner)
             .setPositiveButton("保存") { _, _ ->
-                ScheduleService.setOverride(day, period, input.text.toString().trim())
+                ScheduleService.setOverride(day, period, spinner.selectedItem?.toString().orEmpty())
                 refreshGrid()
             }
             .setNegativeButton("取消", null)

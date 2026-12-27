@@ -1,25 +1,27 @@
 """PyInstaller 打包：生成解耦的多文件运行目录。
 
 产物结构（dist/）：
-    ClassSchedule.exe            启动器（加载 app/main.py，无控制台）
-    ClassSchedule_Backend.exe    启动器（加载 app/backend_service.py，无控制台）
-    ClassSchedule_Overlay.exe    启动器（加载 app/overlay_window.py，无控制台）
-    ClassSchedule_Ball.exe       启动器（加载 app/floating_ball_service.py，无控制台）
-    _internal/                   四个 exe 共享的 Python 运行时与第三方依赖
+    ClassSchedule.exe            教师端启动器（加载 app/main.py，无控制台）
+    ClassSchedule_Student.exe    学生端启动器
+    ClassSchedule_Duty.exe       值日生端启动器
+    ClassSchedule_Viewer.exe     查看信息启动器（免密只读）
+    ClassSchedule_Backend.exe    后台常驻服务启动器
+    ClassSchedule_Overlay.exe    倒计时窗口启动器
+    ClassSchedule_Homework.exe   作业展示启动器
+    ClassSchedule_Ball.exe       桌面悬浮球启动器
+    _internal/                   全部 exe 共享的 Python 运行时与第三方依赖
     app/*.py                     业务代码，补丁可按文件替换
     version.json                 版本号 + 每个文件 sha256 + 整包哈希
 
-四个启动器改用 onedir 模式：每个 exe 只携带自己的启动字节码，
-Python 运行时、标准库和依赖统一放进 _internal/ 共享，避免 4 份
-onefile 各自重复打包同一套运行时，显著降低安装包体积。
+所有启动器都用 onedir 模式：每个 exe 只携带自己的启动字节码，
+Python 运行时、标准库和依赖统一放进 _internal/ 共享，避免重复打包同一套运行时。
 
 业务代码不打进 exe，因此修改代码后只需替换 app/ 下对应文件即可。
-四个 exe 均为窗口模式（--noconsole），启动器把 print 重定向到 logs/*.log。
+所有 exe 均为窗口模式（--noconsole），启动器把 print 重定向到 logs/*.log。
 """
 import ast
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -37,6 +39,8 @@ CLEAN = "--clean" in sys.argv or "-c" in sys.argv
 APP_FILES = [
     "main.py",
     "ui.py",
+    "ui_tokens.py",
+    "ui_v2.py",
     "ui_theme.py",
     "ui_dialogs.py",
     "html_view.py",
@@ -89,13 +93,16 @@ DATA_FILES = [
 PLUGIN_EXCLUDE = {"schedule_editor.py", "time_table_editor.py",
                   "universe_geo.py", "universe_geo", "qwen_agent"}
 
-# (exe 名, 启动器, 是否隐藏控制台) —— 全部窗口模式，不弹黑色控制台
+# (exe 名, 启动器, 是否隐藏控制台, 图标) —— 全部窗口模式，不弹黑色控制台
 SPECS = [
-    ("ClassSchedule", "launcher_main.py", True),
-    ("ClassSchedule_Backend", "launcher_backend.py", True),
-    ("ClassSchedule_Overlay", "launcher_overlay.py", True),
-    ("ClassSchedule_Homework", "launcher_homework.py", True),
-    ("ClassSchedule_Ball", "launcher_ball.py", True),
+    ("ClassSchedule", "launcher_main.py", True, "teacher.ico"),
+    ("ClassSchedule_Student", "launcher_student.py", True, "student.ico"),
+    ("ClassSchedule_Duty", "launcher_duty.py", True, "duty.ico"),
+    ("ClassSchedule_Viewer", "launcher_viewer.py", True, "viewer.ico"),
+    ("ClassSchedule_Backend", "launcher_backend.py", True, "app.ico"),
+    ("ClassSchedule_Overlay", "launcher_overlay.py", True, "app.ico"),
+    ("ClassSchedule_Homework", "launcher_homework.py", True, "app.ico"),
+    ("ClassSchedule_Ball", "launcher_ball.py", True, "app.ico"),
 ]
 
 LAUNCHERS = [s[1] for s in SPECS]
@@ -149,8 +156,8 @@ def collect_hidden_imports() -> list:
     return sorted(mods)
 
 
-def build_exe(exe_name: str, entry: str, noconsole: bool, hidden: list,
-              stage: Path):
+def build_exe(exe_name: str, entry: str, noconsole: bool, icon_name: str,
+              hidden: list, stage: Path):
     print(f"\n{'=' * 60}")
     print(f"打包 {exe_name}  ←  {entry}")
     print(f"{'=' * 60}")
@@ -175,7 +182,7 @@ def build_exe(exe_name: str, entry: str, noconsole: bool, hidden: list,
     ]
     if noconsole:
         cmd.append("--noconsole")
-    icon = ROOT / "assets" / "app.ico"
+    icon = ROOT / "assets" / icon_name
     if icon.exists():
         cmd.append(f"--icon={icon}")
     for m in hidden:
@@ -218,8 +225,8 @@ def main():
         shutil.rmtree(runtime)
     hidden = collect_hidden_imports()
 
-    for exe_name, entry, noconsole in SPECS:
-        build_exe(exe_name, entry, noconsole, hidden, stage)
+    for exe_name, entry, noconsole, icon_name in SPECS:
+        build_exe(exe_name, entry, noconsole, icon_name, hidden, stage)
 
     # 发布业务代码
     app_dir = DIST / "app"
@@ -310,7 +317,7 @@ def main():
         mb = f.stat().st_size / 1024 / 1024
         print(f"  {f.name:30s} {mb:7.1f} MB")
     runtime_size = sum(f.stat().st_size for f in runtime.rglob("*") if f.is_file())
-    print(f"  {RUNTIME_DIR + '/':30s} {runtime_size / 1024 / 1024:7.1f} MB (4 个 exe 共用)")
+    print(f"  {RUNTIME_DIR + '/':30s} {runtime_size / 1024 / 1024:7.1f} MB (全部 exe 共用)")
     print(f"  {'app/*.py':30s} {sum(i['size'] for i in files.values()) / 1024:7.1f} KB")
 
 

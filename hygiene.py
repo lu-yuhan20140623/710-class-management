@@ -479,34 +479,79 @@ def boot_report_plan() -> dict | None:
 
 
 def maybe_show_boot_report(parent) -> bool:
-    """开机（进入身份选择前）展示统计报表，阻塞到用户关闭后返回。
+    """开机（进入身份选择前）展示新风格双卡统计报表，阻塞到用户关闭后返回。
 
-    - 卫生：展示“前一工作日”（上次开机那天）的扣分统计
-    - 跨周：左右并排再展示上周小组积分
-    没有数据也会弹窗并说明原因；今天已开过机则直接返回 False。
+    - 左卡：上周小组积分（跨周时有数据，否则空）
+    - 右卡：前一工作日卫生扣分
+    沿用 boot_report_plan 的“每天只弹一次”判断；今天已开过机则直接返回 False。
     """
     plan = boot_report_plan()
     if not plan:
         return False
 
-    day = plan["day"]
-    windows = []
-    if plan["points"]:
-        sw = parent.winfo_screenwidth()
-        sh = parent.winfo_screenheight()
-        half = sw // 2
-        windows.append(show_points_report(parent, geometry=f"{half}x{sh}+0+0"))
-        windows.append(show_daily_report(parent, day=day,
-                                         geometry=f"{sw - half}x{sh}+{half}+0"))
-    else:
-        windows.append(show_daily_report(parent, day=day))
+    try:
+        import ui_tokens as T
+        from ui_v2 import draw_report_canvas
 
-    for win in windows:
-        try:
-            parent.wait_window(win)
-        except tk.TclError:
-            break
-    return True
+        day = plan["day"]
+        theme = T.get_theme()          # 启动一次跟随系统深浅色
+        win = tk.Toplevel(parent)
+        win.title("开机统计")
+        win.configure(bg=theme["bg_window"])
+        T.sync_dpi(win)
+        k = T.dpi_scale(win)
+        # 占满屏幕可用区域（标准窗口，保留系统标题栏）
+        from ui_theme import work_area
+        wl, wt, wr, wb = work_area(win)
+        win.geometry(f"{wr - wl}x{wb - wt}+{wl}+{wt}")
+
+        shell = T.WindowShell(win, theme, k, title="课程表 · 每日 / 每周统计")
+        shell.build()
+        canvas = tk.Canvas(shell.content, bg=theme["bg_window"],
+                           bd=0, highlightthickness=0)
+        canvas.pack(fill=tk.BOTH, expand=True)
+
+        # 积分数据（跨周时取上周小组积分）
+        points_rows = []
+        if plan["points"]:
+            students = store.load_students()
+            groups = store.load_groups()
+            agg = {}
+            for cls in list(dict.fromkeys(list(groups) + list(students))):
+                for gname, _count, total in store.points_group_rows(students, groups, cls):
+                    agg[gname] = agg.get(gname, 0) + int(total)
+            points_rows = sorted(agg.items(), key=lambda x: -x[1])[:5]
+
+        # 卫生扣分（前一工作日）
+        hygiene_rows = [(gname, total) for _cls, gname, total, _count
+                        in _report_items(day)[:5]]
+
+        def render_report():
+            draw_report_canvas(canvas, theme, k, points_rows, hygiene_rows)
+        canvas.bind("<Configure>", lambda e: render_report())
+        win.after(30, render_report)
+        win.bind("<Escape>", lambda e: win.destroy())
+        parent.wait_window(win)
+        return True
+    except Exception as e:
+        print(f"[课程表] 新风格报表加载失败，回退旧版：{e}")
+        day = plan["day"]
+        windows = []
+        if plan["points"]:
+            sw = parent.winfo_screenwidth()
+            sh = parent.winfo_screenheight()
+            half = sw // 2
+            windows.append(show_points_report(parent, geometry=f"{half}x{sh}+0+0"))
+            windows.append(show_daily_report(parent, day=day,
+                                             geometry=f"{sw - half}x{sh}+{half}+0"))
+        else:
+            windows.append(show_daily_report(parent, day=day))
+        for win in windows:
+            try:
+                parent.wait_window(win)
+            except tk.TclError:
+                break
+        return True
 
 
 # ===================== 卫生管理窗口 =====================

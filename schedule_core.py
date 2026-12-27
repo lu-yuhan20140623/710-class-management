@@ -72,8 +72,9 @@ BASE_PREBELL = dict(DEFAULT_PREBELL)
 BLOCKS = [dict(b) for b in BASE_BLOCKS]
 PERIODS = {b["id"]: (b["start"], b["end"]) for b in BLOCKS}
 PERIOD_NAMES = {b["id"]: b["name"] for b in BLOCKS}
-# 真正放学时间 = 最后一个时间块的结束时间
+# 真正放学时间 = 最后一个时间块的结束时间；晚辅开始时间用于作业全屏提醒
 SCHOOL_END = max(b["end"] for b in BLOCKS)
+EVENING_START = next((b["start"] for b in BLOCKS if "晚辅" in b["name"]), SCHOOL_END)
 
 
 # ---------- 持久化辅助 ----------
@@ -251,7 +252,7 @@ def _apply_config(force: bool = False) -> bool:
     每次调用先检查文件 mtime，未变化则直接返回，保证 0.5s 轮询也不会反复解析。
     返回是否发生了重新加载。
     """
-    global BLOCKS, PERIODS, PERIOD_NAMES, DEFAULT_SCHEDULE, SCHOOL_END
+    global BLOCKS, PERIODS, PERIOD_NAMES, DEFAULT_SCHEDULE, SCHOOL_END, EVENING_START
 
     try:
         mtime = TIMETABLE_FILE.stat().st_mtime if TIMETABLE_FILE.exists() else None
@@ -274,6 +275,7 @@ def _apply_config(force: bool = False) -> bool:
     PERIOD_NAMES = {b["id"]: b["name"] for b in blocks}
     DEFAULT_SCHEDULE = _read_schedule(raw, practice_id)
     SCHOOL_END = max(b["end"] for b in blocks)
+    EVENING_START = next((b["start"] for b in blocks if "晚辅" in b["name"]), SCHOOL_END)
     return True
 
 

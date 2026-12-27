@@ -644,9 +644,13 @@
     D.currentPeriod = typeof st.current_period === "number" ? st.current_period : -1;
     D.isInClass = st.state === "in_class";
     D.currentName = st.current_name || "";
+    var next = st.next_subject || st.next_name || "";
+    var beforeLine = st.is_prebell ? "预备铃中 · 下一节 " + next
+      : st.is_counting ? "倒计时 " + Math.max(0, num(st.seconds_to_prebell, 0)) + " 秒 · 下一节 " + next
+      : "上课前 · 下一节 " + next;
     if (st.state === "in_class") D.stateLine = "正在上课 · " + (st.current_name || "") + " " + (st.current_subject || "");
-    else if (st.state === "before_class") D.stateLine = "上课前 · 下一节 " + (st.next_subject || "");
-    else if (st.state === "between_class") D.stateLine = "课间 · 下一节 " + (st.next_subject || "");
+    else if (st.state === "before_class") D.stateLine = beforeLine;
+    else if (st.state === "between_class") D.stateLine = (st.is_prebell || st.is_counting) ? beforeLine : "课间 · 下一节 " + next;
     else if (st.state === "after_school") D.stateLine = "已放学";
     else if (st.state === "weekend") D.stateLine = "周末";
     else if (st.state === "disabled") D.stateLine = "暂停提醒";

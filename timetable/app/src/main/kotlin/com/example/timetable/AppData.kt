@@ -15,6 +15,10 @@ object AppData {
     var currentPeriodId = -1
     var currentName = ""
     var isInClass = false
+    var isPrebell = false
+    var isCounting = false
+    var secondsToNext = 0
+    var secondsToPrebell = 0
 
     var periods: List<Period> = listOf(
         Period(1, "第1节", "08:00", "08:45"),
@@ -57,11 +61,20 @@ object AppData {
             currentPeriodId = if (period is Number) period.toInt() else -1
             currentName = st.optString("current_name")
             isInClass = st.optString("state") == "in_class"
-            val next = st.optString("next_subject")
+            isPrebell = st.optBoolean("is_prebell")
+            isCounting = st.optBoolean("is_counting")
+            secondsToNext = st.optInt("seconds_to_next", 0)
+            secondsToPrebell = st.optInt("seconds_to_prebell", 0)
+            val next = st.optString("next_subject").ifBlank { st.optString("next_name") }
+            val beforeLine = when {
+                isPrebell -> "预备铃中 · 下一节 $next"
+                isCounting -> "倒计时 ${secondsToPrebell.coerceAtLeast(0)} 秒 · 下一节 $next"
+                else -> "上课前 · 下一节 $next"
+            }
             stateLine = when (st.optString("state")) {
                 "in_class" -> "正在上课 · ${st.optString("current_name")} ${st.optString("current_subject")}"
-                "before_class" -> "上课前 · 下一节 $next"
-                "between_class" -> "课间 · 下一节 $next"
+                "before_class" -> beforeLine
+                "between_class" -> if (isPrebell || isCounting) beforeLine else "课间 · 下一节 $next"
                 "after_school" -> "已放学"
                 "weekend" -> "周末"
                 "disabled" -> "暂停提醒 · ${st.optString("disabled_note")}"

@@ -20,17 +20,16 @@ import java.time.LocalTime
 object HomeworkOverlay {
     private const val PREFS = "homework_overlay"
     private const val KEY_SHOWN = "shown_key"
-    private val EVENING_START: LocalTime = LocalTime.of(17, 10)
-    private val EVENING_END: LocalTime = LocalTime.of(18, 10)
 
     /** 由 TeacherService 每 30 秒调用，不依赖 GUI 是否已经打开。 */
     fun maybeAutoShow(context: Context) {
         val now = LocalDateTime.now()
         if (now.dayOfWeek.value > 5) return
+        val evening = ScheduleService.blocks().firstOrNull { it.name.contains("晚辅") } ?: return
         val time = now.toLocalTime()
         val phase = when {
-            time >= EVENING_START && time < EVENING_END -> "start"
-            time >= EVENING_END -> "end"
+            time >= evening.start && time < evening.end -> "start"
+            time >= evening.end -> "end"
             else -> return
         }
         val items = HomeworkService.todayItems()

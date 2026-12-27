@@ -3,21 +3,25 @@ package com.example.timetable.teacher
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-/** 课表、调课、禁用时间段与当前课节状态。作息沿用 Python 版。 */
+/** 课表、调课、禁用时间段与当前课节状态。作息沿用 Python 版，时间块可自行增删改名。 */
 object ScheduleService {
-    val periods = listOf(
+    private const val BLOCKS_FILE = "time_blocks.json"
+
+    private val builtinBlocks = listOf(
         Period(1, "第1节", LocalTime.of(8, 0), LocalTime.of(8, 45)),
         Period(2, "第2节", LocalTime.of(9, 0), LocalTime.of(9, 45)),
         Period(3, "第3节", LocalTime.of(10, 15), LocalTime.of(11, 0)),
         Period(4, "第4节", LocalTime.of(11, 10), LocalTime.of(11, 50)),
+        Period(99, "午间小练", LocalTime.of(12, 25), LocalTime.of(12, 50)),
         Period(5, "第5节", LocalTime.of(13, 45), LocalTime.of(14, 30)),
         Period(6, "第6节", LocalTime.of(14, 45), LocalTime.of(15, 30)),
         Period(7, "第7节", LocalTime.of(15, 45), LocalTime.of(16, 30)),
+        Period(100, "晚辅", LocalTime.of(17, 10), LocalTime.of(18, 10)),
     )
-
-    val practice = Period(99, "午间小练", LocalTime.of(12, 25), LocalTime.of(12, 50))
-    val evening = Period(100, "晚辅", LocalTime.of(17, 10), LocalTime.of(18, 10))
-    val extraSlots = listOf(practice, evening)
+    val periods: List<Period> = builtinBlocks.filter { it.id in 1..7 }.sortedBy { it.id }
+    val practice: Period = builtinBlocks.first { it.id == 99 }
+    val evening: Period = builtinBlocks.first { it.id == 100 }
+    val extraSlots: List<Period> = listOf(practice, evening)
 
     val practiceSubjects = mapOf(0 to "数学", 1 to "数学", 2 to "英语", 3 to "语文", 4 to "数学")
 
@@ -33,12 +37,44 @@ object ScheduleService {
     private const val REMIND_AHEAD = 4L
     private const val PREBELL_AHEAD = 2L
 
+    fun blocks(): List<Period> {
+        val saved = DataStore.loadList(BLOCKS_FILE).mapNotNull { raw ->
+            val item = raw.asMap()
+            val id = item.num("id").toInt()
+            val name = item.str("name")
+            val start = runCatching { LocalTime.parse(item.str("start"), HH_MM) }.getOrNull()
+            val end = runCatching { LocalTime.parse(item.str("end"), HH_MM) }.getOrNull()
+            if (id <= 0 || name.isBlank() || start == null || end == null || !end.isAfter(start)) null
+            else Period(id, name, start, end)
+        }
+        return if (saved.isEmpty()) builtinBlocks.sortedBy { it.start } else saved.sortedBy { it.start }
+    }
+
+    fun saveBlocks(list: List<Period>) {
+        DataStore.save(BLOCKS_FILE, list.map { block ->
+            linkedMapOf<String, Any?>(
+                "id" to block.id, "name" to block.name,
+                "start" to block.start.format(HH_MM), "end" to block.end.format(HH_MM),
+            )
+        })
+    }
+
+    fun resetBlocks() = DataStore.save(BLOCKS_FILE, emptyList<Any?>())
+
+    fun nextBlockId(): Int = (blocks().maxOfOrNull { it.id } ?: 0) + 1
+
+    fun subjectOptions(): List<String> = (defaultSchedule.values.flatMap { it.values } +
+        practiceSubjects.values + blocks().map { it.name } +
+        overrides().values.map { it.toString() }).distinct().filter { it.isNotBlank() }.sorted()
+
     fun overrides(): MutableMap<String, Any?> = DataStore.loadMap("overrides.json")
 
-    fun subject(day: Int, period: Int): String =
-        defaultSchedule[day]?.get(period)?.let { default ->
-            overrides()["$day-$period"]?.toString()?.takeIf { it.isNotBlank() } ?: default
-        } ?: ""
+    fun subject(day: Int, period: Int): String {
+        val block = blocks().firstOrNull { it.id == period } ?: return ""
+        val custom = overrides()["$day-$period"]?.toString()?.takeIf { it.isNotBlank() }
+        return custom ?: defaultSchedule[day]?.get(period)
+            ?: if (period == 99) practiceSubjects[day] ?: "小练" else block.name
+    }
 
     fun setOverride(day: Int, period: Int, subject: String) {
         val data = overrides()
@@ -115,15 +151,9 @@ object ScheduleService {
         return false to ""
     }
 
-    fun slots(day: Int): List<Slot> {
-        val list = mutableListOf<Slot>()
-        periods.forEach { p ->
-            list.add(Slot(p.id, p.name, subject(day, p.id), p.start, p.end, "period"))
-        }
-        list.add(Slot(practice.id, practice.name, practiceSubjects[day] ?: "小练", practice.start, practice.end, "practice"))
-        list.add(Slot(evening.id, evening.name, evening.name, evening.start, evening.end, "evening"))
-        return list.sortedBy { it.start }
-    }
+    fun slots(day: Int): List<Slot> = blocks().map { block ->
+        Slot(block.id, block.name, subject(day, block.id), block.start, block.end, "block")
+    }.sortedBy { it.start }
 
     fun state(now: LocalDateTime = LocalDateTime.now()): MutableMap<String, Any?> {
         val day = now.dayOfWeek.value - 1
@@ -148,7 +178,7 @@ object ScheduleService {
             "seconds_to_prebell" to 0,
             "disabled" to disabled,
             "disabled_note" to disabledNote,
-            "school_end" to evening.end.format(HH_MM),
+            "school_end" to (blocks().maxOfOrNull { it.end } ?: evening.end).format(HH_MM),
         )
         if (disabled || weekday < 0) {
             if (disabled) result["state"] = "disabled"
@@ -197,13 +227,21 @@ object ScheduleService {
         return result
     }
 
-    fun stateLine(info: Map<*, *>): String = when (info.str("state")) {
-        "in_class" -> "正在上课 · ${info.str("current_name")} ${info.str("current_subject")}"
-        "before_class" -> "上课前 · 下一节 ${info.str("next_subject")}"
-        "between_class" -> "课间 · 下一节 ${info.str("next_subject")}"
-        "after_school" -> "已放学"
-        "weekend" -> "周末"
-        "disabled" -> "暂停提醒 · ${info.str("disabled_note")}"
-        else -> "等待状态更新"
+    fun stateLine(info: Map<*, *>): String {
+        val next = info.str("next_subject").ifBlank { info.str("next_name") }
+        val beforeLine = when {
+            info.flag("is_prebell") -> "预备铃中 · 下一节 $next"
+            info.flag("is_counting") -> "倒计时 ${info.num("seconds_to_prebell").toInt().coerceAtLeast(0)} 秒 · 下一节 $next"
+            else -> "上课前 · 下一节 $next"
+        }
+        return when (info.str("state")) {
+            "in_class" -> "正在上课 · ${info.str("current_name")} ${info.str("current_subject")}"
+            "before_class" -> beforeLine
+            "between_class" -> if (info.flag("is_prebell") || info.flag("is_counting")) beforeLine else "课间 · 下一节 $next"
+            "after_school" -> "已放学"
+            "weekend" -> "周末"
+            "disabled" -> "暂停提醒 · ${info.str("disabled_note")}"
+            else -> "等待状态更新"
+        }
     }
 }

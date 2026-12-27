@@ -1,0 +1,1107 @@
+"""元旦晚会背景（插件）
+
+依据「元旦插件/元旦主持稿.docx」四人主持稿与「元旦插件/元旦晚会.pptx」幻灯片
+生成的全屏晚会背景 / 提词字幕：
+- 自动发现「元旦插件」目录里最新的 PPTX，缓存缺失或 PPT 更新时自动重新导出，
+  全屏自适应屏幕大小展示幻灯片（随主持稿章节切换，可手动翻页、跳转、叠加提词）
+- 显示「函数绘图 / 函数视频表演」页时，出现「点击播放函数演示」按钮，
+  点击后跳转到函数绘图沉浸展示（纯函数曲线动画，播放一次后停留在最后一帧，不循环），
+  并提供「返回PPT」「重新播放」两个按钮
+- 空格 / 方向键翻句，PageUp / PageDown 翻 PPT，A 自动播放，P 函数演示，
+  T 提词叠加，R 重载 PPT，F 沉浸/窗口，Esc 退出（退出时一并关闭函数背景）
+- 通过主程序提供的 ctx.plugins 互调桥调用「函数绘图」插件的沉浸模式
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import random
+import threading
+import time
+import tkinter as tk
+from pathlib import Path
+
+PLUGIN = {
+    "id": "new_year_gala",
+    "name": "元旦晚会背景",
+    "version": "1.3.0",
+    "api_version": 1,
+    "description": "全屏展示元旦晚会 PPT 与主持稿提词，函数演示页可点击跳转函数绘图沉浸动画并返回",
+    "author": "710",
+    "requires": [],
+    "priority": 70,
+    "category": "活动",
+    "tags": ["元旦", "晚会", "主持稿", "PPT", "背景"],
+}
+
+# 主持稿数据：[(章节标题, [( speaker, text ), ...]), ...]
+# 内容完整取自 元旦插件/元旦主持稿.docx，保持原文与节目顺序（含原稿的节目编号）。
+SECTIONS = [
+    ('开场', [('甲', '尊敬的老师，'), ('乙', '亲爱的同学们，'), ('合', '大家晚上好！'), ('丁', '新的一年即将如约而至，辞旧迎新，欢喜相聚，我们迎来热闹的元旦晚会！'), ('甲', '时光匆匆，过去的一年里，我们一起学习、一起成长，也一起收获了许多欢笑。'), ('乙', '今晚，我们准备了精彩的节目，有有趣的小品、动听的歌声，还有神奇的魔术和优美的乐器表演。'), ('丙', '让我们放下学习的疲惫，尽情享受这个属于我们的夜晚。'), ('丁', '现在，我宣布，元旦晚会正式开始！')]),
+    ('函数视频表演', [('甲', '数学不只是纸上的公式，也可以变成奇妙的画面。'), ('乙', '接下来，有请陆瑜瀚同学为我们带来一段特别的函数视频表演，让我们一起看看函数是如何在屏幕上“动”起来的！'), ('提示', '（函数视频表演结束）'), ('丙', '感谢陆瑜瀚同学的精彩展示！一个个函数图像变化起伏，原来数学也可以这么有趣。'), ('丁', '让我们再次把掌声送给他！')]),
+    ('全体合唱《雨爱》', [('甲', '温柔的旋律，藏着青春的心事；熟悉的歌声，唱出我们共同的回忆。'), ('乙', '接下来，请全体同学一起合唱《雨爱》。让我们用歌声开启今晚的欢乐时光！'), ('丙', '感谢同学们的深情演唱！歌声温暖了整个夜晚，也让我们的晚会更加精彩。'), ('丁', '掌声送给每一位认真歌唱的同学！'), ('提示', '（全体合唱《雨爱》结束)')]),
+    ('节目一：小品《预知春晚》', [('甲', '如果能提前知道春晚的节目，会发生什么有趣的故事呢？'), ('乙', '接下来，请欣赏梁智贤、葛家延、贾万铉、刘芸熙、张芓墨带来的小品《预知春晚》，看看同学们会带来怎样的爆笑瞬间！'), ('提示', '（小品表演结束）'), ('丙', '感谢这几位同学的精彩表演！原来预知春晚也会闹出这么多笑话。'), ('丁', '让我们用热烈的掌声感谢他们！')]),
+    ('节目二：小品《邹忌讽齐王纳谏》', [('甲', '生活中总有许多让人哭笑不得的小插曲。'), ('乙', '接下来，请欣赏张芓墨、顾宇晨、张嘉铭、王烁、钱思陈、卢伟豪、郭锦程、赵芯茹、王奕橙带来的小品，看看他们会怎样演绎这些有趣的故事。'), ('提示', '（小品表演结束）'), ('丙', '感谢同学们带来的欢乐！'), ('丁', '精彩的表演让我们笑声不断，掌声送给他们！')]),
+    ('节目三：魔术', [('甲', '刚刚的小品笑点满满，看得大家意犹未尽！'), ('乙', '接下来，我们要进入奇妙的魔法世界！'), ('丙', '见证奇迹的时刻马上就要到了！'), ('丁', '下面，有请施婉月同学带来精彩的魔术表演！'), ('提示', '（魔术表演结束）'), ('甲', '哇，太神奇了！刚刚这一幕是不是让大家大开眼界？'), ('乙', '变幻莫测，悬念拉满，真是精彩绝伦！'), ('丙', '感谢这位魔术师带来的奇妙表演！'), ('丁', '掌声送给她！')]),
+    ('节目五：小提琴《Underground》', [('甲', '接下来，让我们换一种节奏，聆听一段特别的乐器演奏。'), ('乙', '有请葛家延为我们带来小提琴演奏《Underground》，让我们在悠扬的琴声中感受音乐的魅力。'), ('提示', '（小提琴表演结束）'), ('丙', '感谢这位同学的精彩演奏！琴声动人，余音绕梁。'), ('丁', '让我们再次用掌声感谢他！')]),
+    ('节目六：唱歌', [('甲', '笑声还在耳边，歌声又将响起。'), ('乙', '接下来，请欣赏“奶龙双子星”张一珵、谢艳琳带来的歌曲演唱。愿这动听的旋律，为我们的元旦增添一份美好。'), ('提示', '（唱歌节目结束）'), ('丙', '感谢这2位同学的精彩演唱！'), ('丁', '优美的歌声令人回味，让我们继续期待下一个节目。')]),
+    ('节目七：小品《如此课堂》', [('甲', '课堂是我们最熟悉的地方，也是趣事最多的地方。'), ('乙', '接下来，请欣赏张婧瑜、郭锦程、邢芷涵、王心瞳带来的小品《如此课堂》，看看这堂特别的课会发生什么故事。'), ('提示', '（小品表演结束）'), ('丙', '感谢同学们的精彩演绎！这样的课堂，真是让人又好笑又难忘。'), ('丁', '让我们把掌声送给所有参演的同学！')]),
+    ('节目八：小品', [('甲', '欢乐继续，精彩不停。'), ('乙', '接下来，请欣赏王奕橙、詹骏衡、徐闻溪、王艺霖带来的小品，让我们一起看看他们的表演。'), ('提示', '（小品表演结束）'), ('丙', '感谢同学们带来的精彩演出！'), ('丁', '一个个生动的角色，让我们看到了同学们的表演才华。')]),
+    ('节目九：小品《班里的三种初中生》', [('甲', '每个班级里都有不同类型的同学，他们共同组成了我们热闹的集体。'), ('乙', '接下来，请欣赏张艾琳、丁妙可、王静怡带来的小品，看看你能不能在里面找到自己的影子！'), ('提示', '（小品表演结束）'), ('丙', '感谢同学们的精彩表演！原来我们班的同学各有各的可爱。'), ('丁', '掌声送给他们！')]),
+    ('节目十：小品《狼》', [('甲', '接下来，让我们走进一个充满悬念的故事。'), ('乙', '请欣赏王烁、谢欣雨、袁圣哲、张嘉铭带来的小品，看看会发生怎样的故事。'), ('提示', '（小品表演结束）'), ('丙', '感谢同学们的精彩演出！'), ('丁', '紧张又有趣的情节，让我们看得十分投入。')]),
+    ('节目十一：陶笛演奏', [('甲', '晚会的最后，让我们聆听一段轻柔悠远的陶笛声。'), ('乙', '有请陆瑜瀚同学为我们带来陶笛演奏，为今晚的元旦晚会画上圆满的句号。'), ('提示', '（陶笛演奏结束）'), ('丙', '感谢这位同学的精彩演奏！'), ('丁', '优美的笛声为我们留下了美好的回忆，让我们再次鼓掌感谢！')]),
+    ('邀请班主任刘老师上台讲', [('甲', '欢乐的节目到这里就全部表演完毕啦！'), ('乙', '今晚我们收获了歌声、笑声，还有很多惊喜。'), ('丙', '接下来，让我们用最热烈的掌声，有请我们亲爱的班主任，为我们送上新年寄语！'), ('丁', '掌声欢迎刘老师！'), ('提示', '（班主任上台讲话）'), ('甲', '感谢班主任温暖又用心的叮嘱和祝福！'), ('乙', '我们一定会记住老师的话，在新的一年继续加油。'), ('丙', '带着这份期许，奔赴崭新的一年。'), ('丁', '再次把掌声送给老师！')]),
+    ('结束语', [('甲', '快乐的时光总是短暂，精彩的节目却留在了我们心中。'), ('乙', '感谢每一位上台表演的同学，也感谢老师和同学们的陪伴与观看。'), ('丙', '新的一年，愿我们继续努力学习、快乐成长，把平凡的日子过得闪闪发光。'), ('丁', '最后，祝老师和同学们元旦快乐，万事如意！'), ('合', '元旦晚会到此结束，谢谢大家！')]),
+]
+
+MAGIC = "#010203"          # Windows 透明色键（该色像素完全透明）
+BG_WINDOW = "#14070B"
+CARD_BG = "#330A13"
+CARD_BG_2 = "#26070E"
+GOLD = "#FFC83D"
+GOLD_SOFT = "#E8B85A"
+CREAM = "#FFF6E5"
+RED = "#FF6B6B"
+SPEAKER_COLOR = {
+    "甲": "#FFD700", "乙": "#FF9EB5", "丙": "#8AD7FF",
+    "丁": "#A8FF9E", "合": "#FFFFFF", "提示": "#FFC83D",
+}
+FONT = "Microsoft YaHei UI"
+
+# PPT 与幻灯片缓存（随主程序目录定位；自动发现最新 PPT 并在更新后重建缓存）
+APP_ROOT = Path(__file__).resolve().parent.parent
+PPT_DIR = APP_ROOT / "元旦插件"
+SLIDE_DIR = APP_ROOT / "plugins_data" / "new_year_gala" / "slides"
+STAMP_FILE = SLIDE_DIR / "cache.json"
+SLIDE_W, SLIDE_H = 2560, 1440   # 高分辨率导出，适配高分屏全屏铺满
+DEFAULT_SLIDE_COUNT = 17
+
+# 每个主持稿章节用于在 PPT 中定位对应页的关键词（按页序单调递增匹配）
+SECTION_KEYWORDS = {
+    1: ("函数视频表演", "函数绘图"),
+    2: ("全体合唱", "雨爱"),
+    3: ("预知春晚",),
+    4: ("邹忌讽齐王纳谏",),
+    5: ("魔术",),
+    6: ("Underground", "小提琴"),
+    7: ("奶龙双子星", "歌曲演唱"),
+    8: ("如此课堂",),
+    9: ("08 节目", "08节目", "小品"),
+    10: ("班里的三种初中生", "三种初中生"),
+    11: ("《狼》",),
+    12: ("陶笛",),
+    13: ("班主任", "新年寄语"),
+    14: ("元旦快乐", "万事如意"),
+}
+
+_CTX = None
+_WINDOW = None
+
+
+def _lines():
+    result = []
+    for sec_idx, (title, items) in enumerate(SECTIONS):
+        for speaker, text in items:
+            result.append({"section": sec_idx, "section_title": title,
+                           "speaker": speaker, "text": text})
+    return result
+
+
+def _wrap(text: str, max_units: int) -> list[str]:
+    """按显示宽度折行（中文按 2 单位，ASCII 按 1 单位）。"""
+    rows, row, units = [], [], 0
+    for ch in text:
+        w = 2 if ord(ch) > 127 else 1
+        if units + w > max_units and row:
+            rows.append("".join(row))
+            row, units = [], 0
+        row.append(ch)
+        units += w
+    if row:
+        rows.append("".join(row))
+    return rows or [""]
+
+
+def _slide_file(index: int) -> Path:
+    return SLIDE_DIR / f"slide{index:02d}.png"
+
+
+def _cached_slides() -> list[int]:
+    if not SLIDE_DIR.is_dir():
+        return []
+    return [int(p.stem[5:]) for p in SLIDE_DIR.glob("slide*.png")
+            if p.stem[5:].isdigit()]
+
+
+def _find_ppt() -> Path | None:
+    """自动发现元旦插件目录里最新的 PPTX（忽略 Office 临时锁文件）。"""
+    if not PPT_DIR.is_dir():
+        return None
+    candidates = [p for p in PPT_DIR.glob("*.pptx")
+                  if not p.name.startswith("~$")]
+    return max(candidates, key=lambda p: p.stat().st_mtime_ns) if candidates else None
+
+
+def _ppt_info() -> dict:
+    """读取当前 PPT 的路径、修改指纹、页数与各页文字（用于映射与缓存校验）。"""
+    path = _find_ppt()
+    if path is None:
+        return {"path": None, "key": "", "count": 0, "texts": []}
+    stat = path.stat()
+    key = f"{path.name}|{stat.st_mtime_ns}|{stat.st_size}"
+    texts = []
+    try:
+        import re
+        import zipfile
+        with zipfile.ZipFile(path) as zf:
+            names = sorted(
+                (n for n in zf.namelist()
+                 if re.match(r"ppt/slides/slide\d+\.xml$", n)),
+                key=lambda n: int(re.search(r"(\d+)", n).group(1)),
+            )
+            for name in names:
+                xml = zf.read(name).decode("utf-8", errors="ignore")
+                texts.append("".join(re.findall(r"<a:t[^>]*>(.*?)</a:t>", xml, re.S)))
+    except Exception:
+        pass
+    return {"path": path, "key": key, "count": len(texts), "texts": texts}
+
+
+def _read_stamp() -> dict:
+    try:
+        import json
+        return json.loads(STAMP_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _cache_ok(info: dict) -> bool:
+    if not info["path"] or info["count"] <= 0:
+        return False
+    stamp = _read_stamp()
+    if stamp.get("key") != info["key"] or int(stamp.get("count", 0)) != info["count"]:
+        return False
+    return all(_slide_file(i).is_file() for i in range(1, info["count"] + 1))
+
+
+def _clear_cache():
+    if not SLIDE_DIR.is_dir():
+        return
+    for p in SLIDE_DIR.glob("slide*.png"):
+        try:
+            p.unlink()
+        except OSError:
+            pass
+    try:
+        STAMP_FILE.unlink()
+    except OSError:
+        pass
+
+
+def _export_slides(info: dict) -> int:
+    """用本机 PowerPoint 重新导出全部幻灯片并写入缓存指纹。"""
+    import json
+    import win32com.client as wc  # 延迟导入：无 PowerPoint 时也能用现有缓存展示
+    _clear_cache()
+    SLIDE_DIR.mkdir(parents=True, exist_ok=True)
+    app = wc.Dispatch("PowerPoint.Application")
+    try:
+        pres = app.Presentations.Open(str(info["path"].resolve()),
+                                      ReadOnly=True, Untitled=False, WithWindow=False)
+        try:
+            count = int(pres.Slides.Count)
+            for i in range(1, count + 1):
+                pres.Slides(i).Export(str(_slide_file(i).resolve()), "PNG",
+                                      SLIDE_W, SLIDE_H)
+        finally:
+            pres.Close()
+    finally:
+        app.Quit()
+    STAMP_FILE.write_text(
+        json.dumps({"key": info["key"], "count": count}, ensure_ascii=False),
+        encoding="utf-8")
+    return count
+
+
+def _build_slide_map(texts: list[str], count: int) -> dict:
+    """按 PPT 实际内容把主持稿章节映射到页码（单调递增，容忍增删页/改名）。"""
+    mapping = {}
+    start = 0
+    for sec, keywords in SECTION_KEYWORDS.items():
+        best = None
+        for idx in range(start, count):
+            text = texts[idx] if idx < len(texts) else ""
+            score = sum(1 for kw in keywords if kw in text)
+            if score > 0 and (best is None or score > best[0]):
+                best = (score, idx + 1)
+        if best is not None:
+            mapping[sec] = best[1]
+            start = best[1]
+        else:
+            mapping[sec] = min(count, max(1, round((sec + 1) / (len(SECTIONS) + 1) * count)))
+    return mapping
+
+
+def _slide_for_line(index: int, slide_map: dict, count: int) -> int:
+    """主持词行号 → 对应 PPT 页码。"""
+    line = _lines()[index]
+    sec = line["section"]
+    if sec == 0:
+        if index < 3:
+            return 1                  # 老师/同学问好 → 封面
+        if index < 5:
+            return min(2, count)
+        return min(3, count)          # 节目单
+    return slide_map.get(sec, min(1, count))
+
+
+def register(ctx):
+    global _CTX
+    _CTX = ctx
+    ctx.ui.add_main_menu("🎉  元旦晚会背景", lambda: open_gala(ctx), order=70)
+    plugins = getattr(ctx, "plugins", None)
+    if plugins is not None and hasattr(plugins, "expose"):
+        plugins.expose({
+            "open": lambda **kw: open_gala(ctx, **kw),
+            "start": lambda **kw: open_gala(ctx, **kw),
+            "stop": close_gala,
+            "next_line": lambda: bool(_WINDOW and _WINDOW.next_line()),
+            "prev_line": lambda: bool(_WINDOW and _WINDOW.prev_line()),
+            "goto": lambda section: bool(_WINDOW and _WINDOW.goto_section(section)),
+            "set_slide": lambda n: bool(_WINDOW and _WINDOW.set_slide(n)),
+            "next_slide": lambda: bool(_WINDOW and _WINDOW.next_slide()),
+            "prev_slide": lambda: bool(_WINDOW and _WINDOW.prev_slide()),
+            "set_bg_mode": lambda mode: bool(_WINDOW and _WINDOW.set_bg_mode(mode)),
+            "start_function_show": lambda: bool(_WINDOW and _WINDOW.start_function_show()),
+            "return_to_ppt": lambda: bool(_WINDOW and _WINDOW.return_to_ppt()),
+            "replay_function": lambda: bool(_WINDOW and _WINDOW.replay_function()),
+            "is_open": lambda: bool(_WINDOW and _WINDOW.alive),
+        })
+
+
+def open_gala(ctx=None, immersive=True, autoplay=False):
+    """打开（或前置）元旦晚会背景窗口。"""
+    global _WINDOW
+    ctx = ctx or _CTX
+    if _WINDOW is not None and _WINDOW.alive:
+        _WINDOW.win.lift()
+        _WINDOW.win.focus_force()
+        return _WINDOW
+    _WINDOW = GalaBackground(ctx, immersive=immersive, autoplay=autoplay)
+    return _WINDOW
+
+
+def close_gala():
+    global _WINDOW
+    win = _WINDOW
+    _WINDOW = None
+    if win is not None and win.alive:
+        win.close()
+    return True
+
+
+class GalaBackground:
+    """全屏元旦晚会背景 / 主持词提词窗口。"""
+
+    def __init__(self, ctx, immersive=True, autoplay=False):
+        self.ctx = ctx
+        self.lines = _lines()
+        self.index = 0
+        self.immersive = bool(immersive)
+        self.autoplay = bool(autoplay)
+        self.auto_ms = 9000
+        self._auto_deadline = 0.0
+        self._started_func_bg = False
+        self.function_bg = True
+        self.bg_mode = "ppt"            # ppt | function
+        self.ppt_info = _ppt_info()
+        self.slide_map = _build_slide_map(self.ppt_info["texts"],
+                                          self.ppt_info["count"] or DEFAULT_SLIDE_COUNT)
+        self.slide_count = max(self.ppt_info["count"], len(_cached_slides()),
+                               DEFAULT_SLIDE_COUNT)
+        self.slide_no = _slide_for_line(0, self.slide_map, self.slide_count)
+        self.sync_ppt = True            # PPT 跟随主持稿自动切换
+        self.show_caption = False       # PPT 模式下默认不叠加提词，避免遮挡幻灯片
+        self._func_slides = self._detect_func_slides()
+        self._click_regions = []        # 画布上的可点击 UI 区域 [(x0,y0,x1,y1,action)]
+        self._func_manual = False
+        self._photo_cache = {}
+        self._rendering = False
+        self._slide_error = ""
+        self.alive = True
+        self._particles = []
+        self._next_burst = 0.0
+        self._last_ppt_check = time.monotonic()
+        self._hide_controls_id = None
+        self._auto_id = None
+        self._anim_id = None
+        self._dir_win = None
+        parent = getattr(ctx, "app", None) if ctx is not None else None
+        self.win = tk.Toplevel(parent)
+        self.win.title("2027 元旦联欢晚会 · 背景")
+        self.canvas = tk.Canvas(self.win, bg=MAGIC if os.name == "nt" else BG_WINDOW,
+                                highlightthickness=0, bd=0)
+        self.canvas.pack(fill=tk.BOTH, expand=True)
+        self._apply_window_mode(self.immersive)
+        self._build_controls()
+        self._bind_keys()
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+        self.canvas.bind("<Configure>", lambda e: self.render())
+        self.canvas.bind("<Button-1>", self._on_canvas_click)
+        self.canvas.bind("<Motion>", self._on_canvas_hover)
+        self.win.after(60, self._animate)
+        self._ensure_slides()
+        if autoplay:
+            self._start_autoplay()
+        self._apply_bg_transparency()
+        self.win.lift()
+        try:
+            self.win.focus_force()
+        except tk.TclError:
+            pass
+        self.render()
+
+    # ---------- 窗口模式 ----------
+    def _apply_window_mode(self, immersive: bool):
+        self.immersive = bool(immersive)
+        win = self.win
+        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+        if os.name == "nt":
+            try:
+                win.attributes("-transparentcolor", MAGIC if immersive else "")
+            except tk.TclError:
+                pass
+        if immersive:
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            win.geometry(f"{sw}x{sh}+0+0")
+            self.canvas.configure(bg=MAGIC if os.name == "nt" else BG_WINDOW)
+        else:
+            win.overrideredirect(False)
+            win.attributes("-topmost", False)
+            w, h = min(1280, sw - 120), min(720, sh - 160)
+            win.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
+            self.canvas.configure(bg=BG_WINDOW)
+        self._schedule_hide_controls()
+
+    def _toggle_immersive(self):
+        self._apply_window_mode(not self.immersive)
+        self._apply_bg_transparency()
+        self.render()
+
+    def _apply_bg_transparency(self):
+        """PPT 作为不透明背景；函数演示时透明叠加并置顶，保证按钮可见。"""
+        if os.name != "nt" or not self.alive:
+            return
+        transparent = self.bg_mode == "function" or (
+            self.immersive and self.bg_mode != "ppt")
+        try:
+            self.win.attributes("-transparentcolor", MAGIC if transparent else "")
+            self.win.attributes("-topmost", True if (self.immersive or
+                                self.bg_mode == "function") else False)
+        except tk.TclError:
+            pass
+        self.canvas.configure(bg=(MAGIC if transparent else
+                                  (BG_WINDOW if self.bg_mode != "ppt" else "#000000")))
+
+    # ---------- 函数演示交互 ----------
+    def _detect_func_slides(self) -> set:
+        """找出 PPT 中「函数绘图 / 函数视频表演」所在页（1 起）。"""
+        found = set()
+        for idx, text in enumerate(self.ppt_info["texts"], 1):
+            if "函数视频表演" in text and "函数绘图" in text:
+                found.add(idx)
+        if not found:
+            found.add(self.slide_map.get(1, 4))
+        return found
+
+    def _on_canvas_click(self, event):
+        for x0, y0, x1, y1, action in self._click_regions:
+            if x0 <= event.x <= x1 and y0 <= event.y <= y1:
+                action()
+                return
+
+    def _on_canvas_hover(self, event):
+        hit = any(x0 <= event.x <= x1 and y0 <= event.y <= y1
+                  for x0, y0, x1, y1, _ in self._click_regions)
+        self.canvas.configure(cursor="hand2" if hit else "")
+
+    def start_function_show(self):
+        """从 PPT 的函数演示页跳转到函数绘图沉浸展示（播放一次并停留）。"""
+        if self.bg_mode == "function":
+            return True
+        plugins = self._plugins()
+        if plugins is None or not hasattr(plugins, "call"):
+            self._slide_error = "当前主程序不支持插件互调（ctx.plugins）"
+            self.render()
+            return False
+        try:
+            ok = plugins.call("functionapp", "open_immersive")
+        except Exception as exc:
+            self._slide_error = f"启动函数演示失败：{exc}"
+            self.render()
+            return False
+        if ok is False:
+            self._slide_error = "函数绘图插件未启用或启动失败"
+            self.render()
+            return False
+        self._started_func_bg = True
+        self._slide_error = ""
+        self.bg_mode = "function"
+        self._func_manual = True
+        self._apply_bg_transparency()
+        self._refresh_button_labels()
+        self.render()
+        # 函数绘图子进程稍后弹出全屏窗口，保持本浮层在其之上
+        for delay in (300, 1200):
+            self.win.after(delay, lambda: self.alive and self.win.lift())
+        return True
+
+    def return_to_ppt(self):
+        """结束函数展示，返回 PPT 当前页。"""
+        if self._started_func_bg:
+            self._set_function_background(False)
+        self.bg_mode = "ppt"
+        self._slide_error = ""
+        self._apply_bg_transparency()
+        self._refresh_button_labels()
+        self.render()
+        return True
+
+    def replay_function(self):
+        """从头重新播放函数演示（结束后仍停留在最后一帧）。"""
+        plugins = self._plugins()
+        if plugins is None or not hasattr(plugins, "call"):
+            return False
+        try:
+            ok = plugins.call("functionapp", "replay_immersive")
+        except Exception as exc:
+            self._slide_error = f"重新播放失败：{exc}"
+            self.render()
+            return False
+        self._started_func_bg = ok is not False
+        self.bg_mode = "function"
+        self._apply_bg_transparency()
+        self._refresh_button_labels()
+        self.render()
+        return self._started_func_bg
+
+    # ---------- PPT 幻灯片 ----------
+    def _ensure_slides(self, force=False):
+        """缓存与当前 PPT 不一致（更新/改名/缺页）时自动重新导出。"""
+        if self._rendering:
+            return
+        info = _ppt_info()
+        if force or not _cache_ok(info):
+            self.ppt_info = info
+        else:
+            self.ppt_info = info
+            self._slide_error = ""
+            return
+        if not info["path"]:
+            self._slide_error = f"找不到 PPT：{PPT_DIR}"
+            return
+        self._slide_error = ""
+        self._rendering = True
+        self.render()
+
+        def worker():
+            try:
+                _export_slides(info)
+                err = ""
+            except Exception as exc:
+                err = str(exc)
+            if self.alive:
+                self.win.after(0, lambda: self._on_slides_ready(err))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def reload_ppt(self):
+        """手动重新加载 PPT（也可在 PPT 文件更新后自动触发）。"""
+        self._ensure_slides(force=True)
+        return not bool(self._slide_error)
+
+    def _on_slides_ready(self, err: str):
+        self._rendering = False
+        self._slide_error = err
+        self.ppt_info = _ppt_info()
+        cached = _cached_slides()
+        self.slide_count = max(self.ppt_info["count"],
+                               max(cached) if cached else 0,
+                               DEFAULT_SLIDE_COUNT)
+        self.slide_map = _build_slide_map(self.ppt_info["texts"],
+                                          self.ppt_info["count"] or self.slide_count)
+        self._func_slides = self._detect_func_slides()
+        self._photo_cache.clear()
+        self._sync_slide()
+        if self.slide_no > self.slide_count:
+            self.slide_no = self.slide_count
+        self.render()
+
+    def set_slide(self, n):
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            return False
+        if not (1 <= n <= self.slide_count):
+            return False
+        self.slide_no = n
+        if self.bg_mode == "none":
+            self.bg_mode = "ppt"
+            self._apply_bg_transparency()
+        self.render()
+        return True
+
+    def next_slide(self):
+        if self.slide_no >= self.slide_count:
+            return False
+        self.sync_ppt = False
+        self._refresh_button_labels()
+        return self.set_slide(self.slide_no + 1)
+
+    def prev_slide(self):
+        if self.slide_no <= 1:
+            return False
+        self.sync_ppt = False
+        self._refresh_button_labels()
+        return self.set_slide(self.slide_no - 1)
+
+    def _sync_slide(self):
+        if self.sync_ppt and self.bg_mode == "ppt":
+            self.slide_no = _slide_for_line(self.index, self.slide_map,
+                                            self.slide_count)
+
+    def toggle_sync(self):
+        self.sync_ppt = not self.sync_ppt
+        if self.sync_ppt:
+            self._sync_slide()
+            self.render()
+        self._refresh_button_labels()
+        return self.sync_ppt
+
+    def toggle_caption(self):
+        self.show_caption = not self.show_caption
+        self.render()
+        self._refresh_button_labels()
+        return self.show_caption
+
+    def toggle_ppt_mode(self):
+        """在 PPT 与函数演示之间切换（用于工具栏按钮 / P 快捷键）。"""
+        if self.bg_mode == "ppt":
+            if self.slide_no not in self._func_slides:
+                self.goto_section(1)
+            return "function" if self.start_function_show() else self.bg_mode
+        return self.return_to_ppt() or "ppt"
+
+    def set_bg_mode(self, mode: str) -> bool:
+        mode = str(mode or "").lower()
+        if mode == "function":
+            return self.start_function_show()
+        if mode in ("ppt", "none"):
+            return self.return_to_ppt()
+        return False
+
+    def _slide_photo(self, w: int, h: int):
+        """按当前画布大小缓存缩放后的 PPT 图片，避免动画重绘时反复解码。"""
+        path = _slide_file(self.slide_no)
+        if not path.is_file():
+            return None
+        key = (self.slide_no, w, h, path.stat().st_mtime_ns)
+        if key in self._photo_cache:
+            return self._photo_cache[key]
+        try:
+            from PIL import Image, ImageTk
+            with Image.open(path) as im:
+                im = im.convert("RGB")
+                # 自适应屏幕：按画布宽高等比缩放（含放大），铺满可用区域
+                ratio = min(w / im.width, h / im.height)
+                size = (max(1, round(im.width * ratio)),
+                        max(1, round(im.height * ratio)))
+                if size != im.size:
+                    im = im.resize(size, Image.Resampling.LANCZOS)
+                photo = ImageTk.PhotoImage(im)
+        except Exception:
+            return None
+        if len(self._photo_cache) > 24:
+            self._photo_cache.clear()
+        self._photo_cache[key] = photo
+        return photo
+
+    # ---------- 控件 ----------
+    def _build_controls(self):
+        bar = tk.Frame(self.win, bg="#1C070D", highlightthickness=1,
+                       highlightbackground=GOLD_SOFT, bd=0)
+        self.ctrl_bar = bar
+        self.ctrl_buttons = []
+        specs = [
+            ("◀ 上一句", self.prev_line),
+            ("下一句 ▶", self.next_line),
+            ("⏯ 自动播放", self.toggle_autoplay),
+            ("📋 节目目录", self.open_directory),
+            ("✨ 函数演示", self.toggle_ppt_mode),
+            ("◀ 上一页", self.prev_slide),
+            ("下一页 ▶", self.next_slide),
+            ("🔗 跟随稿", self.toggle_sync),
+            ("🎭 提词", self.toggle_caption),
+            ("🔄 重载PPT", self.reload_ppt),
+            ("⛶ 沉浸/窗口", self._toggle_immersive),
+            ("✕ 退出", self.close),
+        ]
+        for text, cmd in specs:
+            btn = tk.Button(bar, text=text, command=cmd, font=(FONT, 9, "bold"),
+                            bg="#3B0D17", fg=CREAM, activebackground="#5A1422",
+                            activeforeground=GOLD, relief=tk.FLAT, padx=8, pady=5,
+                            cursor="hand2", bd=0)
+            btn.pack(side=tk.LEFT, padx=2, pady=3)
+            self.ctrl_buttons.append(btn)
+        self.btn_auto = self.ctrl_buttons[2]
+        self.btn_mode = self.ctrl_buttons[4]
+        self.btn_sync = self.ctrl_buttons[7]
+        self.btn_caption = self.ctrl_buttons[8]
+        self.btn_reload = self.ctrl_buttons[9]
+        bar.pack(side=tk.BOTTOM, fill=tk.X)
+        self.win.bind("<Motion>", self._on_motion)
+
+    def _on_motion(self, event=None):
+        self.ctrl_bar.lift()
+        self._schedule_hide_controls()
+
+    def _schedule_hide_controls(self):
+        if not hasattr(self, "ctrl_bar"):
+            return
+        if self._hide_controls_id is not None:
+            try:
+                self.win.after_cancel(self._hide_controls_id)
+            except tk.TclError:
+                pass
+            self._hide_controls_id = None
+        if self.immersive:
+            self.ctrl_bar.pack(side=tk.BOTTOM, fill=tk.X)
+            self._hide_controls_id = self.win.after(3500, self._hide_controls)
+
+    def _hide_controls(self):
+        self._hide_controls_id = None
+        if self.alive and self.immersive:
+            try:
+                self.ctrl_bar.pack_forget()
+            except tk.TclError:
+                pass
+
+    def _bind_keys(self):
+        win = self.win
+        for key in ("<space>", "<Right>", "<Down>", "<Return>"):
+            win.bind(key, lambda e: self.next_line())
+        for key in ("<Left>", "<Up>"):
+            win.bind(key, lambda e: self.prev_line())
+        win.bind("a", lambda e: self.toggle_autoplay())
+        win.bind("A", lambda e: self.toggle_autoplay())
+        win.bind("f", lambda e: self._toggle_immersive())
+        win.bind("F", lambda e: self._toggle_immersive())
+        win.bind("b", lambda e: self.toggle_function_background())
+        win.bind("B", lambda e: self.toggle_function_background())
+        win.bind("p", lambda e: self.toggle_ppt_mode())
+        win.bind("P", lambda e: self.toggle_ppt_mode())
+        win.bind("t", lambda e: self.toggle_caption())
+        win.bind("T", lambda e: self.toggle_caption())
+        win.bind("s", lambda e: self.toggle_sync())
+        win.bind("S", lambda e: self.toggle_sync())
+        win.bind("r", lambda e: self.reload_ppt())
+        win.bind("R", lambda e: self.reload_ppt())
+        win.bind("<Prior>", lambda e: self.prev_slide())   # PageUp
+        win.bind("<Next>", lambda e: self.next_slide())    # PageDown
+        win.bind("[", lambda e: self.prev_slide())
+        win.bind("]", lambda e: self.next_slide())
+        win.bind("<Escape>", lambda e: self.close())
+
+    # ---------- 主持词导航 ----------
+    def next_line(self):
+        if self.index < len(self.lines) - 1:
+            self.index += 1
+            self._on_line_enter()
+            self.render()
+            return True
+        return False
+
+    def prev_line(self):
+        if self.index > 0:
+            self.index -= 1
+            self._sync_slide()
+            self.render()
+            return True
+        return False
+
+    def goto_section(self, section):
+        target = None
+        if isinstance(section, int) and 0 <= section < len(SECTIONS):
+            target = section
+        else:
+            key = str(section).strip()
+            for idx, (title, _) in enumerate(SECTIONS):
+                if key == title or key == str(idx + 1) or key in title:
+                    target = idx
+                    break
+        if target is None:
+            return False
+        for idx, line in enumerate(self.lines):
+            if line["section"] == target:
+                self.index = idx
+                self._on_line_enter()
+                self.render()
+                return True
+        return False
+
+    def _on_line_enter(self):
+        self._sync_slide()
+        if self.autoplay:
+            self._auto_deadline = time.monotonic() + self.auto_ms / 1000.0
+
+    def toggle_autoplay(self):
+        if self.autoplay:
+            self.autoplay = False
+            if self._auto_id is not None:
+                try:
+                    self.win.after_cancel(self._auto_id)
+                except tk.TclError:
+                    pass
+                self._auto_id = None
+        else:
+            self.autoplay = True
+            self._start_autoplay()
+        self._refresh_button_labels()
+        return self.autoplay
+
+    def _start_autoplay(self):
+        self._auto_deadline = time.monotonic() + self.auto_ms / 1000.0
+        if self._auto_id is not None:
+            try:
+                self.win.after_cancel(self._auto_id)
+            except tk.TclError:
+                pass
+        self._auto_tick()
+
+    def _auto_tick(self):
+        if not self.alive or not self.autoplay:
+            return
+        remaining = self._auto_deadline - time.monotonic()
+        if remaining <= 0:
+            if not self.next_line():
+                self.toggle_autoplay()
+                return
+        self._auto_id = self.win.after(120, self._auto_tick)
+
+    def _refresh_button_labels(self):
+        if not self.alive or not hasattr(self, "btn_auto"):
+            return
+        self.btn_auto.config(text="⏸ 暂停自动" if self.autoplay else "⏯ 自动播放")
+        self.btn_mode.config(text="✨ 函数演示" if self.bg_mode == "ppt"
+                             else "🖼 返回PPT")
+        self.btn_sync.config(text="🔗 跟随稿✓" if self.sync_ppt else "🔗 手动翻页")
+        self.btn_caption.config(text="🎭 提词✓" if self.show_caption else "🎭 提词")
+
+    # ---------- 联动函数绘图插件 ----------
+    def toggle_function_background(self):
+        return self.toggle_ppt_mode()
+
+    def _plugins(self):
+        return getattr(self.ctx, "plugins", None) if self.ctx is not None else None
+
+    def _set_function_background(self, enable: bool):
+        plugins = self._plugins()
+        if plugins is None or not hasattr(plugins, "call"):
+            self._started_func_bg = False
+            self._refresh_button_labels()
+            return False
+        try:
+            if enable:
+                if not plugins.has("functionapp", "open_immersive"):
+                    self._started_func_bg = False
+                    self._refresh_button_labels()
+                    return False
+                ok = plugins.call("functionapp", "open_immersive")
+                self._started_func_bg = ok is not False
+            else:
+                if self._started_func_bg:
+                    plugins.call("functionapp", "close")
+                self._started_func_bg = False
+        except Exception:
+            self._started_func_bg = False
+        self._refresh_button_labels()
+        return self._started_func_bg
+
+    # ---------- 节目目录 ----------
+    def open_directory(self):
+        if self._dir_win is not None and self._dir_win.winfo_exists():
+            self._dir_win.lift()
+            return
+        dlg = tk.Toplevel(self.win)
+        self._dir_win = dlg
+        dlg.title("节目目录")
+        dlg.configure(bg=CARD_BG)
+        dlg.resizable(False, False)
+        dlg.attributes("-topmost", True)
+        frame = tk.Frame(dlg, bg=CARD_BG)
+        frame.pack(fill=tk.BOTH, expand=True, padx=14, pady=12)
+        tk.Label(frame, text="元旦晚会 · 节目目录", font=(FONT, 14, "bold"),
+                 bg=CARD_BG, fg=GOLD).pack(anchor="w", pady=(0, 8))
+        cur = self.lines[self.index]["section"]
+        for idx, (title, items) in enumerate(SECTIONS):
+            mark = "▶ " if idx == cur else "   "
+            tk.Button(frame, text=f"{mark}{idx + 1:02d}. {title}（{len(items)} 句）",
+                      command=lambda i=idx: self._jump_from_directory(i),
+                      font=(FONT, 11, "bold" if idx == cur else "normal"),
+                      bg="#4A101D" if idx == cur else CARD_BG_2, fg=CREAM,
+                      activebackground="#6B1829", activeforeground=GOLD,
+                      anchor="w", relief=tk.FLAT, padx=10, pady=5,
+                      cursor="hand2").pack(fill=tk.X, pady=2)
+        dlg.update_idletasks()
+        x = self.win.winfo_rootx() + (self.win.winfo_width() - dlg.winfo_reqwidth()) // 2
+        y = self.win.winfo_rooty() + max(40, (self.win.winfo_height() - dlg.winfo_reqheight()) // 2)
+        dlg.geometry(f"+{max(0, x)}+{max(0, y)}")
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
+        dlg.protocol("WM_DELETE_WINDOW", dlg.destroy)
+
+    def _jump_from_directory(self, idx):
+        if self._dir_win is not None:
+            try:
+                self._dir_win.destroy()
+            except tk.TclError:
+                pass
+            self._dir_win = None
+        self.goto_section(idx)
+
+    # ---------- 绘制 ----------
+    def render(self, event=None):
+        if not self.alive:
+            return
+        c = self.canvas
+        c.delete("all")
+        self._click_regions = []
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 50 or h < 50:
+            return
+        ctrl_h = self.ctrl_bar.winfo_height() if self.ctrl_bar.winfo_ismapped() else 0
+        usable_h = max(200, h - ctrl_h)
+        cur = self.lines[self.index]
+        scale = max(0.6, min(2.2, w / 1600.0))
+        pad = int(36 * scale)
+
+        if self.bg_mode == "function":
+            # 函数演示进行中：仅叠加「返回PPT / 重新播放」两个按钮，其余保持透明
+            bw, bh = int(210 * scale), int(64 * scale)
+            gap = int(20 * scale)
+            right = w - int(36 * scale)
+            top = int(26 * scale)
+            x1 = right
+            x0 = x1 - bw
+            self._draw_pill_button(c, x0, top, x1, top + bh,
+                                   "🔄 重新播放", self.replay_function, scale)
+            x1 = x0 - gap
+            x0 = x1 - bw
+            self._draw_pill_button(c, x0, top, x1, top + bh,
+                                   "🖼 返回PPT", self.return_to_ppt, scale)
+            c.create_text(right, top + bh + int(16 * scale),
+                          text="演示结束后停留在当前画面 · Esc 退出",
+                          anchor="ne", font=(FONT, self._pt(13 * scale)),
+                          fill=GOLD_SOFT)
+            return
+
+        if self.bg_mode == "ppt":
+            photo = self._slide_photo(w, usable_h)
+            if photo is not None:
+                c.create_image((w - photo.width()) // 2, (usable_h - photo.height()) // 2,
+                               image=photo, anchor="nw")
+            else:
+                c.create_text(w // 2, usable_h // 2,
+                              text=self._slide_error or "正在准备 PPT 幻灯片…",
+                              font=(FONT, self._pt(22 * scale), "bold"), fill=CREAM)
+            # 函数绘图页：叠加一个可点击的「播放函数演示」入口
+            if self.slide_no in self._func_slides:
+                bw, bh = int(320 * scale), int(80 * scale)
+                bx1 = w - int(48 * scale)
+                bx0 = bx1 - bw
+                by1 = usable_h - int(38 * scale)
+                by0 = by1 - bh
+                self._draw_pill_button(c, bx0, by0, bx1, by1,
+                                       "▶  点击播放函数演示", self.start_function_show,
+                                       scale, sub="函数图象动画 · 播放一次后停留")
+            if self.show_caption:
+                self._draw_caption_overlay(c, w, usable_h, pad, scale, cur, compact=True)
+            return
+
+        self._draw_caption_overlay(c, w, usable_h, pad, scale, cur, compact=False)
+        self._draw_particles(c)
+
+    def _pt(self, px: float) -> int:
+        """把期望的物理像素字号换算为 Tkinter 字号（补偿 tk scaling）。"""
+        try:
+            sc = max(1.0, float(self.win.tk.call("tk", "scaling")))
+        except Exception:
+            sc = 1.0
+        return max(8, int(round(px / sc)))
+
+    def _draw_pill_button(self, c, x0, y0, x1, y1, text, action, scale, sub=None):
+        """在画布上绘制可点击按钮并登记点击区域。"""
+        self._round_rect(c, x0, y0, x1, y1, int(16 * scale),
+                         fill=CARD_BG, outline=GOLD, width=max(2, int(2 * scale)))
+        ty = (y0 + y1) // 2 - (int(10 * scale) if sub else 0)
+        c.create_text((x0 + x1) // 2, ty, text=text, anchor="center",
+                      font=(FONT, self._pt(20 * scale), "bold"), fill=GOLD)
+        if sub:
+            c.create_text((x0 + x1) // 2, ty + int(28 * scale), text=sub,
+                          anchor="center", font=(FONT, self._pt(11 * scale)),
+                          fill=CREAM)
+        self._click_regions.append((x0, y0, x1, y1, action))
+
+    def _draw_caption_overlay(self, c, w, usable_h, pad, scale, cur, compact=False):
+        # 顶部横幅：晚会名 + 当前节目
+        top_h = int(78 * scale)
+        top_y = int(26 * scale)
+        if compact:
+            top_h = int(62 * scale)
+            top_y = int(16 * scale)
+        self._round_rect(c, pad, top_y, w - pad, top_y + top_h,
+                         int(18 * scale), fill=CARD_BG, outline=GOLD, width=2)
+        c.create_text(pad + int(26 * scale), top_y + top_h // 2,
+                      text="2027 元旦联欢晚会", anchor="w",
+                      font=(FONT, self._pt(24 * scale), "bold"), fill=GOLD)
+        c.create_text(w - pad - int(26 * scale), top_y + top_h // 2,
+                      text=cur["section_title"], anchor="e",
+                      font=(FONT, self._pt(21 * scale), "bold"), fill=CREAM)
+
+        # 底部主持词卡片
+        card_w = min(w - 2 * pad, int((1200 if compact else 1420) * scale))
+        card_h = int((158 if compact else 226) * scale)
+        x0 = (w - card_w) // 2
+        y1 = usable_h - int(26 * scale)
+        y0 = y1 - card_h
+        self._round_rect(c, x0, y0, x0 + card_w, y1, int(22 * scale),
+                         fill=CARD_BG_2, outline=GOLD, width=2)
+
+        speaker = cur["speaker"] or "提示"
+        badge_r = int(26 * scale if compact else 30 * scale)
+        bx = x0 + int(34 * scale) + badge_r
+        by = y0 + card_h // 2
+        c.create_oval(bx - badge_r, by - badge_r, bx + badge_r, by + badge_r,
+                      fill=CARD_BG, outline=GOLD, width=2)
+        c.create_text(bx, by, text=speaker,
+                      font=(FONT, self._pt(21 * scale), "bold"),
+                      fill=SPEAKER_COLOR.get(speaker, GOLD))
+
+        font_px = (25 if compact else 30) * scale
+        text_x = bx + badge_r + int(28 * scale)
+        max_units = max(18, int((x0 + card_w - text_x - int(30 * scale)) / (font_px * 0.56)))
+        rows = _wrap(cur["text"], max_units)
+        line_h = int(font_px * 1.45)
+        start_y = y0 + card_h // 2 - line_h * (len(rows) - 1) // 2 - int(8 * scale)
+        for i, row in enumerate(rows[:4]):
+            c.create_text(text_x, start_y + i * line_h, text=row, anchor="w",
+                          font=(FONT, self._pt(font_px), "bold"), fill=CREAM)
+
+        # 进度与句数
+        c.create_text(x0 + card_w - int(26 * scale), y0 + int(24 * scale),
+                      text=f"{self.index + 1} / {len(self.lines)}",
+                      anchor="e", font=(FONT, self._pt(13 * scale)), fill=GOLD_SOFT)
+        if self.autoplay:
+            remain = max(0.0, min(1.0, (self._auto_deadline - time.monotonic()) /
+                                  (self.auto_ms / 1000.0)))
+            bar_y = y1 - int(14 * scale)
+            c.create_rectangle(x0 + int(20 * scale), bar_y,
+                               x0 + card_w - int(20 * scale), bar_y + int(5 * scale),
+                               fill="#59202A", outline="")
+            c.create_rectangle(x0 + int(20 * scale), bar_y,
+                               x0 + int(20 * scale) +
+                               (card_w - int(40 * scale)) * (1 - remain),
+                               bar_y + int(5 * scale), fill=GOLD, outline="")
+        elif not compact:
+            c.create_text(x0 + card_w - int(26 * scale), y1 - int(24 * scale),
+                          text="空格/下一句 · A自动 · P函数演示 · T提词 · R重载PPT · F全屏 · Esc退出",
+                          anchor="e", font=(FONT, self._pt(11 * scale)), fill=GOLD_SOFT)
+
+    @staticmethod
+    def _round_rect(c, x0, y0, x1, y1, radius, fill="", outline="", width=1):
+        r = max(1, min(radius, (x1 - x0) // 3, (y1 - y0) // 3))
+        points = (
+            x0 + r, y0, x1 - r, y0,
+            x1, y0, x1, y0 + r,
+            x1, y1 - r, x1, y1,
+            x1 - r, y1, x0 + r, y1,
+            x0, y1, x0, y1 - r,
+            x0, y0 + r, x0, y0,
+        )
+        c.create_polygon(points, smooth=True, splinesteps=16,
+                         fill=fill, outline=outline, width=width)
+
+    # ---------- 轻量节日星火 ----------
+    def _animate(self):
+        if not self.alive:
+            return
+        now = time.monotonic()
+        if now - self._last_ppt_check >= 2.0:
+            self._last_ppt_check = now
+            if _ppt_info()["key"] != self.ppt_info["key"]:
+                self._ensure_slides(force=True)
+        w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
+        ctrl_h = self.ctrl_bar.winfo_height() if self.ctrl_bar.winfo_ismapped() else 0
+        usable_h = max(200, h - ctrl_h)
+        if self.bg_mode == "none" and now >= self._next_burst:
+            self._next_burst = now + random.uniform(0.8, 1.6)
+            cx = random.randint(int(w * 0.1), int(w * 0.9))
+            cy = random.randint(int(usable_h * 0.18), int(usable_h * 0.62))
+            color = random.choice((GOLD, GOLD_SOFT, RED, "#FFE9A8"))
+            for _ in range(12):
+                angle = random.random() * 6.283185
+                speed = random.uniform(28, 95)
+                self._particles.append({
+                    "x": cx, "y": cy,
+                    "vx": speed * math.cos(angle),
+                    "vy": speed * math.sin(angle),
+                    "life": 1.0, "color": color,
+                    "size": random.randint(2, 5),
+                })
+            self._particles = self._particles[-90:]
+        step = 0.06
+        for p in self._particles:
+            p["x"] += p["vx"] * step
+            p["y"] += p["vy"] * step
+            p["vy"] += 42 * step
+            p["life"] -= step * 0.85
+        self._particles = [p for p in self._particles if p["life"] > 0]
+        self.render()
+        self._anim_id = self.win.after(60, self._animate)
+
+    def _draw_particles(self, c):
+        for p in self._particles:
+            r = max(1, int(p["size"] * p["life"]))
+            x, y = p["x"], p["y"]
+            c.create_oval(x - r, y - r, x + r, y + r,
+                          fill=p["color"], outline="")
+
+    # ---------- 关闭 ----------
+    def close(self):
+        global _WINDOW
+        if not self.alive:
+            return
+        self.alive = False
+        for attr in ("_anim_id", "_auto_id", "_hide_controls_id"):
+            aid = getattr(self, attr, None)
+            if aid is not None:
+                try:
+                    self.win.after_cancel(aid)
+                except tk.TclError:
+                    pass
+        if self._dir_win is not None:
+            try:
+                self._dir_win.destroy()
+            except tk.TclError:
+                pass
+            self._dir_win = None
+        if self._started_func_bg:
+            self._set_function_background(False)
+        self._photo_cache.clear()
+        if _WINDOW is self:
+            _WINDOW = None
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass

@@ -1,7 +1,10 @@
-"""启动身份选择：学生端 / 教师端 / 值日生端 / 查看信息。
+"""四端入口的登录与目标窗口：学生端 / 值日生端 / 查看信息。
 
-教师端 = 原主界面（需教师密钥）；学生端 = 学生只读门户（需学生密钥，默认学号）；
-值日生端 = 按职务类型进入积分或卫生管理（需专用密钥）；查看信息 = 免密钥只读。
+四端已各自独立成 exe（教师端走 main.run("teacher")），这里只保留：
+  - 学生端登录（需学生密钥，默认学号）
+  - 值日生端登录（按职务类型进入积分或卫生管理，需专用密钥）
+  - 查看信息（免密钥只读）
+登录成功后由 main.run() 调用 open_target() 打开对应窗口。
 """
 
 from __future__ import annotations
@@ -541,100 +544,6 @@ class DutyLoginDialog(_Dialog):
         )
 
 
-# ===================== 身份选择窗口 =====================
-class EntryWindow:
-    def __init__(self, root):
-        self.root = root
-        self.mode = None
-        self.payload = None
-        self.win = tk.Toplevel(root)
-        self.win.title("课程表 · 选择身份")
-        self.win.configure(bg=BG_MAIN)
-        _maximize(self.win, 640, 560)
-        self.win.protocol("WM_DELETE_WINDOW", self._cancel)
-        self.win.grab_set()
-
-        panel = tk.Frame(self.win, bg=BG_MAIN)
-        panel.place(relx=0.5, rely=0.5, anchor="center",
-                    width=int(760 * dpi_scale(self.win)))
-
-        tk.Label(panel, text="课程表", font=(FONT, 26, "bold"),
-                 bg=BG_MAIN, fg=FG_ACCENT).pack(pady=(28, 2))
-        tk.Label(panel, text="请选择进入的身份", font=(FONT, 11),
-                 bg=BG_MAIN, fg=FG_DIM).pack(pady=(0, 16))
-
-        grid = tk.Frame(panel, bg=BG_MAIN)
-        grid.pack(padx=26, pady=4, fill=tk.BOTH, expand=True)
-        cards = [
-            ("👨‍🏫", "教师端", "进入主界面，需要教师密钥", self._teacher),
-            ("🎒", "学生端", "查看自己的积分与课表，需学生密钥", self._student),
-            ("🧹", "值日生端", "按职务进入积分 / 卫生管理", self._duty),
-            ("📖", "查看信息", "课程表、积分、卫生（只读）", self._view),
-        ]
-        for i, (icon, title, desc, cmd) in enumerate(cards):
-            card = tk.Frame(grid, bg=BG_PANEL, cursor="hand2",
-                            highlightbackground=BG_CELL, highlightthickness=1)
-            card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=6, pady=6)
-            inner = tk.Frame(card, bg=BG_PANEL, cursor="hand2")
-            inner.pack(fill=tk.BOTH, expand=True, padx=14, pady=12)
-            tk.Label(inner, text=icon, font=(FONT, 22), bg=BG_PANEL, fg=FG_TEXT).pack(anchor="w")
-            tk.Label(inner, text=title, font=(FONT, 13, "bold"), bg=BG_PANEL,
-                     fg=FG_TEXT).pack(anchor="w", pady=(4, 0))
-            tk.Label(inner, text=desc, font=(FONT, 9), bg=BG_PANEL, fg=FG_DIM,
-                     wraplength=300, justify="left").pack(anchor="w", pady=(2, 0))
-            for w in (card, inner, *inner.winfo_children()):
-                w.bind("<Button-1>", lambda e, c=cmd: c())
-        grid.columnconfigure(0, weight=1)
-        grid.columnconfigure(1, weight=1)
-        for r in range(2):
-            grid.rowconfigure(r, weight=1)
-
-        tk.Label(panel, text="教师初始密钥 710 · 忘记密钥可用教师手机号重置",
-                 font=(FONT, 8), bg=BG_MAIN, fg=FG_DIM).pack(side=tk.BOTTOM, pady=10)
-
-        self.win.wait_window()
-
-    def _release(self):
-        try:
-            self.win.grab_release()
-        except Exception:
-            pass
-
-    def _finish(self, mode, payload=None):
-        self.mode, self.payload = mode, payload
-        self._release()
-        self.win.destroy()
-
-    def _cancel(self):
-        self.mode = None
-        self._release()
-        self.win.destroy()
-
-    def _teacher(self):
-        d = TeacherLoginDialog(self.win)
-        if d.ok:
-            self._finish("teacher")
-
-    def _student(self):
-        d = StudentLoginDialog(self.win)
-        if d.ok:
-            self._finish("student", {"sid": d.sid, "name": d.name, "cls": d.cls})
-
-    def _duty(self):
-        d = DutyLoginDialog(self.win)
-        if d.ok:
-            self._finish("duty", {"duty": d.duty, "cls": d.cls})
-
-    def _view(self):
-        self._finish("view")
-
-
-def choose(root):
-    """显示身份选择；返回 (mode, payload)。取消时 mode 为 None。"""
-    w = EntryWindow(root)
-    return w.mode, w.payload
-
-
 # ===================== 目标窗口 =====================
 def _bind_close(win, root, extra=None):
     def _close():
@@ -649,6 +558,10 @@ def _bind_close(win, root, extra=None):
             except Exception:
                 pass
     win.protocol("WM_DELETE_WINDOW", _close)
+    # 新风格无边框窗口：红点 / Esc 也走同一关闭清理
+    shell = getattr(win, "_shell_ref", None)
+    if shell is not None:
+        shell.on_close = _close
 
 
 def _ensure_plugins(root):
@@ -709,25 +622,24 @@ def open_target(root, mode, payload):
 
 # ===================== 查看信息 =====================
 class ViewerWindow:
+    """查看信息：新风格纯只读窗口，不提供任何按钮与交互入口。"""
+
     def __init__(self, parent):
+        import ui_tokens as T
+        from ui_v2 import ViewerPage
         self.win = tk.Toplevel(parent)
         self.win.title("查看信息（只读）· 课程表")
-        self.win.configure(bg=BG_MAIN)
-        fit_geometry(self.win, 520, 420, 420, 340)
-
-        tk.Label(self.win, text="查看信息", font=(FONT, 20, "bold"),
-                 bg=BG_MAIN, fg=FG_ACCENT).pack(pady=(22, 2))
-        tk.Label(self.win, text="以下内容均为只读", font=(FONT, 10),
-                 bg=BG_MAIN, fg=FG_DIM).pack(pady=(0, 14))
-
-        for text, cmd in (("📅 课程表", self._schedule),
-                          ("👥 积分（只读）", self._scores),
-                          ("🧹 卫生（只读）", self._hygiene),
-                          ("📋 今日作业", self._homework)):
-            tk.Button(self.win, text=text, command=cmd, font=(FONT, 12),
-                      bg=BG_CELL, fg=FG_TEXT, activebackground=BG_CELL_ALT,
-                      activeforeground=FG_TEXT, relief=tk.FLAT, padx=16, pady=12,
-                      cursor="hand2").pack(fill=tk.X, padx=40, pady=6)
+        T.sync_dpi(self.win)
+        self.k = T.dpi_scale(self.win)
+        self.theme = T.get_theme()          # 启动一次跟随系统深浅色
+        fit_geometry(self.win, 1120, 700, 960, 600)
+        self.win.configure(bg=self.theme["bg_window"])
+        self.shell = T.WindowShell(self.win, self.theme, self.k,
+                                   title="课程表 · 查看信息（只读）")
+        self.shell.build()
+        self.win._shell_ref = self.shell
+        self.page = ViewerPage(self.shell.content, self.theme, self.k)
+        self.page.pack(fill=tk.BOTH, expand=True)
 
     def _schedule(self):
         ScheduleViewer(self.win)

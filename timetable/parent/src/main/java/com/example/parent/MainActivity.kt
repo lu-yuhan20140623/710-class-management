@@ -578,11 +578,17 @@ class MainActivity : Activity() {
 
     private fun stateLine(snap: JSONObject): String {
         val state = snap.optJSONObject("state") ?: JSONObject()
+        val next = state.optString("next_subject").ifBlank { state.optString("next_name") }
+        val beforeLine = when {
+            state.optBoolean("is_prebell") -> "预备铃中 · 下一节 $next"
+            state.optBoolean("is_counting") -> "倒计时 ${state.optInt("seconds_to_prebell", 0).coerceAtLeast(0)} 秒 · 下一节 $next"
+            else -> "上课前 · 下一节 $next"
+        }
         return when (state.optString("state")) {
             "in_class" -> "正在上课 · " + state.optString("current_name") + " " +
                     state.optString("current_subject")
-            "before_class" -> "上课前 · 下一节 " + state.optString("next_subject")
-            "between_class" -> "课间 · 下一节 " + state.optString("next_subject")
+            "before_class" -> beforeLine
+            "between_class" -> if (state.optBoolean("is_prebell") || state.optBoolean("is_counting")) beforeLine else "课间 · 下一节 $next"
             "after_school" -> "已放学"
             "weekend" -> "周末"
             "disabled" -> "暂停提醒"

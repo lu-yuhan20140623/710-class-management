@@ -36,6 +36,7 @@ object UpdateService {
     private const val CONNECT_TIMEOUT = 15_000
     private const val READ_TIMEOUT = 15_000
     private const val TOTAL_TIMEOUT = 5 * 60 * 1000L
+    private const val SKIP_WINDOW = 24 * 60 * 60 * 1000L
 
     fun currentVersion(): String = CURRENT_VERSION
 
@@ -73,8 +74,7 @@ object UpdateService {
                         if (callback != null) {
                             callback(info, null)
                         } else if (isNewer(info.version, CURRENT_VERSION) &&
-                            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                                .getString(KEY_SKIPPED, "") != info.version
+                            System.currentTimeMillis() - skippedAt(context) >= SKIP_WINDOW
                         ) {
                             runCatching {
                                 context.startActivity(
@@ -106,9 +106,16 @@ object UpdateService {
         return false
     }
 
+    private fun skippedAt(context: Context): Long {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return runCatching { prefs.getLong(KEY_SKIPPED, 0L) }.getOrElse {
+            prefs.getString(KEY_SKIPPED, "")?.toLongOrNull() ?: 0L
+        }
+    }
+
     fun markSkipped(context: Context, version: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_SKIPPED, version).apply()
+            .putLong(KEY_SKIPPED, System.currentTimeMillis()).apply()
     }
 
     fun downloadAndInstall(activity: Activity, info: UpdateInfo) = download(activity, info)

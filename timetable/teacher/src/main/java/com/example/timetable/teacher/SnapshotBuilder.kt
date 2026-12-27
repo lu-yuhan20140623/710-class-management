@@ -20,8 +20,8 @@ object SnapshotBuilder {
             "epoch_ms" to System.currentTimeMillis(),
             "state" to stateView(state),
             "reset_hint" to "积分每周一 12:00 归档 · 卫生每天 12:00 归档",
-            "periods" to periodView(ScheduleService.periods),
-            "extra_slots" to periodView(ScheduleService.extraSlots),
+            "periods" to periodView(ScheduleService.blocks()),
+            "extra_slots" to emptyList<Any?>(),
             "schedule" to scheduleView(),
             "extra_schedule" to extraScheduleView(),
             "students" to studentRows(cls),
@@ -35,6 +35,8 @@ object SnapshotBuilder {
         linkedMapOf<String, Any?>(
             "id" to p.id, "name" to p.name,
             "start" to p.start.format(HH_MM), "end" to p.end.format(HH_MM),
+            "prebell_enabled" to true, "prebell_ahead_minutes" to 2,
+            "countdown_lead_minutes" to 2,
         )
     }
 
@@ -76,29 +78,19 @@ object SnapshotBuilder {
         )
     }
 
-    private fun scheduleView() = ScheduleService.defaultSchedule.flatMap { (day, periods) ->
-        periods.map { (pid, default) ->
-            linkedMapOf<String, Any?>(
+    private fun scheduleView() = (0 until 5).flatMap { day ->
+        ScheduleService.blocks().mapNotNull { block ->
+            val subject = ScheduleService.subject(day, block.id)
+            if (subject.isBlank()) null else linkedMapOf<String, Any?>(
                 "day_index" to day,
-                "period_id" to pid,
-                "subject" to ScheduleService.subject(day, pid).ifBlank { default },
+                "period_id" to block.id,
+                "subject" to subject,
                 "classroom" to "",
             )
         }
     }
 
-    private fun extraScheduleView() = (0 until 5).flatMap { day ->
-        listOf(
-            linkedMapOf<String, Any?>(
-                "day_index" to day, "period_id" to 99,
-                "subject" to (ScheduleService.practiceSubjects[day] ?: "小练"), "classroom" to "",
-            ),
-            linkedMapOf<String, Any?>(
-                "day_index" to day, "period_id" to 100,
-                "subject" to "晚辅", "classroom" to "",
-            ),
-        )
-    }
+    private fun extraScheduleView(): List<Map<String, Any?>> = emptyList()
 
     private fun studentRows(cls: String) = ScoreService.studentRows(cls)
         .map { row ->
