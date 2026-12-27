@@ -152,6 +152,10 @@ def collect_hidden_imports() -> list:
         "openpyxl.styles", "openpyxl.utils", "et_xmlfile",
         # 悬浮球图片皮肤用（plugins/assets/*.png 裁圆）
         "PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageOps", "PIL.ImageTk",
+        # 插件在运行期动态导入，PyInstaller 静态分析看不到，必须显式声明
+        # 元旦晚会提词器用 win32com 导出 PPT 幻灯片
+        "win32com", "win32com.client", "win32com.client.dynamic",
+        "pythoncom", "pywintypes", "win32api", "win32con",
     }
     return sorted(mods)
 

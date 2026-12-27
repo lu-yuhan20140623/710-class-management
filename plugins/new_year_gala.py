@@ -3,7 +3,8 @@
 依据「元旦插件/元旦主持稿.docx」四人主持稿与「元旦插件/元旦晚会.pptx」幻灯片
 生成的全屏晚会背景 / 提词字幕：
 - 自动发现「元旦插件」目录里最新的 PPTX（插件包内自带一份，也可换成主程序目录下的最新版），
-  缓存缺失或 PPT 更新时自动重新导出，
+  缓存缺失或 PPT 更新时自动重新导出；本机缺 pywin32 时改用 PowerShell 导出，
+  没有 PowerPoint 时退回插件包自带的预渲染幻灯片，
   全屏自适应屏幕大小展示幻灯片（随主持稿章节切换，可手动翻页、跳转、叠加提词）
 - 显示「函数绘图 / 函数视频表演」页时，出现「点击播放函数演示」按钮，
   点击后跳转到函数绘图沉浸展示（纯函数曲线动画，播放一次后停留在最后一帧，不循环），
@@ -26,7 +27,7 @@ from pathlib import Path
 PLUGIN = {
     "id": "new_year_gala",
     "name": "元旦晚会背景",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "api_version": 1,
     "description": "全屏展示元旦晚会 PPT 与主持稿提词，函数演示页可点击跳转函数绘图沉浸动画并返回",
     "author": "710",
@@ -83,6 +84,7 @@ PPT_DIRS = (
 )
 SLIDE_DIR = APP_ROOT / "plugins_data" / "new_year_gala" / "slides"
 STAMP_FILE = SLIDE_DIR / "cache.json"
+BUNDLED_SLIDE_DIR = PLUGIN_HOME / "slides"   # 包内预渲染幻灯片，无 PowerPoint 时兜底
 SLIDE_W, SLIDE_H = 2560, 1440   # 高分辨率导出，适配高分屏全屏铺满
 DEFAULT_SLIDE_COUNT = 17
 
@@ -132,15 +134,25 @@ def _wrap(text: str, max_units: int) -> list[str]:
     return rows or [""]
 
 
-def _slide_file(index: int) -> Path:
+def _slide_target(index: int) -> Path:
+    """导出目标路径（PowerPoint 只写 PNG）。"""
     return SLIDE_DIR / f"slide{index:02d}.png"
+
+
+def _slide_file(index: int) -> Path:
+    """读取幻灯片：优先缓存 PNG，其次包内兜底的 JPEG。"""
+    png = _slide_target(index)
+    if png.is_file():
+        return png
+    jpg = SLIDE_DIR / f"slide{index:02d}.jpg"
+    return jpg if jpg.is_file() else png
 
 
 def _cached_slides() -> list[int]:
     if not SLIDE_DIR.is_dir():
         return []
-    return [int(p.stem[5:]) for p in SLIDE_DIR.glob("slide*.png")
-            if p.stem[5:].isdigit()]
+    return sorted({int(p.stem[5:]) for p in SLIDE_DIR.iterdir()
+                   if p.suffix.lower() in (".png", ".jpg") and p.stem[5:].isdigit()})
 
 
 def _find_ppt() -> Path | None:
@@ -195,11 +207,12 @@ def _cache_ok(info: dict) -> bool:
 def _clear_cache():
     if not SLIDE_DIR.is_dir():
         return
-    for p in SLIDE_DIR.glob("slide*.png"):
-        try:
-            p.unlink()
-        except OSError:
-            pass
+    for pattern in ("slide*.png", "slide*.jpg"):
+        for p in SLIDE_DIR.glob(pattern):
+            try:
+                p.unlink()
+            except OSError:
+                pass
     try:
         STAMP_FILE.unlink()
     except OSError:
@@ -207,9 +220,26 @@ def _clear_cache():
 
 
 def _export_slides(info: dict) -> int:
-    """用本机 PowerPoint 重新导出全部幻灯片并写入缓存指纹。"""
+    """导出全部幻灯片：先试 pywin32，再退回 PowerShell COM。"""
+    errors = []
+    try:
+        count = _export_with_com(info)
+    except Exception as exc:
+        errors.append(f"pywin32：{exc}")
+        try:
+            count = _export_with_powershell(info)
+        except Exception as exc2:
+            errors.append(f"PowerShell：{exc2}")
+            raise RuntimeError("无法导出幻灯片：" + "；".join(errors)) from exc2
     import json
-    import win32com.client as wc  # 延迟导入：无 PowerPoint 时也能用现有缓存展示
+    STAMP_FILE.write_text(
+        json.dumps({"key": info["key"], "count": count}, ensure_ascii=False),
+        encoding="utf-8")
+    return count
+
+
+def _export_with_com(info: dict) -> int:
+    import win32com.client as wc   # 延迟导入：缺 pywin32 时走 PowerShell 兜底
     _clear_cache()
     SLIDE_DIR.mkdir(parents=True, exist_ok=True)
     app = wc.Dispatch("PowerPoint.Application")
@@ -219,16 +249,65 @@ def _export_slides(info: dict) -> int:
         try:
             count = int(pres.Slides.Count)
             for i in range(1, count + 1):
-                pres.Slides(i).Export(str(_slide_file(i).resolve()), "PNG",
+                pres.Slides(i).Export(str(_slide_target(i).resolve()), "PNG",
                                       SLIDE_W, SLIDE_H)
         finally:
             pres.Close()
     finally:
         app.Quit()
-    STAMP_FILE.write_text(
-        json.dumps({"key": info["key"], "count": count}, ensure_ascii=False),
-        encoding="utf-8")
     return count
+
+
+def _export_with_powershell(info: dict) -> int:
+    """不依赖 pywin32：调 PowerShell 走 PowerPoint COM 导出（Windows 自带）。"""
+    import subprocess
+    _clear_cache()
+    SLIDE_DIR.mkdir(parents=True, exist_ok=True)
+    source = str(info["path"].resolve()).replace("'", "''")
+    target = str(SLIDE_DIR.resolve()).replace("'", "''")
+    script = f"""$ErrorActionPreference = 'Stop'
+$app = New-Object -ComObject PowerPoint.Application
+try {{
+  $pres = $app.Presentations.Open('{source}', $true, $false, $false)
+  try {{
+    $n = [int]$pres.Slides.Count
+    for ($i = 1; $i -le $n; $i++) {{
+      $name = 'slide' + $i.ToString('00') + '.png'
+      $pres.Slides($i).Export((Join-Path '{target}' $name), 'PNG', {SLIDE_W}, {SLIDE_H})
+    }}
+    Write-Output ('COUNT=' + $n)
+  }} finally {{ $pres.Close() }}
+}} finally {{ $app.Quit() }}
+"""
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-Command", script],
+        capture_output=True, text=True, timeout=600)
+    for line in (result.stdout or "").splitlines():
+        if line.startswith("COUNT="):
+            return int(line.split("=", 1)[1])
+    detail = (result.stderr or result.stdout or "PowerShell 导出失败").strip()
+    raise RuntimeError(detail.splitlines()[-1][:200] if detail else "PowerShell 导出失败")
+
+
+def _use_bundled_slides(info: dict) -> int:
+    """没有 PowerPoint / pywin32 时，用插件包内预渲染的幻灯片充当缓存。"""
+    import json
+    import shutil
+    if not BUNDLED_SLIDE_DIR.is_dir():
+        return 0
+    files = sorted(p for p in BUNDLED_SLIDE_DIR.iterdir()
+                   if p.suffix.lower() in (".png", ".jpg") and p.stem[5:].isdigit())
+    if not files:
+        return 0
+    _clear_cache()
+    SLIDE_DIR.mkdir(parents=True, exist_ok=True)
+    for p in files:
+        shutil.copy2(p, SLIDE_DIR / p.name)
+    STAMP_FILE.write_text(
+        json.dumps({"key": info["key"], "count": len(files)}, ensure_ascii=False),
+        encoding="utf-8")
+    return len(files)
 
 
 def _build_slide_map(texts: list[str], count: int) -> dict:
@@ -518,7 +597,12 @@ class GalaBackground:
                 _export_slides(info)
                 err = ""
             except Exception as exc:
-                err = str(exc)
+                ok = False
+                try:
+                    ok = bool(_use_bundled_slides(info))
+                except Exception:
+                    ok = False
+                err = "" if ok else f"导出幻灯片失败：{exc}"
             if self.alive:
                 self.win.after(0, lambda: self._on_slides_ready(err))
 
