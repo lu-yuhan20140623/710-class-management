@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-27 19:23:03",
+  "updated_at": "2026-12-27 19:32:55",
   "plugins": [
     {
       "id": "android_quick_call",
@@ -159,10 +159,10 @@
       "platforms": [
         "windows"
       ],
-      "min_app_version": "2.5.0",
+      "min_app_version": "3.3.0",
       "package": "packages/functionapp-2.4.0.zip",
-      "sha256": "422d01c07aa1445972de9b9a45a635a758469b4c8c7f9a7c7c1b989924ae2490",
-      "size": 608290,
+      "sha256": "f2b7eb630d7b318184f0f830656597f4c1ef8c3ccf7ad2c5f037bf53f816c2f3",
+      "size": 608302,
       "artifact": "functionapp/"
     },
     {
