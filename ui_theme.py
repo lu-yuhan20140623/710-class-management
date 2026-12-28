@@ -1,26 +1,44 @@
-"""Tkinter 主题与 DPI 工具：配色常量、高 DPI 适配、窗口尺寸计算、ttk 暗色主题。"""
+"""Tkinter 主题与 DPI 工具：配色常量、高 DPI 适配、窗口尺寸计算、ttk 主题。
+
+配色不再单独维护：直接取教师端主界面（ui_tokens）的同一套 Token，
+保证登录、积分、卫生、设置、悬浮球等所有窗口与主界面视觉一致。
+"""
 import os
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
-# ---------- 颜色主题 ----------
-BG_MAIN      = "#1e1e2e"
-BG_PANEL     = "#2a2a3a"
-BG_CELL      = "#3a3a4a"
-BG_CELL_ALT  = "#444458"
-BG_IN_CLASS  = "#3b6b3b"
-BG_COUNTING  = "#8b5a2b"
-BG_PREBELL   = "#b5651d"
-BG_DANGER    = "#4a1e1e"
-FG_TEXT      = "#e8e8f0"
-FG_DIM       = "#9090a0"
-FG_ACCENT    = "#7ab8ff"
-FG_WARN      = "#ffcc66"
-FG_PREBELL   = "#ffe0b3"   # 预备铃提示文字（配 BG_PREBELL 深橙底）
-FG_DANGER    = "#ff6b6b"
-FG_OK        = "#66cc88"   # 成功/已自定义密码用
-FG_SUBJECT   = "#66cc88"   # 课程标题/上课中用（绿色）
+import ui_tokens as _tokens
+import ui_round as _round
+
+# 一次性启用标准 Tk 控件的连续曲率圆角（按钮、卡片容器）
+_round.install()
+
+_THEME = _tokens.get_theme()
+
+# ---------- 颜色主题（与教师端主界面共用 ui_tokens 同一套配色） ----------
+BG_MAIN      = _THEME["bg_window"]       # 页面底色
+BG_PANEL     = _THEME["bg_panel"]        # 卡片 / 面板
+BG_CELL      = _THEME["bg_cell"]         # 次级块 / 输入框
+BG_CELL_ALT  = _THEME["bg_hover"]        # 悬停 / 次级按钮
+BG_IN_CLASS  = _THEME["accent"]          # 主色：主按钮
+BG_ACTIVE    = _THEME["accent_soft"]     # 主色浅底（上课中、选中标签页）
+BG_COUNTING  = _THEME["warn_soft"]       # 倒计时卡片底
+BG_PREBELL   = _THEME["warn_soft"]       # 预备铃卡片底
+BG_DANGER    = _THEME["danger"]          # 危险操作按钮
+BG_DANGER_SOFT = _THEME["danger_soft"]   # 危险提示浅底
+FG_TEXT      = _THEME["text_primary"]
+FG_DIM       = _THEME["text_secondary"]
+FG_ACCENT    = _THEME["accent"]
+FG_WARN      = _THEME["warn"]
+FG_PREBELL   = _THEME["warn"]            # 预备铃提示文字
+FG_DANGER    = _THEME["danger"]
+FG_OK        = _THEME["success"]         # 成功/已自定义密码用
+FG_SUBJECT   = _THEME["success"]         # 课程标题/上课中用
+FG_ON_PRIMARY = _THEME["text_on_accent"] # 主按钮 / 危险按钮上的文字
+BORDER       = _THEME["border"]          # 分隔线 / 卡片描边
+BTN_PRIMARY_HOVER = _tokens.blend(_THEME["accent"], "#000000", 0.16)
+BTN_DANGER_HOVER  = _tokens.blend(_THEME["danger"], "#000000", 0.16)
 
 
 def enable_high_dpi(root: tk.Tk | None = None):
@@ -135,19 +153,21 @@ def center_window(win: tk.Toplevel, parent, width: int, height: int, auto: bool 
     win.geometry(f"{width}x{height}+{x}+{y}")
 
 
-# ttk 主题适配暗色
+# ttk 主题适配（跟随主界面同一套 Token，浅色/深色自动一致）
 def _apply_ttk_theme(root):
     style = ttk.Style(root)
     try:
         style.theme_use("clam")
     except tk.TclError:
         pass
-    style.configure("TNotebook", background=BG_MAIN, borderwidth=0)
+    style.configure("TNotebook", background=BG_MAIN, borderwidth=0, tabmargins=(6, 4, 0, 0))
     style.configure("TNotebook.Tab",
-                    background=BG_PANEL, foreground=FG_DIM,
-                    padding=(14, 6), font=("Microsoft YaHei UI", 10))
+                    background=BG_CELL, foreground=FG_DIM,
+                    padding=(14, 7), relief="flat", borderwidth=1,
+                    lightcolor=BORDER, bordercolor=BORDER, darkcolor=BORDER,
+                    font=("Microsoft YaHei UI", 10))
     style.map("TNotebook.Tab",
-              background=[("selected", BG_CELL)],
+              background=[("selected", BG_PANEL), ("active", BG_CELL_ALT)],
               foreground=[("selected", FG_ACCENT)])
     # 表格行高按实际字体高度算，高分屏下文字不会被上下裁掉
     try:
@@ -156,33 +176,33 @@ def _apply_ttk_theme(root):
     except Exception:
         _line = 20
     style.configure("Treeview",
-                    background=BG_CELL, foreground=FG_TEXT,
-                    fieldbackground=BG_CELL, rowheight=_line + 8,
+                    background=BG_PANEL, foreground=FG_TEXT,
+                    fieldbackground=BG_PANEL, rowheight=_line + 8,
                     font=("Microsoft YaHei UI", 10))
     style.configure("Treeview.Heading",
-                    background=BG_PANEL, foreground=FG_ACCENT,
+                    background=BG_CELL, foreground=FG_DIM,
                     font=("Microsoft YaHei UI", 9, "bold"))
-    style.map("Treeview", background=[("selected", "#2f5f8f")],
-              foreground=[("selected", FG_TEXT)])
+    style.map("Treeview", background=[("selected", BG_ACTIVE)],
+              foreground=[("selected", FG_ACCENT)])
     style.map("Treeview.Heading",
               background=[("active", BG_CELL_ALT)],
               foreground=[("active", FG_ACCENT)])
-    # 下拉框 / 滚动条暗色适配（学生积分模块使用）
+    # 下拉框 / 滚动条适配（学生积分模块使用）
     style.configure("TCombobox",
-                    fieldbackground=BG_CELL, background=BG_PANEL,
+                    fieldbackground=BG_PANEL, background=BG_CELL,
                     foreground=FG_TEXT, arrowcolor=FG_DIM,
-                    bordercolor=BG_CELL, lightcolor=BG_CELL, darkcolor=BG_CELL,
+                    bordercolor=BORDER, lightcolor=BG_PANEL, darkcolor=BG_PANEL,
                     insertcolor=FG_TEXT)
     style.map("TCombobox",
-              fieldbackground=[("readonly", BG_CELL)],
+              fieldbackground=[("readonly", BG_PANEL)],
               foreground=[("readonly", FG_TEXT)],
               background=[("readonly", BG_CELL), ("active", BG_CELL_ALT)],
-              selectbackground=[("readonly", BG_CELL)],
+              selectbackground=[("readonly", BG_PANEL)],
               selectforeground=[("readonly", FG_TEXT)])
     style.configure("Vertical.TScrollbar",
-                    background=BG_CELL, troughcolor=BG_PANEL,
-                    bordercolor=BG_PANEL, arrowcolor=FG_DIM)
-    root.option_add("*TCombobox*Listbox.background", BG_CELL)
+                    background=BG_CELL, troughcolor=BG_MAIN,
+                    bordercolor=BG_MAIN, arrowcolor=FG_DIM)
+    root.option_add("*TCombobox*Listbox.background", BG_PANEL)
     root.option_add("*TCombobox*Listbox.foreground", FG_TEXT)
-    root.option_add("*TCombobox*Listbox.selectBackground", BG_IN_CLASS)
-    root.option_add("*TCombobox*Listbox.selectForeground", FG_TEXT)
+    root.option_add("*TCombobox*Listbox.selectBackground", BG_ACTIVE)
+    root.option_add("*TCombobox*Listbox.selectForeground", FG_ACCENT)

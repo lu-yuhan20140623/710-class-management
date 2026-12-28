@@ -560,8 +560,11 @@ class ScoreWindowAPI:
     def render(self):
         self._w._render_cards()
 
-    def status(self, text: str, color: str = "#9090a0"):
+    def status(self, text: str, color: str = ""):
         if hasattr(self._w, "_set_status"):
+            if not color:
+                import ui
+                color = ui.FG_DIM
             self._w._set_status(text, color)
 
     def log(self, lines):
@@ -590,8 +593,10 @@ class ScoreWindowAPI:
         return {
             "bg_main": ui.BG_MAIN, "bg_panel": ui.BG_PANEL, "bg_cell": ui.BG_CELL,
             "bg_cell_alt": ui.BG_CELL_ALT, "bg_in_class": ui.BG_IN_CLASS,
+            "bg_active": ui.BG_ACTIVE, "btn_primary_hover": ui.BTN_PRIMARY_HOVER,
             "fg_text": ui.FG_TEXT, "fg_dim": ui.FG_DIM, "fg_accent": ui.FG_ACCENT,
             "fg_warn": ui.FG_WARN, "fg_danger": ui.FG_DANGER, "fg_ok": ui.FG_OK,
+            "fg_on_primary": ui.FG_ON_PRIMARY, "border": ui.BORDER,
             "font": "Microsoft YaHei UI",
         }
 
@@ -1358,6 +1363,16 @@ def plugin_infos() -> list:
         "has_entry": bool(r.id in _manager.contexts
                           and _manager.ui.entry_count(r.id)),
     } for r in _manager.records]
+
+
+def plugin_entries(plugin_id: str) -> list:
+    """某个插件注册的功能入口 [(label, callback)]（主界面 + 积分窗口）。"""
+    if _manager is None:
+        return []
+    pid = str(plugin_id)
+    items = list(_manager.ui._main_menus) + list(_manager.ui._score_menus)
+    return [(i["label"], i["callback"]) for i in items
+            if i.get("owner") == pid and _manager.ui._active(i)]
 
 
 def open_plugin_entry(plugin_id: str, **kwargs) -> bool:

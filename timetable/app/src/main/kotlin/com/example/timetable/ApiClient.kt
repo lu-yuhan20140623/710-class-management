@@ -14,19 +14,51 @@ data class BoundPc(val id: String, val name: String, val pub: String)
 
 /** 官网后端的本地存储：设备身份、服务器地址、已绑定电脑列表。 */
 object ApiStore {
-    const val DEFAULT_BASE = "https://710-class-management.pages.dev"
-    // 旧默认站点：已换成 Cloudflare Pages，老配置自动沿用新默认
-    private const val LEGACY_BASE = "https://classmanagement.de5.net"
+    const val DEFAULT_BASE = "https://20261120-class-management.top"
+    /** 主域不可达或 5xx 时自动切到兜底域。 */
+    const val BASE_FALLBACK = "https://710-class-management.pages.dev"
+    // 旧默认站点：老配置自动迁到新主域（710 域保留为兜底）
+    private val LEGACY_BASES = setOf(
+        "https://classmanagement.de5.net",
+        "https://710-class-management.pages.dev",
+    )
     private const val PREFS = "lan_config"
+
+    /** 当前实际生效的域名；空表示用设置里的主域。 */
+    @Volatile
+    private var activeBase = ""
+    private var primaryRetryAt = 0L
 
     private fun prefs(ctx: Context) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun base(ctx: Context): String {
         val stored = (prefs(ctx).getString("api_base", "") ?: "").trim().trimEnd('/')
-        if (stored.isBlank() || stored == LEGACY_BASE) return DEFAULT_BASE
+        if (stored.isBlank() || stored in LEGACY_BASES) return DEFAULT_BASE
         return stored
     }
+
+    /** 请求地址：已降级时优先兜底域，5 分钟后再回头试主域。 */
+    fun bases(ctx: Context): List<String> {
+        val primary = base(ctx)
+        if (activeBase.isNotBlank() && activeBase != primary &&
+            System.currentTimeMillis() >= primaryRetryAt
+        ) {
+            activeBase = ""
+        }
+        val first = activeBase.ifBlank { primary }
+        if (first != primary) return listOf(first)
+        return listOf(primary, BASE_FALLBACK).distinct()
+    }
+
+    fun markBase(value: String) {
+        activeBase = value.trimEnd('/')
+        primaryRetryAt = if (activeBase == DEFAULT_BASE) 0L
+        else System.currentTimeMillis() + 300_000L
+    }
+
+    /** 当前可用的云端地址（事件流、更新检查用）。 */
+    fun effective(ctx: Context): String = activeBase.ifBlank { base(ctx) }
 
     fun setBase(ctx: Context, value: String) {
         prefs(ctx).edit().putString("api_base", value.trim().trimEnd('/')).apply()
@@ -194,7 +226,28 @@ class ApiClient(
             ctx: Context, method: String, path: String,
             body: JSONObject? = null, auth: Boolean = true,
         ): JSONObject {
-            val conn = (URL(ApiStore.base(ctx) + path).openConnection() as HttpURLConnection)
+            var lastError: Exception? = null
+            for (base in ApiStore.bases(ctx)) {
+                try {
+                    val json = requestOnce(ctx, base, method, path, body, auth)
+                    ApiStore.markBase(base)
+                    return json
+                } catch (e: HttpError) {
+                    // 4xx 是业务错误，换域名也没用；5xx 才继续兜底
+                    if (e.code < 500) throw e
+                    lastError = e
+                } catch (e: java.io.IOException) {
+                    lastError = e
+                }
+            }
+            throw lastError ?: HttpError(0, "官网后端不可达")
+        }
+
+        private fun requestOnce(
+            ctx: Context, base: String, method: String, path: String,
+            body: JSONObject?, auth: Boolean,
+        ): JSONObject {
+            val conn = (URL(base + path).openConnection() as HttpURLConnection)
             try {
                 conn.requestMethod = method
                 conn.connectTimeout = 6000
@@ -409,7 +462,7 @@ class ApiClient(
     fun start() {
         if (running) return
         running = true
-        RelayLog.log("官网云端启动：${ApiStore.base(ctx)} / ${ApiStore.activeId(ctx).take(8)}")
+        RelayLog.log("官网云端启动：${ApiStore.effective(ctx)} / ${ApiStore.activeId(ctx).take(8)}")
         thread = Thread({ loop() }, "api-cloud").apply {
             isDaemon = true
             start()
@@ -455,7 +508,7 @@ class ApiClient(
             var online = false
             try {
                 val query = if (lastSnapAt > 0L) "?since=$lastSnapAt" else ""
-                conn = URL(ApiStore.base(ctx) + "/api/pc/$pcId/stream$query")
+                conn = URL(ApiStore.effective(ctx) + "/api/pc/$pcId/stream$query")
                     .openConnection() as HttpURLConnection
                 streamConn = conn
                 conn.requestMethod = "GET"

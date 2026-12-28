@@ -8,19 +8,21 @@ import tkinter as tk
 import tkinter.font as tkfont
 
 from ui import dpi_scale
+from ui_theme import BG_PANEL, BORDER, FG_DANGER, FG_DIM, FG_OK, FG_TEXT
+import ui_tokens as _tokens
 
-BG_PANEL = "#2a2a3a"
-FG_TEXT = "#e8e8f0"
-FG_DIM = "#9090a0"
-FG_OK = "#66cc88"
-FG_DANGER = "#ff6b6b"
 FONT = "Microsoft YaHei UI"
 
-# 扇区 / 图例配色（12 色循环）
-PALETTE = [
-    "#7ab8ff", "#66cc88", "#ffcc66", "#ff8f6b", "#c792ea", "#4dd0e1",
-    "#f06292", "#aed581", "#ffd54f", "#9575cd", "#4db6ac", "#e57373",
+# 扇区 / 图例配色（12 色循环，与主界面浅色/深色主题协调）
+_PALETTE_LIGHT = [
+    "#3B6EF5", "#2E9E5B", "#C97A2B", "#D9534F", "#7C5CD6", "#0D8F8F",
+    "#4F8BFF", "#52C77F", "#E0A03A", "#E8735F", "#A98BF0", "#4DC7C0",
 ]
+_PALETTE_DARK = [
+    "#5B8CFF", "#52C77F", "#F0A85B", "#FF7B72", "#A98BF0", "#4DD0C8",
+    "#7FB2FF", "#7FE0A4", "#FFC46B", "#FF9E8A", "#C4ACFF", "#7ADFD8",
+]
+PALETTE = _PALETTE_DARK if _tokens.get_theme().mode == "dark" else _PALETTE_LIGHT
 
 
 def _short(text: str, n: int = 8) -> str:

@@ -33,7 +33,7 @@ data class LoadedPlugin(
 /** 与 Windows plugin_api.py 对应的 Android DEX 插件框架。 */
 object PluginManager {
     private const val ENTRY_CLASS = "com.example.timetable.plugin.Entry"
-    private const val DEFAULT_MARKET_URL = "https://710-class-management.pages.dev/plugins/market.json"
+    private const val DEFAULT_MARKET_URL = "https://20261120-class-management.top/plugins/market.json"
     private val plugins = mutableListOf<LoadedPlugin>()
     private val mainMenus = mutableListOf<PluginMenuItem>()
     private val scoreMenus = mutableListOf<PluginMenuItem>()
@@ -187,7 +187,7 @@ object PluginManager {
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "ClassScheduleAndroidPC/1.2.0")
+        connection.setRequestProperty("User-Agent", "ClassScheduleAndroidPC/1.2.1")
         val code = connection.responseCode
         if (code !in 200..299) error("下载失败：HTTP $code")
         connection.inputStream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }

@@ -41,7 +41,7 @@ object UpdateChecker {
     fun check(ctx: Context, currentVersion: String, manual: Boolean = false) {
         Thread({
             try {
-                val base = ApiStore.base(ctx)
+                val base = ApiStore.effective(ctx)
                 val conn = (URL("$base/site-config").openConnection() as HttpURLConnection)
                 conn.connectTimeout = 6000
                 conn.readTimeout = 8000

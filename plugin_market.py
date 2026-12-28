@@ -1,6 +1,6 @@
 """插件市场：从官网拉取清单，下载、校验并安装插件包。
 
-清单默认地址：https://710-class-management.pages.dev/plugins/market.json
+清单默认地址：https://20261120-class-management.top/plugins/market.json
 - 插件包为 zip：单文件 <id>.py，或目录 <id>/plugin.py（也支持 .pyd / .pyc）
 - 安装前校验 sha256，解压时拦截路径穿越，安装后热重载插件
 - 网络不可用时回退本地缓存，并支持「离线安装」手动选择 zip
@@ -39,14 +39,15 @@ PLUGIN_DATA_DIR = APP_DIR / "plugins_data"
 MARKET_CACHE = PLUGIN_DATA_DIR / "market_cache.json"
 SETTINGS_FILE = APP_DIR / "settings.json"
 
-MARKET_URL = "https://710-class-management.pages.dev/plugins/market.json"
+MARKET_URL = "https://20261120-class-management.top/plugins/market.json"
 FALLBACK_URLS = [
+    "https://710-class-management.pages.dev/plugins/market.json",
     "https://gitee.com/lu-yuhan20140623/710/raw/master/"
     + urllib.parse.quote("官网/plugins/market.json"),
     "https://raw.githubusercontent.com/lu-yuhan20140623/710-class-management/"
     "main/" + urllib.parse.quote("官网/plugins/market.json"),
 ]
-MARKET_PAGE = "https://710-class-management.pages.dev/plugins/"
+MARKET_PAGE = "https://20261120-class-management.top/plugins/"
 UA = "ClassSchedulePluginMarket/1.0"
 
 STATUS_INSTALLED = "已启用"
@@ -439,7 +440,7 @@ class MarketWindow:
         self.toggle_btn.pack(side=tk.RIGHT, padx=8)
         self.open_btn = tk.Button(actions, text="打开", command=self._open_plugin,
                                   font=(font_family, 9), bg=theme.FG_ACCENT,
-                                  fg="#101018", relief=tk.FLAT, padx=14,
+                                  fg=theme.FG_ON_PRIMARY, relief=tk.FLAT, padx=14,
                                   cursor="hand2")
         self.open_btn.pack(side=tk.RIGHT)
         tk.Button(actions, text="打开市场网页",

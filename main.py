@@ -162,18 +162,19 @@ def _download_with_progress(root, manifest: dict, version: str) -> tuple:
     """下载更新并显示进度条；只保留最小化与取消，取消后保留断点。"""
     import queue
     from tkinter import ttk
+    from ui_theme import BG_MAIN, BG_CELL, BG_CELL_ALT, FG_TEXT, FG_DIM
 
     win = tk.Toplevel(root)
     win.title(f"正在下载课程表 {version}")
-    win.configure(bg="#141422")
+    win.configure(bg=BG_MAIN)
     win.resizable(False, False)
-    tk.Label(win, text=f"正在下载课程表 {version}…", bg="#141422", fg="#e8e8f0",
+    tk.Label(win, text=f"正在下载课程表 {version}…", bg=BG_MAIN, fg=FG_TEXT,
              font=("Microsoft YaHei UI", 12)).pack(padx=40, pady=(26, 8))
     bar = ttk.Progressbar(win, orient="horizontal", length=340,
                           mode="indeterminate", maximum=100)
     bar.pack(padx=40, pady=(0, 10))
     bar.start(12)
-    tip = tk.Label(win, text="正在连接下载服务器…", bg="#141422", fg="#9a9ab0",
+    tip = tk.Label(win, text="正在连接下载服务器…", bg=BG_MAIN, fg=FG_DIM,
                    font=("Microsoft YaHei UI", 9))
     tip.pack(padx=40, pady=(0, 14))
     cancelled = threading.Event()
@@ -188,11 +189,11 @@ def _download_with_progress(root, manifest: dict, version: str) -> tuple:
         except tk.TclError:
             pass
 
-    btn_bar = tk.Frame(win, bg="#141422")
+    btn_bar = tk.Frame(win, bg=BG_MAIN)
     btn_bar.pack(fill="x", padx=40, pady=(0, 20))
     cancel_btn = tk.Button(btn_bar, text="取消", command=request_cancel,
-                           bg="#2a2a3e", fg="#e8e8f0", activebackground="#3a3a52",
-                           activeforeground="#ffffff", relief="flat",
+                           bg=BG_CELL, fg=FG_TEXT, activebackground=BG_CELL_ALT,
+                           activeforeground=FG_TEXT, relief="flat",
                            font=("Microsoft YaHei UI", 9), padx=18, pady=4,
                            cursor="hand2")
     cancel_btn.pack(side="right")

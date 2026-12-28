@@ -18,8 +18,9 @@ from tkinter import messagebox, ttk
 import charts
 import score_records as store
 from ui import (
-    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
-    FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK,
+    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_ACTIVE,
+    BTN_PRIMARY_HOVER,
+    FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK, FG_ON_PRIMARY,
     center_window, fit_geometry,
 )
 
@@ -219,8 +220,8 @@ def records_on(day_str: str) -> list:
 
 
 # ===================== 全屏展示（卫生 / 积分） =====================
-REPORT_BG = "#141422"
-REPORT_ROW = "#1e1e34"
+REPORT_BG = BG_MAIN
+REPORT_ROW = BG_PANEL
 
 
 def _report_items(day: str | None = None) -> list:
@@ -299,8 +300,8 @@ def _show_group_detail(parent, cls: str, gname: str, kind: str):
 
     txt.insert("1.0", "\n".join(lines))
     txt.config(state=tk.DISABLED)
-    tk.Button(win, text="关闭", command=win.destroy, bg=BG_IN_CLASS, fg=FG_TEXT,
-              activebackground="#4b7b4b", relief=tk.FLAT,
+    tk.Button(win, text="关闭", command=win.destroy, bg=BG_IN_CLASS, fg=FG_ON_PRIMARY,
+              activebackground=BTN_PRIMARY_HOVER, relief=tk.FLAT,
               font=(FONT, 10, "bold"), padx=18, pady=6,
               cursor="hand2").pack(pady=(0, 12))
     win.after_idle(lambda: center_window(win, parent, 680, 520))
@@ -382,7 +383,7 @@ def _build_report(parent, title: str, subtitle: str, items: list,
     tk.Label(foot, text=hint, font=(FONT, 10),
              bg=REPORT_BG, fg=FG_DIM).pack(side=tk.LEFT)
     tk.Button(foot, text="关闭", command=win.destroy,
-              bg=BG_IN_CLASS, fg=FG_TEXT, activebackground="#4b7b4b",
+              bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, activebackground=BTN_PRIMARY_HOVER,
               relief=tk.FLAT, font=(FONT, 12, "bold"),
               padx=28, pady=6, cursor="hand2").pack(side=tk.RIGHT)
 
@@ -631,9 +632,11 @@ class HygieneWindow:
 
     def _btn(self, parent, text, cmd, primary=False):
         bg = BG_IN_CLASS if primary else BG_CELL
-        active = "#4b7b4b" if primary else BG_CELL_ALT
-        return tk.Button(parent, text=text, command=cmd, bg=bg, fg=FG_TEXT,
-                         activebackground=active, activeforeground=FG_TEXT,
+        active = BTN_PRIMARY_HOVER if primary else BG_CELL_ALT
+        return tk.Button(parent, text=text, command=cmd, bg=bg,
+                         fg=FG_ON_PRIMARY if primary else FG_TEXT,
+                         activebackground=active,
+                         activeforeground=FG_ON_PRIMARY if primary else FG_TEXT,
                          relief=tk.FLAT, font=(FONT, 10, "bold" if primary else "normal"),
                          padx=14, pady=6, cursor="hand2")
 
@@ -673,11 +676,11 @@ class HygieneWindow:
             count_label = tk.Label(row, text=f"{count} 条 · 点击查看组员",
                                    font=(FONT, 9), bg=BG_CELL, fg=FG_DIM,
                                    cursor="hand2")
-            count_label.pack(side=tk.LEFT)
+            count_label.pack(side=tk.LEFT, pady=10)
             score_label = tk.Label(row, text=f"-{total} 分" if total else "0 分",
                                    font=(FONT, 12, "bold"), bg=BG_CELL,
                                    fg=FG_DANGER if total else FG_DIM, cursor="hand2")
-            score_label.pack(side=tk.RIGHT, padx=14)
+            score_label.pack(side=tk.RIGHT, padx=14, pady=10)
             for widget in (row, name_label, count_label, score_label):
                 widget.bind("<Button-1>",
                             lambda e, g=gname: self._open_member_detail(g))
@@ -747,8 +750,8 @@ class HygieneWindow:
                         highlightbackground=BG_CELL, highlightthickness=1)
         body.pack(fill=tk.BOTH, expand=True, padx=16, pady=(8, 4))
         lst = tk.Listbox(body, height=13, font=("Consolas", 9),
-                         bg=BG_PANEL, fg=FG_TEXT, selectbackground="#2f5f8f",
-                         selectforeground="#ffffff", relief=tk.FLAT,
+                         bg=BG_PANEL, fg=FG_TEXT, selectbackground=BG_IN_CLASS,
+                         selectforeground=FG_ON_PRIMARY, relief=tk.FLAT,
                          activestyle="none", exportselection=False)
         sb = ttk.Scrollbar(body, orient="vertical", command=lst.yview)
         xb = ttk.Scrollbar(body, orient="horizontal", command=lst.xview)
@@ -837,7 +840,7 @@ class HygieneWindow:
         stu_frame.grid(row=1, column=1, sticky="we", pady=6)
         stu_list = tk.Listbox(stu_frame, height=6, selectmode=tk.EXTENDED,
                               font=(FONT, 10), bg=BG_PANEL, fg=FG_TEXT,
-                              selectbackground="#2f5f8f", selectforeground=FG_TEXT,
+                              selectbackground=BG_IN_CLASS, selectforeground=FG_ON_PRIMARY,
                               relief=tk.FLAT, activestyle="none",
                               exportselection=False)
         stu_sb = ttk.Scrollbar(stu_frame, orient="vertical", command=stu_list.yview)

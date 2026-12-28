@@ -10,15 +10,18 @@ import tkinter as tk
 from datetime import datetime
 
 import schedule_core as sch
+import ui_tokens as _tokens
 from ui import enable_high_dpi, dpi_scale, work_area
 
-BG = "#1a1a2e"
-BG_CARD = "#16213e"
-FG_COUNT = "#ffffff"
-FG_SUBJECT = "#7ab8ff"
-FG_LABEL = "#888899"
-FG_PREBELL = "#ff6644"
-FG_IN_CLASS = "#66cc88"
+# 倒计时窗口沿用主界面倒计时卡的深色渐变配色（无论系统深浅色都保持同一观感）
+_C = _tokens.DARK
+BG = _C["countdown_bg_top"]
+BG_CARD = _C["countdown_bg_bottom"]
+FG_COUNT = _C["countdown_text"]
+FG_SUBJECT = "#9FBCFF"
+FG_LABEL = _C["countdown_text_dim"]
+FG_PREBELL = _C["danger"]
+FG_IN_CLASS = _C["success"]
 
 
 class CountdownWindow:

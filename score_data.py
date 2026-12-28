@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 import score_records as store
-from ui_theme import BG_CELL
+from ui_theme import BG_CELL, BG_ACTIVE, BG_IN_CLASS
+import ui_tokens as _tokens
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).parent.resolve()
@@ -20,9 +21,9 @@ OP_LOG = LOG_DIR / "score_operations.log"
 
 FONT = "Microsoft YaHei UI"
 CARD_BG = BG_CELL
-CARD_SELECT = "#2f5f8f"      # 选中：与强调色 FG_ACCENT 同系的深蓝
-CHECK_BG = "#2f5f8f"         # 评价打分里勾选行的蓝色高亮底色
-CARD_FLASH = "#d4a017"       # 随机点名滚动/定格时的金色高亮
+CARD_SELECT = BG_ACTIVE      # 选中：主界面同款浅蓝底
+CHECK_BG = BG_IN_CLASS       # 评价打分里勾选行的蓝色高亮
+CARD_FLASH = "#d4a017" if _tokens.get_theme().mode == "dark" else "#FBE3B6"
 CARD_W = 128                 # 卡片宽度 + 间距，用于计算列数
 LOW_SCORE_LIMIT = 60         # 默认预警阈值，可在 settings.json 里覆盖
 

@@ -21,8 +21,9 @@ import auth
 import roles
 
 from ui import (BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
+                BTN_PRIMARY_HOVER,
                 FG_TEXT, FG_DIM, FG_ACCENT, FG_DANGER, FG_WARN, FG_OK,
-                fit_geometry, dpi_scale)
+                FG_ON_PRIMARY, fit_geometry, dpi_scale)
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).parent.resolve()
@@ -126,7 +127,7 @@ class _Dialog:
                   bg=BG_CELL, fg=FG_TEXT, relief=tk.FLAT, padx=14, pady=5,
                   cursor="hand2").pack(side=tk.RIGHT, padx=(8, 0))
         btn = tk.Button(bar, text=primary_text, command=primary_cmd, font=(FONT, 10, "bold"),
-                        bg=BG_IN_CLASS, fg=FG_TEXT, relief=tk.FLAT, padx=16, pady=5,
+                        bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, relief=tk.FLAT, padx=16, pady=5,
                         cursor="hand2")
         btn.pack(side=tk.RIGHT)
         self.body.columnconfigure(0, weight=1)
@@ -317,7 +318,7 @@ class TeacherLoginDialog(_Dialog):
                   bg=BG_CELL, fg=FG_TEXT, relief=tk.FLAT, padx=14, pady=5,
                   cursor="hand2").pack(side=tk.RIGHT, padx=(8, 0))
         tk.Button(bar, text="进入教师端", command=self._on_login,
-                  font=(FONT, 10, "bold"), bg=BG_IN_CLASS, fg=FG_TEXT,
+                  font=(FONT, 10, "bold"), bg=BG_IN_CLASS, fg=FG_ON_PRIMARY,
                   relief=tk.FLAT, padx=16, pady=5, cursor="hand2").pack(side=tk.RIGHT)
         self.body.columnconfigure(0, weight=1)
         self.body.columnconfigure(1, weight=1)
@@ -379,7 +380,7 @@ class StudentLoginDialog(_Dialog):
                       bg=BG_PANEL, fg=color, relief=tk.FLAT, padx=10, pady=5,
                       cursor="hand2").pack(side=tk.LEFT, padx=(0, 6))
         tk.Button(bar, text="进入", command=self._on_login, font=(FONT, 10, "bold"),
-                  bg=BG_IN_CLASS, fg=FG_TEXT, relief=tk.FLAT, padx=18, pady=5,
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, relief=tk.FLAT, padx=18, pady=5,
                   cursor="hand2").pack(side=tk.RIGHT)
         self.body.columnconfigure(0, weight=1)
         self.body.columnconfigure(1, weight=1)
@@ -480,7 +481,7 @@ class DutyLoginDialog(_Dialog):
                   cursor="hand2").pack(side=tk.LEFT)
         self.btn_login = tk.Button(bar, text="进入", command=self._on_login,
                                    font=(FONT, 10, "bold"),
-                                   bg=BG_IN_CLASS, fg=FG_TEXT, relief=tk.FLAT,
+                                   bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, relief=tk.FLAT,
                                    padx=18, pady=5, cursor="hand2")
         self.btn_login.pack(side=tk.RIGHT)
         self.body.columnconfigure(0, weight=1)
@@ -722,8 +723,8 @@ class DutyAdminWindow:
                         foreground=FG_ACCENT, relief=tk.FLAT,
                         font=(FONT, 10, "bold"))
         style.map("Duty.Treeview",
-                  background=[("selected", "#2f5f8f")],
-                  foreground=[("selected", FG_TEXT)])
+                  background=[("selected", BG_IN_CLASS)],
+                  foreground=[("selected", FG_ON_PRIMARY)])
         style.map("Duty.Treeview.Heading",
                   background=[("active", BG_CELL_ALT)],
                   foreground=[("active", FG_ACCENT)])
@@ -783,7 +784,8 @@ class DutyAdminWindow:
 
     def _btn(self, parent, text, cmd, primary=False):
         return tk.Button(parent, text=text, command=cmd,
-                         bg=BG_IN_CLASS if primary else BG_CELL, fg=FG_TEXT,
+                         bg=BG_IN_CLASS if primary else BG_CELL,
+                         fg=FG_ON_PRIMARY if primary else FG_TEXT,
                          activebackground=BG_CELL_ALT, activeforeground=FG_TEXT,
                          relief=tk.FLAT, font=(FONT, 10, "bold" if primary else "normal"),
                          padx=14, pady=5, cursor="hand2")
@@ -869,7 +871,7 @@ class DutyAdminWindow:
         copy_btn.config(command=copy)
         copy_btn.pack(side=tk.LEFT, padx=(8, 0))
         tk.Button(top, text="知道了", command=top.destroy, font=(FONT, 10, "bold"),
-                  bg=BG_IN_CLASS, fg=FG_TEXT, relief=tk.FLAT, padx=18, pady=5,
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, relief=tk.FLAT, padx=18, pady=5,
                   cursor="hand2").pack()
         top.wait_window()
 

@@ -7,7 +7,8 @@ from tkinter import messagebox, simpledialog, ttk
 import plugin_api as plug
 import score_records as store
 from score_data import CHECK_BG, FONT, add_custom_reason, custom_reasons, reason_categories
-from ui import BG_CELL, BG_MAIN, BG_PANEL, FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_TEXT
+from ui import (BG_CELL, BG_MAIN, BG_PANEL, FG_ACCENT, FG_DANGER, FG_DIM,
+                FG_OK, FG_ON_PRIMARY, FG_TEXT)
 
 
 class ScoreScoringMixin:
@@ -102,8 +103,8 @@ class ScoreScoringMixin:
         def add_check(container, text, var, checked=True):
             var.set(checked)
             cb = tk.Checkbutton(container, text="✔ " + text, variable=var,
-                                font=(FONT, 10), bg=BG_PANEL, fg="#ffffff",
-                                activebackground=CHECK_BG, activeforeground="#ffffff",
+                                font=(FONT, 10), bg=BG_PANEL, fg=FG_TEXT,
+                                activebackground=CHECK_BG, activeforeground=FG_ON_PRIMARY,
                                 selectcolor=CHECK_BG, relief="flat", bd=0,
                                 highlightthickness=0, padx=10, pady=4,
                                 anchor="w", cursor="hand2", indicatoron=False)
@@ -112,7 +113,7 @@ class ScoreScoringMixin:
             def sync(w=cb, v=var, base=text):
                 on = v.get()
                 w.config(text=("✔ " if on else "   ") + base,
-                         fg="#ffffff" if on else FG_DIM)
+                         fg=FG_ON_PRIMARY if on else FG_TEXT)
             var.trace_add("write", lambda *a, f=sync: f())
 
         def rebuild():

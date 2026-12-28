@@ -13,12 +13,13 @@ from datetime import datetime
 
 import homework
 from ui import enable_high_dpi, dpi_scale, work_area
+from ui_theme import BG_MAIN, BG_PANEL, FG_ACCENT, FG_DIM as _FG_DIM, FG_TEXT as _FG_TEXT
 
-BG = "#1a1a2e"
-BG_CARD = "#16213e"
-FG_TITLE = "#7ab8ff"
-FG_TEXT = "#e8eaf1"
-FG_DIM = "#888899"
+BG = BG_MAIN
+BG_CARD = BG_PANEL
+FG_TITLE = FG_ACCENT
+FG_TEXT = _FG_TEXT
+FG_DIM = _FG_DIM
 FONT = "Microsoft YaHei UI"
 
 

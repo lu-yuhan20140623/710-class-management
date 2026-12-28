@@ -136,7 +136,7 @@ class QwenAgentWindow:
     def _button(self, parent, text, command, primary=False):
         return tk.Button(parent, text=text, command=command, font=(FONT, 10),
                          bg=theme.FG_ACCENT if primary else theme.BG_CELL,
-                         fg="#101018" if primary else theme.FG_TEXT,
+                         fg=theme.FG_ON_PRIMARY if primary else theme.FG_TEXT,
                          activebackground=theme.BG_CELL_ALT,
                          activeforeground=theme.FG_TEXT, relief=tk.FLAT,
                          padx=14, pady=5, cursor="hand2")

@@ -30,7 +30,7 @@ data class UpdateInfo(val version: String, val url: String, val notes: String)
 
 /** APK 更新：读取官网 /site-config 的一体机版本号，支持进度条与超时提示。 */
 object UpdateService {
-    private const val CURRENT_VERSION = "1.2.0"
+    private const val CURRENT_VERSION = "1.2.1"
     private const val PREFS = "teacher_update"
     private const val KEY_SKIPPED = "update_skipped"
     private const val CONNECT_TIMEOUT = 15_000
@@ -50,7 +50,7 @@ object UpdateService {
         Thread({
             val result = runCatching {
                 val base = DataStore.settings()["cloud_api"].asMap().str("base").trimEnd('/')
-                    .ifBlank { "https://710-class-management.pages.dev" }
+                    .ifBlank { CloudService.BASE_PRIMARY }
                 val endpoint = manualUrl?.takeIf { it.startsWith("http") } ?: "$base/site-config"
                 val connection = URL(endpoint).openConnection() as HttpURLConnection
                 connection.connectTimeout = 6000

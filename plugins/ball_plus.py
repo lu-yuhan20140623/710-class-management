@@ -19,9 +19,9 @@ from tkinter import filedialog, messagebox, ttk
 import plugin_api as plug
 import schedule_core as schedule
 from ui import (
-    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
-    FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK, dpi_scale,
-    make_free_window,
+    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BTN_PRIMARY_HOVER,
+    FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK, FG_ON_PRIMARY,
+    dpi_scale, make_free_window,
 )
 
 PLUGIN = {
@@ -59,9 +59,10 @@ def _place(win, width, height):
 def _btn(parent, text, command, primary=False, width=None):
     return tk.Button(
         parent, text=text, command=command, font=(FONT, 10, "bold" if primary else "normal"),
-        bg=BG_IN_CLASS if primary else BG_CELL, fg=FG_TEXT,
-        activebackground="#4b7b4b" if primary else BG_CELL_ALT,
-        activeforeground=FG_TEXT, relief=tk.FLAT, padx=12, pady=6,
+        bg=BG_IN_CLASS if primary else BG_CELL,
+        fg=FG_ON_PRIMARY if primary else FG_TEXT,
+        activebackground=BTN_PRIMARY_HOVER if primary else BG_CELL_ALT,
+        activeforeground=FG_ON_PRIMARY if primary else FG_TEXT, relief=tk.FLAT, padx=12, pady=6,
         cursor="hand2", width=width)
 
 
@@ -295,8 +296,8 @@ class QuickCallWindow:
         self.sub_label.config(
             text=f"{self.class_var.get()} · {gmap.get(sid, '未分组')} · 当前 {total} 分",
             fg=FG_TEXT)
-        self.action_btn.config(text="再点一次", bg=BG_IN_CLASS,
-                               activebackground="#4b7b4b")
+        self.action_btn.config(text="再点一次", bg=BG_IN_CLASS, fg=FG_ON_PRIMARY,
+                               activebackground=BTN_PRIMARY_HOVER)
         self._result = None
 
     def close(self):
@@ -542,7 +543,7 @@ class RankingWindow:
                      fg=FG_TEXT, anchor="w", width=13).pack(side=tk.LEFT)
             tk.Label(row, text=extra, font=(FONT, 9), bg=BG_CELL, fg=FG_DIM,
                      width=7).pack(side=tk.LEFT)
-            track = tk.Frame(row, bg="#2f2f3f", height=10)
+            track = tk.Frame(row, bg=BG_CELL, height=10)
             track.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=8)
             fill = tk.Frame(track, bg=FG_ACCENT if value >= 0 else FG_DANGER,
                             height=10, width=max(2, int(200 * abs(value) / max_val)))

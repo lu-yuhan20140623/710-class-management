@@ -23,7 +23,7 @@ class UpdatePromptActivity : Activity() {
             }
             .setNeutralButton("前往官网") { _, _ ->
                 runCatching {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://710-class-management.pages.dev")))
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CloudService.BASE_PRIMARY)))
                 }
                 finish()
             }

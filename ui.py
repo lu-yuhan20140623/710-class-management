@@ -21,10 +21,11 @@ import autostart
 import auth
 from score_records import default_class, window_title
 from ui_theme import (  # noqa: F401  —— 保持原有导入路径可用
-    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_COUNTING,
-    BG_PREBELL, BG_DANGER, FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_PREBELL,
-    FG_DANGER, FG_OK, FG_SUBJECT, enable_high_dpi, work_area, dpi_scale,
-    fit_geometry, make_free_window, center_window, _apply_ttk_theme,
+    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_ACTIVE,
+    BG_DANGER_SOFT, BTN_PRIMARY_HOVER, FG_ON_PRIMARY, BORDER,
+    BG_COUNTING, BG_PREBELL, BG_DANGER, FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN,
+    FG_PREBELL, FG_DANGER, FG_OK, FG_SUBJECT, enable_high_dpi, work_area,
+    dpi_scale, fit_geometry, make_free_window, center_window, _apply_ttk_theme,
 )
 from ui_dialogs import (  # noqa: F401  —— 保持原有导入路径可用
     TimeDebugDialog, SettingsDialog, LanDialog, AskPasswordDialog,
@@ -252,7 +253,7 @@ class ScheduleUI:
             .pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
         self._big_button(row2, "📋 值日生任命", self._open_duty_admin)\
             .pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self._plugin_button = self._big_button(btn_frame, "🧩 插件",
+        self._plugin_button = self._big_button(btn_frame, "🧩 插件中心",
                                                 self._open_plugin_menu)
         self._plugin_button.pack(fill=tk.X, pady=2)
         self._more_button = self._big_button(btn_frame, "▾ 更多功能", self._open_more_menu)
@@ -412,7 +413,7 @@ class ScheduleUI:
         if info["state"] == "in_class" and isinstance(cur, int):
             cell = self._cell_map.get((info["day"], cur))
             if cell:
-                cell.config(bg=BG_IN_CLASS)
+                cell.config(bg=BG_ACTIVE)
         else:
             nxt = info.get("next_period")
             if isinstance(nxt, int) and info["state"] in ("before_class", "between_class"):
@@ -475,7 +476,7 @@ class ScheduleUI:
             self.countdown_label.config(text="禁用中", fg=FG_DANGER)
             self.next_subject_label.config(text="")
             self.hint_label.config(text="根据管理员设置，当前时间段不提醒")
-            self._set_card_bg("#4a1e1e")
+            self._set_card_bg(BG_DANGER_SOFT)
             return
 
         if day < 0:
@@ -502,7 +503,7 @@ class ScheduleUI:
             self.next_subject_label.config(
                 text=f"下一节：{info.get('next_name', '')} {info.get('next_subject', '')}".strip())
             self.hint_label.config(text="正在上课中")
-            self._set_card_bg(BG_IN_CLASS)
+            self._set_card_bg(BG_ACTIVE)
 
         elif info["state"] in ("before_class", "between_class"):
             name = info.get("next_name") or f"第{info.get('next_period')}节"
@@ -598,7 +599,7 @@ class ScheduleUI:
         btns = tk.Frame(win, bg=BG_MAIN)
         btns.pack(pady=14)
         tk.Button(btns, text="允许", command=lambda: self._decide_pair(item, True),
-                  bg=BG_IN_CLASS, fg=FG_TEXT, relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
                   padx=22, pady=6, cursor="hand2").pack(side=tk.LEFT, padx=6)
         tk.Button(btns, text="拒绝", command=lambda: self._decide_pair(item, False),
                   bg=BG_CELL, fg=FG_TEXT, relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
@@ -655,7 +656,6 @@ class ScheduleUI:
                        activebackground=BG_CELL_ALT, activeforeground=FG_TEXT,
                        bd=0, font=("Microsoft YaHei UI", 10))
         menu.add_command(label="⏱  测试倒计时窗口", command=self._toggle_overlay_manual)
-        menu.add_command(label="⇄  局域网连接（手机）", command=self._open_lan)
         menu.add_command(label="⚙  调试工具", command=self._open_debug_tool)
         menu.add_separator()
         menu.add_command(label="ℹ  版本信息", command=self._show_version_info)
@@ -667,60 +667,14 @@ class ScheduleUI:
             menu.grab_release()
 
     def _open_plugin_menu(self):
-        """插件菜单：悬浮球入口、插件开关与插件功能入口。"""
-        menu = tk.Menu(self.root, tearoff=0, bg=BG_PANEL, fg=FG_TEXT,
-                       activebackground=BG_CELL_ALT, activeforeground=FG_TEXT,
-                       bd=0, font=("Microsoft YaHei UI", 10))
-        menu.add_command(label="◉  显示悬浮球", command=self._show_floating_ball)
-        menu.add_command(label="🛒  插件市场（在线安装）", command=self._open_plugin_market)
-        menu.add_separator()
-
-        infos, entries = [], []
+        """插件中心：独立页面按磁贴管理插件，不再塞进下拉菜单。"""
         try:
-            import plugin_api
-            infos = plugin_api.plugin_infos()
-            entries = plugin_api.main_menu_items()
+            import plugin_center
+            plugin_center.open_center(self.root, self)
         except Exception as exc:
-            print(f"[UI] 读取插件列表失败：{exc}")
-
-        if not infos:
-            menu.add_command(label="（未发现插件）", state="disabled")
-
-        # 能直接进入的插件不给开关入口；只有禁用/加载失败的才需要开关
-        switchable = [i for i in infos
-                      if not (i["enabled"] and i["ok"] and i["has_entry"])]
-        if switchable:
-            menu.add_command(label="── 插件开关（启用 / 禁用）──", state="disabled")
-        for info in switchable:
-            pid = info["id"]
-            var = self._plugin_vars.get(pid)
-            if var is None:
-                var = tk.BooleanVar(value=info["enabled"])
-                self._plugin_vars[pid] = var
-            else:
-                var.set(info["enabled"])
-            if not info["enabled"]:
-                state = "已禁用"
-            elif not info["ok"]:
-                state = "加载失败"
-            else:
-                state = "已启用"
-            menu.add_checkbutton(
-                label=f"{info['name']}  v{info['version']}  ·  {state}",
-                variable=var,
-                command=lambda i=pid, v=var, n=info["name"]: self._toggle_plugin(i, v, n))
-        if entries:
-            menu.add_separator()
-            menu.add_command(label="── 打开插件功能 ──", state="disabled")
-            for label, callback in entries:
-                menu.add_command(label=label,
-                                 command=lambda cb=callback: self._run_plugin_entry(cb))
-
-        btn = self._plugin_button
-        try:
-            menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
-        finally:
-            menu.grab_release()
+            import traceback
+            traceback.print_exc()
+            messagebox.showerror("插件中心", f"打开失败：{exc}", parent=self.root)
 
     def _open_plugin_market(self):
         """在线插件市场：浏览官网清单、安装 / 更新 / 卸载插件。"""
@@ -814,7 +768,7 @@ class ScheduleUI:
     def _refresh_autostart_status(self):
         registered = autostart.is_registered()
         if registered:
-            self.autostart_label.config(text="✓ 已设置开机自启（点击管理）", fg="#66cc88")
+            self.autostart_label.config(text="✓ 已设置开机自启（点击管理）", fg=FG_OK)
         else:
             self.autostart_label.config(text="未设置开机自启（点击设置）", fg=FG_WARN)
 

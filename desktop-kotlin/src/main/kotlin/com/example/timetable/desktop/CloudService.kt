@@ -14,6 +14,11 @@ import javax.crypto.spec.SecretKeySpec
 
 /** 官网云端同步：沿用 Python 版的 DH + AES-256-GCM 协议，手机端无需改动。 */
 object CloudService {
+    /** 主域：不可达或 5xx 时自动切到兜底域。 */
+    const val BASE_PRIMARY = "https://20261120-class-management.top"
+    const val BASE_FALLBACK = "https://710-class-management.pages.dev"
+    private const val PRIMARY_RETRY_GAP = 300_000L
+
     private const val AAD = "class-schedule-relay-v1"
     private val prime = BigInteger(
         "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74" +
@@ -43,8 +48,15 @@ object CloudService {
     private var lastActions = 0L
     private var lastApprovals = ""
 
+    /** 当前实际生效的域名；空表示用配置里的主域。 */
+    @Volatile
+    private var activeBase = ""
+    private var primaryRetryAt = 0L
+
     private fun config(): MutableMap<String, Any?> = DataStore.settings()["cloud_api"].asMutableMap().apply {
-        if (str("base").isBlank()) this["base"] = "https://710-class-management.pages.dev"
+        val stored = str("base").trimEnd('/')
+        // 老配置里的旧域名一次性迁到新主域（旧域名保留为兜底）
+        if (stored.isBlank() || stored == BASE_FALLBACK) this["base"] = BASE_PRIMARY
         if (str("name").isBlank()) this["name"] = "Kotlin 桌面端"
     }
 
@@ -54,6 +66,10 @@ object CloudService {
         DataStore.saveSettings(settings)
     }
 
+    /** 后端明确返回了错误码（4xx 属业务错误，不触发兜底）。 */
+    class CloudHttpError(val code: Int, message: String) : Exception(message)
+
+    /** 主域优先、旧域兜底；已降级时先只试兜底域，5 分钟后再回头试主域。 */
     private fun call(
         method: String,
         path: String,
@@ -62,7 +78,42 @@ object CloudService {
         timeout: Int = 6000,
     ): Map<String, Any?> {
         val cfg = config()
-        val base = cfg.str("base").trimEnd('/')
+        val primary = cfg.str("base").trimEnd('/').ifBlank { BASE_PRIMARY }
+        if (activeBase.isNotBlank() && activeBase != primary &&
+            System.currentTimeMillis() >= primaryRetryAt
+        ) {
+            activeBase = ""
+        }
+        val first = activeBase.ifBlank { primary }
+        val order = if (first != primary) listOf(first) else listOf(primary, BASE_FALLBACK).distinct()
+        var lastError: Exception? = null
+        for (base in order) {
+            try {
+                val result = callOnce(base, method, path, payload, device, timeout)
+                if (base != activeBase) {
+                    activeBase = base
+                    primaryRetryAt = if (base == primary) 0L
+                    else System.currentTimeMillis() + PRIMARY_RETRY_GAP
+                }
+                return result
+            } catch (e: CloudHttpError) {
+                if (e.code < 500) throw e
+                lastError = e
+            } catch (e: java.io.IOException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: CloudHttpError(0, "官网后端不可达")
+    }
+
+    private fun callOnce(
+        base: String,
+        method: String,
+        path: String,
+        payload: Any?,
+        device: Map<String, Any?>?,
+        timeout: Int,
+    ): Map<String, Any?> {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.connectTimeout = timeout
@@ -85,7 +136,7 @@ object CloudService {
         connection.disconnect()
         val parsed = runCatching { Json.parse(body).asMap() }.getOrElse { emptyMap() }
         if (code !in 200..299) {
-            error(parsed.str("error").ifBlank { "HTTP $code" })
+            throw CloudHttpError(code, parsed.str("error").ifBlank { "HTTP $code" })
         }
         return parsed
     }

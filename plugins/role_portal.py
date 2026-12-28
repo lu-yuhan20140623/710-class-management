@@ -15,8 +15,9 @@ import plugin_api as plug
 import schedule_core as schedule
 from score_records import fmt_delta
 from ui import (
-    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
-    FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK,
+    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_ACTIVE,
+    BTN_PRIMARY_HOVER,
+    FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK, FG_ON_PRIMARY,
     dpi_scale, make_free_window,
 )
 
@@ -59,9 +60,10 @@ def _place(win, width, height, maximize=False):
 def _btn(parent, text, command, primary=False):
     return tk.Button(
         parent, text=text, command=command, font=(FONT, 10, "bold" if primary else "normal"),
-        bg=BG_IN_CLASS if primary else BG_CELL, fg=FG_TEXT,
-        activebackground="#4b7b4b" if primary else BG_CELL_ALT,
-        activeforeground=FG_TEXT, relief=tk.FLAT, padx=12, pady=5, cursor="hand2")
+        bg=BG_IN_CLASS if primary else BG_CELL,
+        fg=FG_ON_PRIMARY if primary else FG_TEXT,
+        activebackground=BTN_PRIMARY_HOVER if primary else BG_CELL_ALT,
+        activeforeground=FG_ON_PRIMARY if primary else FG_TEXT, relief=tk.FLAT, padx=12, pady=5, cursor="hand2")
 
 
 def _mix(c1, c2, t):
@@ -274,7 +276,7 @@ class StudentPortalWindow:
         goal_box.pack(fill=tk.X, padx=22, pady=(2, 8))
         tk.Label(goal_box, text=f"我的目标：{goal} 分　当前 {total} / {goal}",
                  font=(FONT, 9), bg=BG_PANEL, fg=FG_DIM).pack(anchor="w")
-        track = tk.Frame(goal_box, bg="#2f2f3f", height=12)
+        track = tk.Frame(goal_box, bg=BG_CELL, height=12)
         track.pack(fill=tk.X, pady=4)
         fill = tk.Frame(track, bg=FG_OK, height=12)
         fill.place(x=0, y=0, relwidth=progress, relheight=1)
@@ -312,11 +314,9 @@ class StudentPortalWindow:
             k = dpi_scale(canvas)
             w = canvas.winfo_width() or 800
             h = int(166 * k)
-            steps = 36
-            for i in range(steps):
-                canvas.create_rectangle(
-                    0, h * i / steps, w, h * (i + 1) / steps + 1,
-                    fill=_mix(c1, c2, i / steps), outline="")
+            import ui_tokens as _T
+            _T.gradient_rect(canvas, 0, 0, w, h, c1, c2,
+                             r=_T.s(14, k), steps=36)
             canvas.create_oval(w - 190 * k, -60 * k, w + 40 * k, h + 40 * k,
                                fill=_mix(c2, "#ffffff", 0.18), outline="")
             canvas.create_oval(w - 340 * k, 84 * k, w - 225 * k, h + 60 * k,
@@ -368,7 +368,8 @@ class StudentPortalWindow:
         style.configure("Portal.Treeview.Heading", background=BG_PANEL,
                         foreground=FG_ACCENT, relief=tk.FLAT,
                         font=(FONT, 9, "bold"))
-        style.map("Portal.Treeview", background=[("selected", "#2f5f8f")])
+        style.map("Portal.Treeview", background=[("selected", BG_IN_CLASS)],
+                  foreground=[("selected", FG_ON_PRIMARY)])
         body = tk.Frame(parent, bg=BG_PANEL)
         body.pack(fill=tk.BOTH, expand=True, padx=18, pady=(0, 12))
         tree = ttk.Treeview(body, columns=("time", "delta", "reason", "week"),
@@ -418,7 +419,7 @@ class StudentPortalWindow:
         max_val = max(1, max(abs(r[-1]) for r in rows))
         for rank, name, extra, value in rows:
             is_me = (name == self.sid) if kind == "student" else (name == highlight)
-            bg = "#2b4a3a" if is_me else BG_CELL
+            bg = BG_ACTIVE if is_me else BG_CELL
             row = tk.Frame(parent, bg=bg)
             row.pack(fill=tk.X, padx=22, pady=2)
             medal = "🥇" if rank == 1 else "🥈" if rank == 2 else "🥉" if rank == 3 else ""
@@ -434,11 +435,11 @@ class StudentPortalWindow:
             elif is_me:
                 display += "（我的小组）"
             tk.Label(row, text=display, font=(FONT, 10, "bold" if is_me else "normal"),
-                     bg=bg, fg=FG_TEXT if not is_me else "#bff0c8",
+                     bg=bg, fg=FG_ACCENT if is_me else FG_TEXT,
                      width=18, anchor="w").pack(side=tk.LEFT)
             tk.Label(row, text=extra, font=(FONT, 9), bg=bg, fg=FG_DIM,
                      width=8).pack(side=tk.LEFT)
-            track = tk.Frame(row, bg="#2f2f3f", height=10)
+            track = tk.Frame(row, bg=BG_CELL, height=10)
             track.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
             tk.Frame(track, bg=FG_ACCENT if value >= 0 else FG_DANGER,
                      height=10, width=max(2, int(200 * abs(value) / max_val)))\
@@ -451,7 +452,7 @@ class StudentPortalWindow:
     def _page_honor(self, parent):
         honors = self.data.honors(self.all_students, self.all_groups, self.cls)
         tk.Label(parent, text=f"🏆 荣誉榜 · {honors['week']}",
-                 font=(FONT, 17, "bold"), bg=BG_PANEL, fg="#ffd166")\
+                 font=(FONT, 17, "bold"), bg=BG_PANEL, fg=FG_WARN)\
             .pack(anchor="w", padx=22, pady=(14, 2))
         tk.Label(parent, text="总积分 / 小组积分 / 本周之星 / 进步之星",
                  font=(FONT, 9), bg=BG_PANEL, fg=FG_DIM)\
@@ -469,7 +470,7 @@ class StudentPortalWindow:
         cards = [
             ("🥇 总积分榜", total_rows, FG_ACCENT),
             ("👥 小组榜", group_rows, FG_OK),
-            ("🌟 本周之星", week_rows, "#ffd166"),
+            ("🌟 本周之星", week_rows, FG_WARN),
             ("🚀 进步之星", imp_rows, FG_WARN),
         ]
         for idx, (title, rows, color) in enumerate(cards):
@@ -519,7 +520,7 @@ class StudentPortalWindow:
                  bg=BG_PANEL, fg=FG_TEXT).pack(anchor="w", padx=22, pady=(2, 4))
         for slot in slots:
             active = slot["key"] == active_key
-            bg = BG_IN_CLASS if active else BG_CELL
+            bg = BG_ACTIVE if active else BG_CELL
             row = tk.Frame(parent, bg=bg)
             row.pack(fill=tk.X, padx=22, pady=2)
             tk.Label(row, text=slot["name"], font=(FONT, 10, "bold"), bg=bg,

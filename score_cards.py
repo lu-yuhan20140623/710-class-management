@@ -6,8 +6,9 @@ from tkinter import messagebox, ttk
 import score_records as store
 from score_data import CARD_BG, CARD_FLASH, CARD_SELECT, CARD_W, FONT
 from ui import (
-    BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_MAIN, BG_PANEL,
-    FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_TEXT, FG_WARN,
+    BG_ACTIVE, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_MAIN, BG_PANEL,
+    BTN_PRIMARY_HOVER,
+    FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_ON_PRIMARY, FG_TEXT, FG_WARN,
     center_window, dpi_scale,
 )
 
@@ -119,9 +120,11 @@ class ScoreCardsMixin:
 
     def _btn(self, parent, text, cmd, primary=False):
         bg = BG_IN_CLASS if primary else BG_CELL
-        active = "#4b7b4b" if primary else BG_CELL_ALT
-        return tk.Button(parent, text=text, command=cmd, bg=bg, fg=FG_TEXT,
-                         activebackground=active, activeforeground=FG_TEXT,
+        active = BTN_PRIMARY_HOVER if primary else BG_CELL_ALT
+        return tk.Button(parent, text=text, command=cmd, bg=bg,
+                         fg=FG_ON_PRIMARY if primary else FG_TEXT,
+                         activebackground=active,
+                         activeforeground=FG_ON_PRIMARY if primary else FG_TEXT,
                          relief=tk.FLAT, font=(FONT, 10, "bold" if primary else "normal"),
                          padx=14, pady=6, cursor="hand2")
 
@@ -167,7 +170,7 @@ class ScoreCardsMixin:
         self._render_cards()
 
     def _sync_view_ui(self):
-        active, normal = BG_IN_CLASS, BG_CELL
+        active, normal = BG_ACTIVE, BG_CELL
         self.view_group_btn.config(
             bg=active if self.view_mode == "group" else normal)
         self.view_student_btn.config(

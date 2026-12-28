@@ -12,7 +12,34 @@ import java.net.URLEncoder
 /** 家长端本地会话：登录一次后记住班级、学生与设备凭据。 */
 object ParentStore {
     private const val PREFS = "parent_config"
-    const val DEFAULT_BASE = "https://710-class-management.pages.dev"
+    const val DEFAULT_BASE = "https://20261120-class-management.top"
+    /** 主域不可达或 5xx 时自动切到兜底域。 */
+    const val BASE_FALLBACK = "https://710-class-management.pages.dev"
+
+    /** 当前实际生效的域名；空表示用主域。 */
+    @Volatile
+    private var activeBase = ""
+    private var primaryRetryAt = 0L
+
+    fun effectiveBase(): String = activeBase.ifBlank { DEFAULT_BASE }
+
+    fun markBase(value: String) {
+        activeBase = value.trimEnd('/')
+        primaryRetryAt = if (activeBase == DEFAULT_BASE) 0L
+        else System.currentTimeMillis() + 300_000L
+    }
+
+    /** 请求顺序：已降级时先只试兜底域，5 分钟后再回头试主域。 */
+    fun bases(): List<String> {
+        if (activeBase.isNotBlank() && activeBase != DEFAULT_BASE &&
+            System.currentTimeMillis() >= primaryRetryAt
+        ) {
+            activeBase = ""
+        }
+        val first = activeBase.ifBlank { DEFAULT_BASE }
+        if (first != DEFAULT_BASE) return listOf(first)
+        return listOf(DEFAULT_BASE, BASE_FALLBACK)
+    }
 
     private fun prefs(ctx: Context) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -94,6 +121,30 @@ object ParentApi {
         ctx: Context, method: String, base: String, path: String,
         body: JSONObject? = null, auth: Boolean = false,
     ): JSONObject {
+        // 局域网地址只有一条；云端地址走主域→兜底域
+        if (base.trimEnd('/') != cloudBase(ctx)) {
+            return requestOnce(ctx, base, method, path, body, auth)
+        }
+        var lastError: Exception? = null
+        for (target in ParentStore.bases()) {
+            try {
+                val json = requestOnce(ctx, target, method, path, body, auth)
+                ParentStore.markBase(target)
+                return json
+            } catch (e: ParentHttpError) {
+                if (e.code < 500) throw e
+                lastError = e
+            } catch (e: java.io.IOException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: ParentHttpError(0, "官网后端不可达")
+    }
+
+    private fun requestOnce(
+        ctx: Context, base: String, method: String, path: String,
+        body: JSONObject? = null, auth: Boolean = false,
+    ): JSONObject {
         val conn = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
@@ -137,7 +188,7 @@ object ParentApi {
         if (ParentStore.mode(ctx) == "lan") return null
         val pcId = ParentStore.pcId(ctx)
         if (pcId.isBlank()) return null
-        return cloudBase(ctx) + "/api/pc/" + enc(pcId) + "/stream"
+        return ParentStore.effectiveBase() + "/api/pc/" + enc(pcId) + "/stream"
     }
 
     /** 云端登录：班级 ID + 学生 + 密钥；每个密钥只能绑一台设备。 */

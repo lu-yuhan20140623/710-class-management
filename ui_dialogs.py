@@ -11,7 +11,8 @@ import schedule_core as sch
 from touch_keyboard import bind_touch_keyboard
 from ui_theme import (
     BG_CELL, BG_CELL_ALT, BG_COUNTING, BG_DANGER, BG_IN_CLASS, BG_MAIN,
-    BG_PANEL, BG_PREBELL, FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_TEXT, FG_WARN,
+    BG_PANEL, BG_PREBELL, BG_ACTIVE, BTN_PRIMARY_HOVER, BTN_DANGER_HOVER,
+    FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_ON_PRIMARY, FG_TEXT, FG_WARN,
     center_window, dpi_scale,
 )
 
@@ -131,7 +132,7 @@ class TimeDebugDialog:
                     for b in (btn_set, btn_restore):
                         b.config(state=tk.NORMAL)
                     if ok:
-                        self._status(ok_text(msg), "#66cc88")
+                        self._status(ok_text(msg), FG_OK)
                     else:
                         self._status(fail_prefix + msg, FG_DANGER)
                 self.win.after(0, done)
@@ -170,12 +171,12 @@ class TimeDebugDialog:
             run_async(time_debug.restore_beijing_time, success, "✗ ")
 
         btn_set = tk.Button(row, text="🎯 设置系统时间", command=apply_time,
-                            bg="#8b5a2b", fg=FG_TEXT, activebackground=BG_PREBELL,
+                            bg=BG_DANGER, fg=FG_ON_PRIMARY, activebackground=BTN_DANGER_HOVER,
                             relief=tk.FLAT, font=("Microsoft YaHei UI", 11, "bold"),
                             padx=14, pady=8, cursor="hand2")
         btn_set.pack(fill=tk.X, pady=(0, 6))
         btn_restore = tk.Button(row, text="🔄 恢复北京时间", command=restore_beijing,
-                                bg=BG_IN_CLASS, fg=FG_TEXT, activebackground="#4b7b4b",
+                                bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, activebackground=BTN_PRIMARY_HOVER,
                                 relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
                                 padx=14, pady=6, cursor="hand2")
         btn_restore.pack(fill=tk.X)
@@ -286,11 +287,11 @@ class SettingsDialog:
         btn_frame = tk.Frame(tab, bg=BG_PANEL)
         btn_frame.pack(pady=14)
         tk.Button(btn_frame, text="✓ 注册开机自启", command=self._do_register,
-                  bg=BG_IN_CLASS, fg=FG_TEXT, activebackground="#4b7b4b",
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, activebackground=BTN_PRIMARY_HOVER,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 11, "bold"),
                   padx=14, pady=6, cursor="hand2").pack(side=tk.LEFT, padx=(0, 10))
         tk.Button(btn_frame, text="✗ 卸载开机自启", command=self._do_unregister,
-                  bg=BG_DANGER, fg=FG_TEXT, activebackground="#dd4444",
+                  bg=BG_DANGER, fg=FG_ON_PRIMARY, activebackground=BTN_DANGER_HOVER,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 11, "bold"),
                   padx=14, pady=6, cursor="hand2").pack(side=tk.LEFT)
 
@@ -307,7 +308,7 @@ class SettingsDialog:
         cmd = autostart.get_command()
         self.autostart_status.config(
             text="✓ 已注册" if reg else "未注册",
-            fg="#66cc88" if reg else FG_WARN
+            fg=FG_OK if reg else FG_WARN
         )
         self.autostart_cmd_label.config(text=f"命令：{cmd}")
 
@@ -420,11 +421,11 @@ class SettingsDialog:
         btn_row = tk.Frame(tab, bg=BG_PANEL)
         btn_row.pack(fill=tk.X, padx=14, pady=(4, 12))
         tk.Button(btn_row, text="➕ 添加", command=do_add,
-                  bg=BG_IN_CLASS, fg=FG_TEXT, activebackground="#4b7b4b",
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, activebackground=BTN_PRIMARY_HOVER,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
                   padx=12, pady=4, cursor="hand2").pack(side=tk.LEFT, padx=(0, 8))
         tk.Button(btn_row, text="🗑 删除所选", command=do_remove,
-                  bg=BG_DANGER, fg=FG_TEXT, activebackground="#dd4444",
+                  bg=BG_DANGER, fg=FG_ON_PRIMARY, activebackground=BTN_DANGER_HOVER,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
                   padx=12, pady=4, cursor="hand2").pack(side=tk.LEFT)
 
@@ -484,7 +485,7 @@ class SettingsDialog:
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
                   padx=12, pady=4, cursor="hand2").pack(side=tk.LEFT, padx=(0, 8))
         tk.Button(btn_row, text="✕ 清除全部", command=do_clear_all,
-                  bg=BG_DANGER, fg=FG_TEXT, activebackground="#dd4444",
+                  bg=BG_DANGER, fg=FG_ON_PRIMARY, activebackground=BTN_DANGER_HOVER,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
                   padx=12, pady=4, cursor="hand2").pack(side=tk.LEFT)
 
@@ -580,7 +581,7 @@ class SettingsDialog:
             msg.config(text="✓ 已保存，后台会自动重新连接", fg=FG_OK)
 
         tk.Button(tab, text="保存云同步设置", command=do_save,
-                  bg=BG_IN_CLASS, fg=FG_TEXT, activebackground="#4b7b4b",
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, activebackground=BTN_PRIMARY_HOVER,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 10, "bold"),
                   padx=14, pady=6, cursor="hand2").pack(anchor=tk.W, padx=14, pady=10)
 
@@ -863,7 +864,7 @@ class SettingsDialog:
         buttons = tk.Frame(tab, bg=BG_PANEL)
         buttons.pack(fill=tk.X, padx=14, pady=(8, 4))
         tk.Button(buttons, text="绑定这台手机", command=do_bind,
-                  bg=BG_IN_CLASS, fg=FG_TEXT, activebackground="#4b7b4b",
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, activebackground=BTN_PRIMARY_HOVER,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 9, "bold"),
                   padx=10, pady=5, cursor="hand2").pack(side=tk.LEFT, padx=(0, 6))
         tk.Button(buttons, text="保存服务器地址", command=do_save_base,
@@ -995,7 +996,7 @@ class SettingsDialog:
             self.win.after(100, poll)
 
         save_btn = tk.Button(tab, text="💾 保存新密钥", command=do_change,
-                             bg=BG_IN_CLASS, fg=FG_TEXT, activebackground="#4b7b4b",
+                             bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, activebackground=BTN_PRIMARY_HOVER,
                              relief=tk.FLAT, font=("Microsoft YaHei UI", 10, "bold"),
                              padx=20, pady=6, cursor="hand2")
         save_btn.pack(pady=(10, 4))
@@ -1078,7 +1079,7 @@ class LanDialog:
             .pack(anchor=tk.W, padx=24, pady=(10, 2))
         self.dev_list = tk.Listbox(self.win, height=4, font=("Microsoft YaHei UI", 9),
                                    bg=BG_CELL, fg=FG_TEXT, relief=tk.FLAT,
-                                   highlightthickness=0, selectbackground=BG_IN_CLASS)
+                                   highlightthickness=0, selectbackground=BG_ACTIVE)
         self.dev_list.pack(fill=tk.X, padx=24)
         self._btn(self.win, "移除选中设备", self._remove_device).pack(pady=(6, 0))
 
@@ -1110,8 +1111,8 @@ class LanDialog:
     def _btn(self, parent, text, cmd, primary=False):
         return tk.Button(parent, text=text, command=cmd,
                          bg=BG_IN_CLASS if primary else BG_CELL,
-                         fg=FG_TEXT,
-                         activebackground="#4b7b4b" if primary else BG_CELL_ALT,
+                         fg=FG_ON_PRIMARY if primary else FG_TEXT,
+                         activebackground=BTN_PRIMARY_HOVER if primary else BG_CELL_ALT,
                          relief=tk.FLAT, font=("Microsoft YaHei UI", 10),
                          padx=14, pady=5, cursor="hand2")
 
@@ -1252,7 +1253,7 @@ class AskPasswordDialog:
         btn_row = tk.Frame(self.win, bg=BG_MAIN)
         btn_row.pack(pady=6)
         tk.Button(btn_row, text="确认", command=self._ok,
-                  bg=BG_IN_CLASS, fg=FG_TEXT, activebackground="#4b7b4b",
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, activebackground=BTN_PRIMARY_HOVER,
                   relief=tk.FLAT, font=("Microsoft YaHei UI", 10, "bold"),
                   padx=20, pady=4, cursor="hand2").pack(side=tk.LEFT, padx=(0, 10))
         tk.Button(btn_row, text="取消", command=self._cancel,

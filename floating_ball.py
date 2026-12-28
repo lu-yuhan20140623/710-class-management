@@ -254,8 +254,9 @@ class FloatingBall:
         self.open_score()          # 默认编辑模式，需密钥
 
     def _popup_menu(self, event):
-        menu = tk.Menu(self.win, tearoff=0, bg="#2a2a3a", fg="#e8e8f0",
-                       activebackground="#3a3a4a", activeforeground="#e8e8f0",
+        from ui_theme import BG_CELL_ALT, BG_PANEL, FG_TEXT
+        menu = tk.Menu(self.win, tearoff=0, bg=BG_PANEL, fg=FG_TEXT,
+                       activebackground=BG_CELL_ALT, activeforeground=FG_TEXT,
                        bd=0, font=("Microsoft YaHei UI", 10))
         for i, skin in enumerate(self._skin_items()):
             label = ("● " if i == self._skin else "○ ") + f"皮肤：{skin['name']}"

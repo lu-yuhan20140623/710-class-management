@@ -1,4 +1,4 @@
-"""官网后端同步：电脑与手机通过 710-class-management.pages.dev 交换加密数据。
+"""官网后端同步：电脑与手机通过 20261120-class-management.top 交换加密数据。
 
 链路：
     电脑 --(AES-GCM 加密快照)--> Netlify Functions + Blobs --(手机每 8 秒拉取)--> 手机
@@ -32,9 +32,13 @@ try:
 except Exception:                                    # pragma: no cover
     VERSION = ""
 
-BASE_DEFAULT = "https://710-class-management.pages.dev"
-# 旧默认站点：仍可用，但配置里留着它就自动换成新默认（Cloudflare Pages 更快）
-LEGACY_BASES = {"https://classmanagement.de5.net"}
+BASE_PRIMARY = "https://20261120-class-management.top"
+# 旧站点降级为兜底：主域不可达或返回 5xx 时自动切过来
+BASE_FALLBACK = "https://710-class-management.pages.dev"
+BASE_DEFAULT = BASE_PRIMARY
+# 老配置里的历史站点：启动时一次性迁到新主域
+LEGACY_BASES = {"https://classmanagement.de5.net",
+                "https://710-class-management.pages.dev"}
 SETTINGS_FILE = cloud_relay.SETTINGS_FILE
 STATUS_FILE = cloud_relay.APP_DIR / "cloud_status.json"
 
@@ -45,6 +49,8 @@ ACTIONS_POLL_GAP = 8.0
 PHONES_REFRESH_GAP = 30.0
 PUBLISH_MIN_GAP = 10.0
 RELAY_FALLBACK_AFTER = 20.0
+# 已切到兜底域后，每隔这么久重新试一次主域
+PRIMARY_RETRY_GAP = 300.0
 
 UA = f"ClassSchedulePC/{VERSION or '2.2.2'}"
 
@@ -151,6 +157,40 @@ def _call(method: str, base: str, path: str, payload=None,
         raise ApiError(f"响应不是合法 JSON: {e}")
 
 
+# ===================== 主域 / 兜底 =====================
+def _base_candidates(cfg: dict, active: str = "") -> list:
+    """主域优先、旧域兜底；已降级时先只试当前域，避免每次都白等一次超时。"""
+    primary = str(cfg.get("base") or BASE_PRIMARY).rstrip("/")
+    first = active or primary
+    order = [first, primary, BASE_FALLBACK]
+    out = []
+    for base in order:
+        base = str(base or "").rstrip("/")
+        if base and base not in out:
+            out.append(base)
+    return out
+
+
+def _call_api(cfg: dict, method: str, path: str, payload=None, device=None,
+              timeout: float = 6.0, active: str = ""):
+    """按「主域 → 旧域兜底」顺序请求，返回 (响应, 实际生效的域名)。"""
+    last = None
+    for base in _base_candidates(cfg, active):
+        try:
+            return _call(method, base, path, payload, device=device,
+                         timeout=timeout), base
+        except ApiUnreachable as e:
+            last = e
+        except ApiError as e:
+            # 4xx 是业务错误，换域名也没用；5xx / 响应异常才继续兜底
+            if e.code < 500:
+                raise
+            last = e
+    if last is None:
+        raise ApiUnreachable("后端不可达")
+    raise last
+
+
 # ===================== 由电脑端发起绑定 =====================
 def _pc_device() -> dict:
     cfg = config()
@@ -170,15 +210,15 @@ def bind_phone(phone_id: str, replace: bool = False) -> dict:
         "pub": format(_public_value(int(cfg["priv"], 16)), "x"),
         "replace": bool(replace),
     }
-    return _call("POST", cfg["base"], "/api/bind", payload,
-                 device=cfg, timeout=8.0)
+    return _call_api(cfg, "POST", "/api/bind", payload,
+                     device=cfg, timeout=8.0)[0]
 
 
 def bind_status(phone_id: str, request_id: str) -> dict:
     """查这次绑定手机有没有确认（pending / approved / denied / expired）。"""
     cfg = _pc_device()
-    return _call("GET", cfg["base"], f"/api/bind/{phone_id}/{request_id}",
-                 device=cfg, timeout=6.0)
+    return _call_api(cfg, "GET", f"/api/bind/{phone_id}/{request_id}",
+                     device=cfg, timeout=6.0)[0]
 
 
 # ===================== 同步服务 =====================
@@ -204,6 +244,9 @@ class CloudApiService:
         self._unreachable_since = 0.0
         self._relay_running = False
         self._net = False
+        self._active_base = ""       # 当前生效的域名（空 = 用配置里的主域）
+        self._fallback_since = 0.0   # 开始走兜底域的时间
+        self._primary_retry_at = 0.0  # 下一次重新试主域的时间
         self._status = {
             "enabled": False, "reachable": False, "paired": False,
             "device_id": "", "base": "", "phones": 0,
@@ -270,7 +313,8 @@ class CloudApiService:
                     self._relay_running = True
                 self._set_status(enabled=True, reachable=True,
                                  mode="dual" if self._relay_running else "api",
-                                 base=cfg["base"], device_id=cfg["device_id"])
+                                 base=self._active_base or cfg["base"],
+                                 device_id=cfg["device_id"])
             except ApiUnreachable as e:
                 self._fallback_to_relay(cfg, str(e))
             except ApiError as e:
@@ -284,10 +328,11 @@ class CloudApiService:
                     self._fallback_to_relay(cfg, str(e))
                 else:
                     self._set_status(enabled=True, reachable=True,
-                                     last_error=str(e), base=cfg["base"])
+                                     last_error=str(e),
+                                     base=self._active_base or cfg["base"])
             except Exception as e:                   # pragma: no cover
                 self._set_status(last_error=f"{type(e).__name__}: {e}",
-                                 base=cfg["base"])
+                                 base=self._active_base or cfg["base"])
             self._stop.wait(TICK)
 
     def _fallback_to_relay(self, cfg: dict, err_text: str):
@@ -296,7 +341,8 @@ class CloudApiService:
             self._unreachable_since = time.time()
             self.log(f"云同步：官网后端不可用（{err_text}）")
         self._set_status(enabled=True, reachable=False,
-                         last_error=err_text, base=cfg["base"])
+                         last_error=err_text,
+                         base=self._active_base or cfg["base"])
         self._maybe_start_relay()
 
     def _maybe_start_relay(self):
@@ -310,13 +356,40 @@ class CloudApiService:
         self._relay_running = True
         self._set_status(mode="gitee")
 
+    def _switch_base(self, primary: str, base: str):
+        """记录实际可用的域名：主域恢复或降级到兜底时各打一条日志。"""
+        self._active_base = base
+        if base == primary:
+            if self._fallback_since:
+                self.log("云同步：主域已恢复")
+            self._fallback_since = 0.0
+            self._primary_retry_at = 0.0
+        else:
+            if not self._fallback_since:
+                self.log(f"云同步：主域不可用，已切到兜底 {base}")
+            self._fallback_since = self._fallback_since or time.time()
+            self._primary_retry_at = time.time() + PRIMARY_RETRY_GAP
+
+    def _api(self, cfg: dict, method: str, path: str, payload=None,
+             device=None, timeout: float = 6.0):
+        """主域优先、旧域兜底；成功后把实际域名记进状态。"""
+        primary = str(cfg.get("base") or BASE_PRIMARY).rstrip("/")
+        if (self._active_base and self._active_base != primary
+                and self._primary_retry_at
+                and time.time() >= self._primary_retry_at):
+            self._active_base = ""
+        data, base = _call_api(cfg, method, path, payload, device=device,
+                               timeout=timeout, active=self._active_base)
+        if base != self._active_base:
+            self._switch_base(primary, base)
+        return data
+
     def _sync(self, cfg: dict):
-        base = cfg["base"]
         self._net = False
         if not (cfg["device_id"] and cfg["secret"]):
             self._net = True
-            data = _call("POST", base, "/api/register",
-                         {"kind": "pc", "name": cfg["name"]})
+            data = self._api(cfg, "POST", "/api/register",
+                             {"kind": "pc", "name": cfg["name"]})
             save_config(device_id=data["deviceId"], secret=data["secret"])
             self.log("云同步：电脑端已注册到官网后端")
             return
@@ -333,9 +406,9 @@ class CloudApiService:
         if now - self._last_pub >= 120:
             self._last_pub = now
             self._net = True
-            _call("POST", base, f'/api/pc/{cfg["device_id"]}/pub',
-                  {"pub": format(_public_value(self._priv), "x")}, device=device)
-
+            self._api(cfg, "POST", f'/api/pc/{cfg["device_id"]}/pub',
+                      {"pub": format(_public_value(self._priv), "x")},
+                      device=device)
         # 0.5) 班级注册：拿到 6 位班级 ID，并把学生名单上传（家长端选人用）
         if now - self._last_class >= 30:
             self._last_class = now
@@ -350,7 +423,7 @@ class CloudApiService:
             class_digest = _digest({"students": roster, "name": lan_server.class_name()})
             try:
                 if not self._class.get("classId"):
-                    data = _call("POST", base, "/api/class/register",
+                    data = self._api(cfg, "POST", "/api/class/register",
                                  {"name": lan_server.class_name(),
                                   "students": roster}, device=device)
                     self._class = {
@@ -361,7 +434,7 @@ class CloudApiService:
                     self._set_status(class_id=self._class["classId"],
                                      class_name=self._class["className"])
                 elif class_digest != self._roster_digest:
-                    _call("PUT", base, "/api/class/roster",
+                    self._api(cfg, "PUT", "/api/class/roster",
                           {"className": lan_server.class_name(),
                            "students": roster}, device=device)
                     self._roster_digest = class_digest
@@ -372,7 +445,7 @@ class CloudApiService:
         if now - self._last_phones >= PHONES_REFRESH_GAP:
             self._last_phones = now
             self._net = True
-            data = _call("GET", base, f'/api/pc/{cfg["device_id"]}/phones',
+            data = self._api(cfg, "GET", f'/api/pc/{cfg["device_id"]}/phones',
                          device=device)
             self._reset_phone = str(data.get("resetPhoneId") or "")
             phones = {}
@@ -451,8 +524,8 @@ class CloudApiService:
                     continue
                 cipher = encrypt_text(key, payload_text)
                 self._net = True
-                _call("PUT", base,
-                      f'/api/pc/{cfg["device_id"]}/snapshot/{phone_id}',
+                self._api(cfg, "PUT",
+                          f'/api/pc/{cfg["device_id"]}/snapshot/{phone_id}',
                       {"cipher": cipher, "version": VERSION}, device=device)
                 self._publish_digest[phone_id] = payload_digest
                 uploaded = True
@@ -465,7 +538,7 @@ class CloudApiService:
         if now - self._last_actions >= ACTIONS_POLL_GAP:
             self._last_actions = now
             self._net = True
-            data = _call("GET", base, f'/api/pc/{cfg["device_id"]}/actions',
+            data = self._api(cfg, "GET", f'/api/pc/{cfg["device_id"]}/actions',
                          device=device)
             applied = 0
             homework_added = 0
@@ -511,8 +584,8 @@ class CloudApiService:
                                 homework_added += 1
                     except Exception as e:
                         self._set_status(last_error=f"手机端消息无法解析: {e}")
-                _call("DELETE", base,
-                      f'/api/pc/{cfg["device_id"]}/actions/{act["id"]}',
+                self._api(cfg, "DELETE",
+                          f'/api/pc/{cfg["device_id"]}/actions/{act["id"]}',
                       device=device)
             if applied:
                 self.log(f"云同步：已应用手机确认 {applied} 条")
@@ -585,8 +658,8 @@ def list_phones() -> list:
     cfg = config()
     if not (cfg["device_id"] and cfg["secret"]):
         return []
-    data = _call("GET", cfg["base"], f'/api/pc/{cfg["device_id"]}/phones',
-                  device=cfg, timeout=5.0)
+    data = _call_api(cfg, "GET", f'/api/pc/{cfg["device_id"]}/phones',
+                     device=cfg, timeout=5.0)[0]
     return data.get("phones", [])
 
 
@@ -594,6 +667,5 @@ def revoke_phone(phone_id: str):
     cfg = config()
     if not (cfg["device_id"] and cfg["secret"]):
         return
-    _call("DELETE", cfg["base"],
-          f'/api/pc/{cfg["device_id"]}/phones/{phone_id}',
-          device=cfg, timeout=5.0)
+    _call_api(cfg, "DELETE", f'/api/pc/{cfg["device_id"]}/phones/{phone_id}',
+              device=cfg, timeout=5.0)

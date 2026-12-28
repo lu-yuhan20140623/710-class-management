@@ -134,6 +134,7 @@ class TeacherPage(tk.Canvas):
 
     def render(self):
         self.delete("all")
+        self.configure(bg=self.theme["bg_window"])
         self._cell_rects.clear()
         self._btn_rects.clear()
         w, h = self.winfo_width(), self.winfo_height()
@@ -186,12 +187,12 @@ class TeacherPage(tk.Canvas):
                 is_hi = (di, block["id"]) == hi
                 rounded_rect(self, cx0, cy0, cx1, cy1, s(T.RADIUS["cell"], k),
                              fill=bg, outline=t["accent"] if is_hi else "",
-                             width=s(2, k) if is_hi else 0)
+                             width=max(1, s(1.5, k)) if is_hi else 0)
                 self.create_text((cx0 + cx1) / 2, (cy0 + cy1) / 2,
-                                 text=subject, font=fnt("card_subject", k, bold=True),
+                                 text=subject, font=fnt("card_subject", k),
                                  fill=fg, anchor="center")
                 if is_hi:
-                    dr = s(3.5, k)
+                    dr = s(3, k)
                     self.create_oval(cx1 - s(13, k) - dr, cy0 + s(11, k) - dr,
                                      cx1 - s(13, k) + dr, cy0 + s(11, k) + dr,
                                      fill=t["accent"], outline="")
@@ -331,6 +332,7 @@ class ViewerPage(tk.Canvas):
 
     def render(self):
         self.delete("all")
+        self.configure(bg=self.theme["bg_window"])
         w, h = self.winfo_width(), self.winfo_height()
         if w < 100 or h < 100:
             return
@@ -395,7 +397,7 @@ class ViewerPage(tk.Canvas):
                 bg, fg = t.subject_colors(subject)
                 rounded_rect(self, cx0, cy0, cx1, cy1, s(T.RADIUS["cell"], k), fill=bg)
                 self.create_text((cx0 + cx1) / 2, (cy0 + cy1) / 2,
-                                 text=subject, font=fnt("card_subject", k, bold=True),
+                                 text=subject, font=fnt("card_subject", k),
                                  fill=fg, anchor="center")
 
     def _draw_countdown(self, x0, y0, x1, y1):
@@ -657,8 +659,7 @@ class ScheduleUIV2(ScheduleUI):
 
         def build(menu):
             menu.add_command(label="📋  值日生任命", command=self._open_duty_admin)
-            menu.add_command(label="🧩  插件 / 悬浮球", command=self._open_plugin_menu)
-            menu.add_command(label="⇄  局域网连接（手机）", command=self._open_lan)
+            menu.add_command(label="🧩  插件中心", command=self._open_plugin_menu)
             menu.add_separator()
             menu.add_command(label="⏱  测试倒计时窗口", command=self._toggle_overlay_manual)
             menu.add_command(label="⚙  调试工具", command=self._open_debug_tool)
@@ -666,41 +667,12 @@ class ScheduleUIV2(ScheduleUI):
         self._popup_menu(build)
 
     def _open_plugin_menu(self):
-        def build(menu):
-            menu.add_command(label="◉  显示悬浮球", command=self._show_floating_ball)
-            menu.add_command(label="🛒  插件市场（在线安装）", command=self._open_plugin_market)
-            menu.add_separator()
-            infos, entries = [], []
-            try:
-                import plugin_api
-                infos = plugin_api.plugin_infos()
-                entries = list(plugin_api.main_menu_items())
-            except Exception as exc:
-                print(f"[UI] 读取插件列表失败：{exc}")
-            entries += list(self._plugin_top_buttons)
-            if not infos:
-                menu.add_command(label="（未发现插件）", state="disabled")
-            switchable = [i for i in infos
-                          if not (i["enabled"] and i["ok"] and i["has_entry"])]
-            if switchable:
-                menu.add_command(label="── 插件开关（启用 / 禁用）──", state="disabled")
-            for info in switchable:
-                pid = info["id"]
-                var = self._plugin_vars.get(pid)
-                if var is None:
-                    var = tk.BooleanVar(value=info["enabled"])
-                    self._plugin_vars[pid] = var
-                else:
-                    var.set(info["enabled"])
-                state = "已禁用" if not info["enabled"] else ("加载失败" if not info["ok"] else "已启用")
-                menu.add_checkbutton(
-                    label=f"{info['name']}  v{info['version']}  ·  {state}",
-                    variable=var,
-                    command=lambda i=pid, v=var, n=info["name"]: self._toggle_plugin(i, v, n))
-            if entries:
-                menu.add_separator()
-                menu.add_command(label="── 打开插件功能 ──", state="disabled")
-                for label, callback in entries:
-                    menu.add_command(label=label,
-                                     command=lambda cb=callback: self._run_plugin_entry(cb))
-        self._popup_menu(build)
+        """插件中心：独立页面按磁贴管理插件，不再塞进下拉菜单。"""
+        try:
+            import plugin_center
+            plugin_center.open_center(self.root, self)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            from tkinter import messagebox
+            messagebox.showerror("插件中心", f"打开失败：{exc}", parent=self.root)

@@ -2,16 +2,18 @@
 
 import tkinter as tk
 
-BG = "#1e1e2e"
-GRID = "#3a3a4a"
-TEXT = "#e8e8f0"
-DIM = "#9090a0"
-ACCENT = "#7ab8ff"
-GOLD = "#ffd54f"
-GREEN = "#66cc88"
-RED = "#ff6b6b"
+from ui_theme import BG_CELL, BORDER, FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_TEXT
 
-PALETTE = [ACCENT, GREEN, GOLD, "#b07bff", "#4dd0e1", "#ff8a65", "#9ccc65", "#f06292"]
+BG = BG_CELL
+GRID = BORDER
+TEXT = FG_TEXT
+DIM = FG_DIM
+ACCENT = FG_ACCENT
+GOLD = "#E0A03A"
+GREEN = FG_OK
+RED = FG_DANGER
+
+PALETTE = [ACCENT, GREEN, GOLD, "#8A6FE0", "#3FB6B0", "#E8735F", "#7FB25A", "#D2688F"]
 
 
 def _font(size=10, bold=False):

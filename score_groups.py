@@ -4,7 +4,8 @@ from tkinter import messagebox, ttk
 
 import score_records as store
 from score_data import CARD_SELECT, FONT
-from ui import BG_CELL, BG_MAIN, BG_PANEL, FG_ACCENT, FG_DIM, FG_OK, FG_TEXT, dpi_scale
+from ui import (BG_CELL, BG_IN_CLASS, BG_MAIN, BG_PANEL, FG_ACCENT, FG_DIM,
+                FG_OK, FG_ON_PRIMARY, FG_TEXT, dpi_scale)
 
 
 class ScoreGroupsMixin:
@@ -78,7 +79,8 @@ class ScoreGroupsMixin:
         style.configure("Group.Treeview.Heading", background=BG_PANEL,
                         foreground=FG_ACCENT, relief=tk.FLAT,
                         font=(FONT, 10, "bold"))
-        style.map("Group.Treeview", background=[("selected", CARD_SELECT)])
+        style.map("Group.Treeview", background=[("selected", BG_IN_CLASS)],
+                  foreground=[("selected", FG_ON_PRIMARY)])
 
         tree = ttk.Treeview(body, columns=("name", "leader", "count", "own", "score"),
                             show="headings", style="Group.Treeview",
