@@ -25,7 +25,7 @@ _PALETTE_DARK = [
 PALETTE = _PALETTE_DARK if _tokens.get_theme().mode == "dark" else _PALETTE_LIGHT
 
 
-def _short(text: str, n: int = 8) -> str:
+def _short(text: str, n: int = 12) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
@@ -103,7 +103,10 @@ def bar_chart(parent, rows, width=700, name_col=130):
     # 画布坐标是固定像素，全部按 DPI 放大；字体用 pt 由 tk 自动缩放，不能再乘
     scale = dpi_scale(frame)
     width = int(width * scale)
-    name_col = int(name_col * scale)
+    row_font = tkfont.Font(family=FONT, size=9)
+    # 名称列按最长名称动态加宽（最多占 42% 宽度），长组名/长姓名尽量完整显示
+    needed = max(row_font.measure(str(n)) for n, _, _ in rows) + int(26 * scale)
+    name_col = int(min(max(int(name_col * scale), needed), width * 0.42))
     row_h = max(1, int(34 * scale))
     top = int(40 * scale)      # 顶部留出图例的高度
     bottom = int(26 * scale)   # 底部留出 0 轴标签的位置
@@ -137,12 +140,11 @@ def bar_chart(parent, rows, width=700, name_col=130):
         lx += int(17 * scale) + lfont.measure(text) + int(18 * scale)
 
     bar_h = max(2, int(16 * scale))
-    row_font = tkfont.Font(family=FONT, size=9)
     name_max_w = name_col - int(24 * scale)      # 名称列可用宽度，超出按像素截断
     for i, (name, add, sub) in enumerate(rows):
         cy = top + i * row_h + row_h / 2
-        # 名称（按实际像素宽度截断，避免高 DPI 下压到图形）
-        label = _short(name, 8)
+        # 名称（按实际像素宽度截断，避免压到图形）
+        label = _short(name)
         while label and row_font.measure(label) > name_max_w:
             label = label[:-2] + "…" if len(label) > 2 else label[:-1]
         canvas.create_text(name_col - int(12 * scale), cy, text=label,
@@ -178,7 +180,9 @@ def deduction_bar(parent, rows, width=700, name_col=140):
     # 画布坐标按 DPI 放大；字体用 pt 交给 tk 自动缩放
     scale = dpi_scale(frame)
     width = int(width * scale)
-    name_col = int(name_col * scale)
+    row_font = tkfont.Font(family=FONT, size=9)
+    needed = max(row_font.measure(str(n)) for n, _ in rows) + int(26 * scale)
+    name_col = int(min(max(int(name_col * scale), needed), width * 0.42))
     row_h = max(1, int(34 * scale))
     top = int(16 * scale)
     bottom = int(26 * scale)
@@ -199,11 +203,10 @@ def deduction_bar(parent, rows, width=700, name_col=140):
                        font=(FONT, 8), fill=FG_DIM)
 
     bar_h = max(2, int(16 * scale))
-    row_font = tkfont.Font(family=FONT, size=9)
     name_max_w = name_col - int(24 * scale)
     for i, (name, val) in enumerate(rows):
         cy = top + i * row_h + row_h / 2
-        label = _short(name, 8)
+        label = _short(name)
         while label and row_font.measure(label) > name_max_w:
             label = label[:-2] + "…" if len(label) > 2 else label[:-1]
         canvas.create_text(name_col - int(12 * scale), cy, text=label,

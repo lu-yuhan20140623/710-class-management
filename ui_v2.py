@@ -13,6 +13,7 @@ main.py 通过 USE_NEW_UI 开关选择本类；原 ui.py 保持不变，可随�
 from __future__ import annotations
 
 import tkinter as tk
+import tkinter.font as tkfont
 from datetime import datetime
 
 import schedule_core as sch
@@ -24,8 +25,8 @@ from ui_theme import enable_high_dpi, fit_geometry, enable_high_dpi as _ehd
 from score_records import default_class, window_title
 
 
-def load_group_scores() -> list[tuple[str, int]]:
-    """本周小组积分前 3 名；优先真实数据。"""
+def load_group_scores(limit: int = 0) -> list[tuple[str, int]]:
+    """本周小组积分榜（降序）；limit=0 表示返回全部，图表按实际高度决定显示几行。"""
     try:
         import score_records as sr
         students = sr.load_students()
@@ -36,14 +37,17 @@ def load_group_scores() -> list[tuple[str, int]]:
                 rows.append((gname, int(total)))
         if rows:
             rows.sort(key=lambda x: -x[1])
-            return rows[:3]
+            return rows[:limit] if limit else rows
     except Exception:
         pass
     return []
 
 
-def load_hygiene_scores(limit: int = 3) -> list[tuple[str, int]]:
-    """本周卫生扣分最多的前 N 个小组，分数为负值（如 -12），供只读页展示。"""
+def load_hygiene_scores(limit: int = 0) -> list[tuple[str, int]]:
+    """本周卫生扣分最多的小组，分数为负值（如 -12），供只读页展示。
+
+    limit=0 表示返回全部，具体显示几行由卡片高度决定。
+    """
     try:
         import hygiene
         rows = []
@@ -53,7 +57,7 @@ def load_hygiene_scores(limit: int = 3) -> list[tuple[str, int]]:
                     rows.append((gname, -int(total)))
         if rows:
             rows.sort(key=lambda item: item[1])
-            return rows[:limit]
+            return rows[:limit] if limit else rows
     except Exception:
         pass
     return []
@@ -63,9 +67,76 @@ def fmt_mmss(sec: int) -> str:
     return f"{max(0, int(sec)) // 60:02d}:{max(0, int(sec)) % 60:02d}"
 
 
+# ---------- 文本自适应工具：长名字/多时段都不许被裁掉 ----------
+_FONT_CACHE: dict = {}
+_FIT_CACHE: dict = {}
+
+
+def _tkfont(spec: tuple) -> tkfont.Font:
+    """按字体描述缓存 Font 对象，避免每秒重绘时反复创建。"""
+    key = tuple(spec)
+    f = _FONT_CACHE.get(key)
+    if f is None:
+        f = tkfont.Font(font=spec)
+        _FONT_CACHE[key] = f
+    return f
+
+
+def _wrap_lines(text: str, f: tkfont.Font, max_w: float) -> int:
+    """模拟 Canvas 按宽度自动换行，返回绘制的行数。"""
+    lines, cur = 1, 0.0
+    for ch in text:
+        w = f.measure(ch)
+        if cur and cur + w > max_w:
+            lines += 1
+            cur = w
+        else:
+            cur += w
+    return lines
+
+
+def ellipsize(text: str, spec: tuple, max_w: float) -> str:
+    """按像素宽度截断并补省略号，保证长名称不会压到右侧数值。"""
+    text = str(text or "")
+    if max_w <= 0:
+        return ""
+    f = _tkfont(spec)
+    if f.measure(text) <= max_w:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if f.measure(text[:mid] + "…") <= max_w:
+            lo = mid
+        else:
+            hi = mid - 1
+    return (text[:lo] + "…") if lo else "…"
+
+
+def fit_font(text: str, max_w: float, max_h: float, k: float,
+             base: float, minimum: int = 7, bold: bool = False) -> tuple:
+    """返回能整段放进 max_w×max_h 的最大字号（自动换行试算，最小不低于 minimum）。"""
+    base_i = max(minimum, int(round(base)))
+    key = (text, int(max_w), int(max_h), base_i, minimum, bold, round(k, 3))
+    hit = _FIT_CACHE.get(key)
+    if hit is not None:
+        return hit
+    spec = fnt("card_subject", k, bold=bold, size=minimum)
+    for size in range(base_i, minimum - 1, -1):
+        cand = fnt("card_subject", k, bold=bold, size=size)
+        f = _tkfont(cand)
+        if _wrap_lines(text, f, max_w) * f.metrics("linespace") <= max_h:
+            spec = cand
+            break
+    if len(_FIT_CACHE) > 4000:
+        _FIT_CACHE.clear()
+    _FIT_CACHE[key] = spec
+    return spec
+
+
 def draw_rank_card(canvas, theme: Theme, k: float, x0, y0, x1, y1,
-                   title: str, rows: list[tuple[str, int]], max_rows: int = 3):
-    """圆角榜单卡片：名次徽章 + 名称 + 分数，供教师端/查看信息/报表共用。"""
+                   title: str, rows: list[tuple[str, int]], max_rows: int = 0):
+    """圆角榜单卡片：按卡片高度决定能放几行，行高均分铺满，长名称自动省略。"""
     t = theme
     r = s(T.RADIUS["card"], k)
     drop_shadow(canvas, x0, y0, x1, y1, r, t, k)
@@ -75,28 +146,133 @@ def draw_rank_card(canvas, theme: Theme, k: float, x0, y0, x1, y1,
     canvas.create_text(x0 + pad, y0 + pad + s(4, k), text=title,
                        font=fnt("section", k, bold=True),
                        fill=t["text_secondary"], anchor="w")
+    area_top = y0 + pad + s(30, k)
+    area_bot = y1 - pad
+    if area_bot - area_top < s(18, k):
+        return
     if not rows:
-        canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2 + s(10, k),
+        canvas.create_text((x0 + x1) / 2, (area_top + area_bot) / 2,
                            text="暂无记录", font=fnt("body", k),
                            fill=t["text_muted"], anchor="center")
         return
-    top = y0 + pad + s(34, k)
-    row_h = s(34, k)
-    badge = s(20, k)
-    for idx, (name, score) in enumerate(rows[:max_rows]):
-        cy = top + idx * row_h + row_h / 2
+    # 行高基准 34；卡片高就多显示几行，卡片矮就压缩行高而不是溢出
+    base_row = s(34, k)
+    capacity = max(1, int((area_bot - area_top) // base_row))
+    if max_rows:
+        capacity = min(capacity, max_rows)
+    show = rows[:capacity]
+    row_h = (area_bot - area_top) / max(1, len(show))
+    # 行高相对基准的比例用于缩放字号，大卡片里字不会显得过小
+    kk = k * max(0.85, min(1.4, row_h / base_row))
+    badge = s(20, kk)
+    for idx, (name, score) in enumerate(show):
+        cy = area_top + idx * row_h + row_h / 2
         bx0 = x0 + pad
         rounded_rect(canvas, bx0, cy - badge / 2, bx0 + badge, cy + badge / 2,
                      badge / 2, fill=t["accent_soft"] if idx == 0 else t["bg_cell"])
         canvas.create_text(bx0 + badge / 2, cy, text=str(idx + 1),
-                           font=fnt("caption", k, bold=True),
+                           font=fnt("caption", kk, bold=True),
                            fill=t["accent"] if idx == 0 else t["text_secondary"],
                            anchor="center")
-        canvas.create_text(bx0 + badge + s(12, k), cy, text=name,
-                           font=fnt("body", k), fill=t["text_primary"], anchor="w")
+        score_spec = fnt("body", kk, bold=True)
+        score_w = _tkfont(score_spec).measure(str(score))
+        name_spec = fnt("body", kk)
+        name_x = bx0 + badge + s(12, kk)
+        name_max = max(0, (x1 - pad - score_w - s(8, kk)) - name_x)
+        canvas.create_text(name_x, cy, text=ellipsize(name, name_spec, name_max),
+                           font=name_spec, fill=t["text_primary"], anchor="w")
         canvas.create_text(x1 - pad, cy, text=str(score),
-                           font=fnt("body", k, bold=True),
-                           fill=t["text_primary"], anchor="e")
+                           font=score_spec, fill=t["text_primary"], anchor="e")
+
+
+def draw_schedule_grid(canvas, theme: Theme, k: float, x0, y0, x1, y1,
+                       subject_of, hi=None) -> dict:
+    """把整周课表画进指定区域。
+
+    行数取全部时段（不再固定 8 行），行高与字号随「时段数量 / 可用高度」自适应，
+    科目名过长时自动换行并逐格缩小字号，保证不裁切、不重叠。
+    返回 {(day, block_id): (x0, y0, x1, y1)} 供点击命中测试。
+    """
+    t = theme
+    blocks = list(sch.BLOCKS)
+    if not blocks or x1 - x0 < s(80, k) or y1 - y0 < s(40, k):
+        return {}
+    days = sch.WEEKDAY_NAMES[:5]
+    n = len(blocks)
+    gap = s(T.SPACING["cell_gap"], k)
+    c0_w = s(62, k)
+    head_h = s(30, k)
+    col_w = max(1.0, (x1 - x0 - c0_w - 5 * gap) / 5)
+    grid_y = y0 + head_h + s(2, k)
+    cell_h = max(1.0, (y1 - grid_y - (n - 1) * gap) / max(1, n))
+    # 以 96dpi 下 52px 一行为 1 倍基准，限制在 0.6~1.45 倍
+    kg = max(0.6, min(1.45, (cell_h / k) / 52.0))
+    head_spec = fnt("body", k, bold=True, size=max(9, min(15, round(11 * kg))))
+    time_spec = fnt("caption", k, size=max(6, min(12, round(9 * kg))))
+    time_line = _tkfont(time_spec).metrics("linespace")
+    two_line = cell_h >= 2 * time_line + s(6, k)
+    for ci, label in enumerate(["时间"] + [d.replace("星期", "周") for d in days]):
+        if ci == 0:
+            cx0, cx1 = x0, x0 + c0_w
+        else:
+            cx0 = x0 + c0_w + gap + (ci - 1) * (col_w + gap)
+            cx1 = cx0 + col_w
+        canvas.create_text((cx0 + cx1) / 2, y0 + head_h / 2,
+                           text=ellipsize(label, head_spec, (cx1 - cx0) - s(6, k)),
+                           font=head_spec, fill=t["text_secondary"], anchor="center")
+    rects = {}
+    pad_in = s(6, k)
+    for ri, block in enumerate(blocks):
+        cy0 = grid_y + ri * (cell_h + gap)
+        cy1 = cy0 + cell_h
+        start_txt = f"{block['start']:%H:%M}"
+        end_txt = f"{block['end']:%H:%M}"
+        if two_line:
+            canvas.create_text(x0 + c0_w / 2, cy0 + cell_h * 0.32, text=start_txt,
+                               font=time_spec, fill=t["text_secondary"], anchor="center")
+            canvas.create_text(x0 + c0_w / 2, cy0 + cell_h * 0.68, text=end_txt,
+                               font=time_spec, fill=t["text_muted"], anchor="center")
+        else:
+            canvas.create_text(x0 + c0_w / 2, (cy0 + cy1) / 2, text=start_txt,
+                               font=time_spec, fill=t["text_secondary"], anchor="center")
+        for di in range(5):
+            cx0 = x0 + c0_w + gap + di * (col_w + gap)
+            cx1 = cx0 + col_w
+            subject = subject_of(di, block["id"]) or ""
+            bg, fg = t.subject_colors(subject)
+            is_hi = hi == (di, block["id"])
+            rounded_rect(canvas, cx0, cy0, cx1, cy1, s(T.RADIUS["cell"], k),
+                         fill=bg, outline=t["accent"] if is_hi else "",
+                         width=max(1, s(1.5, k)) if is_hi else 0)
+            inner_w = max(s(10, k), col_w - 2 * pad_in)
+            if is_hi:      # 右上角有高亮圆点，文字宽度收一点避免压住
+                inner_w = max(s(10, k), inner_w - s(10, k))
+            inner_h = max(s(10, k), cell_h - s(6, k))
+            if subject:
+                spec = fit_font(subject, inner_w, inner_h, k,
+                                base=14 * kg, minimum=7)
+                canvas.create_text((cx0 + cx1) / 2, (cy0 + cy1) / 2,
+                                   text=subject, font=spec, fill=fg,
+                                   width=inner_w, justify="center", anchor="center")
+            if is_hi:
+                dr = s(3, k)
+                canvas.create_oval(cx1 - s(13, k) - dr, cy0 + s(11, k) - dr,
+                                   cx1 - s(13, k) + dr, cy0 + s(11, k) + dr,
+                                   fill=t["accent"], outline="")
+            rects[(di, block["id"])] = (cx0, cy0, cx1, cy1)
+    return rects
+
+
+def _hi_cell(info: dict):
+    """当前或下一节课的格子，用于高亮。"""
+    if info.get("day", -1) < 0:
+        return None
+    if info.get("state") == "in_class" and isinstance(info.get("current_period"), int):
+        return (info["day"], info["current_period"])
+    if info.get("state") in ("before_class", "between_class") \
+            and isinstance(info.get("next_period"), int):
+        return (info["day"], info["next_period"])
+    return None
 
 
 class TeacherPage(tk.Canvas):
@@ -143,60 +319,9 @@ class TeacherPage(tk.Canvas):
         self._render_teacher(w, h)
 
     def _draw_schedule(self, x0, y0, x1, y1, info: dict):
-        t, k = self.theme, self.k
-        gap = s(T.SPACING["cell_gap"], k)
-        blocks = sch.BLOCKS[:8]
-        days = sch.WEEKDAY_NAMES[:5]
-        c0_w = s(66, k)
-        head_h = s(34, k)
-        col_w = (x1 - x0 - c0_w - gap - 4 * gap) / 5
-        for ci, label in enumerate(["时间"] + [d.replace("星期", "周") for d in days]):
-            if ci == 0:
-                cx0, cx1 = x0, x0 + c0_w
-            else:
-                cx0 = x0 + c0_w + gap + (ci - 1) * (col_w + gap)
-                cx1 = cx0 + col_w
-            self.create_text((cx0 + cx1) / 2, y0 + head_h / 2, text=label,
-                             font=fnt("body", k, bold=True),
-                             fill=t["text_secondary"], anchor="center")
-
-        # 高亮当前或下一节课
-        hi = None
-        if info.get("day", -1) >= 0:
-            if info.get("state") == "in_class" and isinstance(info.get("current_period"), int):
-                hi = (info["day"], info["current_period"])
-            elif info.get("state") in ("before_class", "between_class") and isinstance(info.get("next_period"), int):
-                hi = (info["day"], info["next_period"])
-
-        grid_y = y0 + head_h + s(4, k)
-        cell_h = (y1 - grid_y - (len(blocks) - 1) * gap) / len(blocks)
-        for ri, block in enumerate(blocks):
-            cy0 = grid_y + ri * (cell_h + gap)
-            cy1 = cy0 + cell_h
-            self.create_text(x0 + c0_w / 2, cy0 + cell_h * 0.32,
-                             text=f"{block['start']:%H:%M}",
-                             font=fnt("caption", k), fill=t["text_secondary"], anchor="center")
-            self.create_text(x0 + c0_w / 2, cy0 + cell_h * 0.68,
-                             text=f"{block['end']:%H:%M}",
-                             font=fnt("caption", k), fill=t["text_muted"], anchor="center")
-            for di in range(5):
-                cx0 = x0 + c0_w + gap + di * (col_w + gap)
-                cx1 = cx0 + col_w
-                subject = self.ui.backend.get_subject(di, block["id"])
-                bg, fg = t.subject_colors(subject)
-                is_hi = (di, block["id"]) == hi
-                rounded_rect(self, cx0, cy0, cx1, cy1, s(T.RADIUS["cell"], k),
-                             fill=bg, outline=t["accent"] if is_hi else "",
-                             width=max(1, s(1.5, k)) if is_hi else 0)
-                self.create_text((cx0 + cx1) / 2, (cy0 + cy1) / 2,
-                                 text=subject, font=fnt("card_subject", k),
-                                 fill=fg, anchor="center")
-                if is_hi:
-                    dr = s(3, k)
-                    self.create_oval(cx1 - s(13, k) - dr, cy0 + s(11, k) - dr,
-                                     cx1 - s(13, k) + dr, cy0 + s(11, k) + dr,
-                                     fill=t["accent"], outline="")
-                self._cell_rects[(di, block["id"])] = (cx0, cy0, cx1, cy1)
+        self._cell_rects = draw_schedule_grid(
+            self, self.theme, self.k, x0, y0, x1, y1,
+            self.ui.backend.get_subject, _hi_cell(info))
 
     def _draw_countdown(self, x0, y0, x1, y1, info: dict):
         t, k = self.theme, self.k
@@ -241,23 +366,39 @@ class TeacherPage(tk.Canvas):
         else:  # after_school
             head, warn, big, sub, prog = "已放学", "今日结束", "—", "完成作业 · 早点休息", 1.0
 
-        self.create_text(x0 + pad, y0 + pad + s(6, k), text=head,
-                         font=fnt("caption", k), fill=t["countdown_text_dim"], anchor="w")
+        head_spec = fnt("caption", k)
         pw, ph = s(66, k), s(22, k)
-        pill(self, x1 - pad - pw, y0 + pad - s(2, k), x1 - pad, y0 + pad - s(2, k) + ph,
+        pill_x0 = x1 - pad - pw
+        head_max = (pill_x0 - s(10, k)) - (x0 + pad)
+        self.create_text(x0 + pad, y0 + pad + s(6, k),
+                         text=ellipsize(head, head_spec, head_max),
+                         font=head_spec, fill=t["countdown_text_dim"], anchor="w")
+        pill(self, pill_x0, y0 + pad - s(2, k), x1 - pad, y0 + pad - s(2, k) + ph,
              warn, t["warn_soft"], t["warn"], fnt("caption", k, bold=True))
+        # 大数字/副标题字号随卡片高度自适应，卡片变高变大时字同步放大
+        kh = max(0.7, min(1.4, (y1 - y0) / s(168, k)))
+        big_spec = fnt("display", k, bold=True, mono=big[:1].isdigit(),
+                       size=max(16, min(64, round(40 * kh))))
+        big_line = _tkfont(big_spec).metrics("linespace")
         # 只有 MM:SS 用等宽字体，文字状态（无课/上课中）用常规字体更协调
-        self.create_text(x0 + pad, y0 + pad + s(38, k), text=big,
-                         font=fnt("display", k, bold=True, mono=big[:1].isdigit()),
-                         fill=t["countdown_text"], anchor="w")
-        self.create_text(x0 + pad, y0 + pad + s(76, k), text=sub,
-                         font=fnt("caption", k), fill=t["countdown_text_dim"], anchor="w")
+        text_top = y0 + pad + s(28, k)
+        text_bottom = y1 - s(26, k)
+        center_y = (text_top + text_bottom) / 2 + big_line * 0.12
+        self.create_text(x0 + pad, center_y,
+                         text=ellipsize(big, big_spec, (x1 - pad) - (x0 + pad)),
+                         font=big_spec, fill=t["countdown_text"], anchor="w")
+        sub_spec = fnt("caption", k, size=max(8, min(13, round(10 * kh))))
+        sub_y = center_y + big_line * 0.62
+        if sub_y <= y1 - s(20, k):
+            self.create_text(x0 + pad, sub_y,
+                             text=ellipsize(sub, sub_spec, (x1 - pad) - (x0 + pad)),
+                             font=sub_spec, fill=t["countdown_text_dim"], anchor="w")
         pb_y = y1 - s(20, k)
         progress_bar(self, x0 + pad, pb_y, x1 - pad, pb_y + s(5, k),
                      prog, t["progress_from"], t["progress_to"],
                      t["progress_track"], r=s(2.5, k))
 
-    def _draw_rank_card(self, x0, y0, x1, y1, title, rows, max_rows=3):
+    def _draw_rank_card(self, x0, y0, x1, y1, title, rows, max_rows=0):
         draw_rank_card(self, self.theme, self.k, x0, y0, x1, y1,
                        title, rows, max_rows=max_rows)
 
@@ -269,7 +410,7 @@ class TeacherPage(tk.Canvas):
         split_x = int(w * 0.65)
         self.create_line(split_x, top, split_x, h - s(10, k),
                          fill=t["border"], width=s(1, k))
-        self._draw_schedule(pad, top + s(8, k), split_x - pad, h - s(28, k), info)
+        self._draw_schedule(pad, top + s(8, k), split_x - pad, h - s(14, k), info)
 
         rx0, rx1 = split_x + pad, w - pad
         now = datetime.now()
@@ -277,16 +418,25 @@ class TeacherPage(tk.Canvas):
                          font=fnt("body", k), fill=t["text_secondary"], anchor="w")
         self.create_text(rx1, top + s(18, k), text=now.strftime("%H:%M"),
                          font=fnt("clock", k, bold=True), fill=t["text_primary"], anchor="e")
-        cy0 = top + s(46, k)
-        cd_h = s(168, k)
-        self._draw_countdown(rx0, cy0, rx1, cy0 + cd_h, info)
-        rank_y = cy0 + cd_h + s(T.SPACING["card_gap"], k)
-        rank_h = s(150, k)
-        self._draw_rank_card(rx0, rank_y, rx1, rank_y + rank_h,
-                             "本周小组积分", load_group_scores())
-        # 教师端右侧仅「积分 / 卫生 / 设置」三个入口
-        btn_y = rank_y + rank_h + s(T.SPACING["card_gap"], k)
+
+        # 底部区（按钮 + 状态胶囊）贴在窗口底部，中间区域全部留给倒计时与积分榜
+        card_gap = s(T.SPACING["card_gap"], k)
         btn_h = s(44, k)
+        foot_h = s(26, k)
+        foot_y = h - s(14, k) - foot_h
+        btn_y = foot_y - s(10, k) - btn_h
+        body_y0 = top + s(46, k)
+        body_y1 = btn_y - card_gap
+        avail = max(s(120, k), body_y1 - body_y0)
+        # 倒计时占比约 1/3，高度有上下限；剩余高度全部给积分榜（行数随高度增加）
+        cd_h = max(s(120, k), min(s(230, k), avail * 0.34))
+        cd_h = min(cd_h, max(s(96, k), avail - s(96, k)))
+        self._draw_countdown(rx0, body_y0, rx1, body_y0 + cd_h, info)
+        rank_y = body_y0 + cd_h + card_gap
+        self._draw_rank_card(rx0, rank_y, rx1, body_y1,
+                             "本周小组积分", load_group_scores())
+
+        # 教师端右侧仅「积分 / 卫生 / 设置」三个入口
         gap = s(10, k)
         bw = (rx1 - rx0 - 2 * gap) / 3
         specs = [("积分", "primary", "score"),
@@ -305,12 +455,12 @@ class TeacherPage(tk.Canvas):
             self._btn_rects[key] = (bx0, btn_y, bx1, btn_y + btn_h)
 
         # 底部：后台服务状态胶囊 + 「⋯」更多功能入口（收拢值日生任命 / 插件 / 调试等）
-        foot_y = btn_y + btn_h + s(14, k)
-        pill(self, rx0, foot_y, rx0 + s(148, k), foot_y + s(26, k),
+        pill_w = min(s(148, k), (rx1 - rx0) - s(56, k))
+        pill(self, rx0, foot_y, rx0 + pill_w, foot_y + foot_h,
              "后台服务运行中", t["success_soft"], t["success"],
              fnt("caption", k, bold=True), dot=True, dot_color=t["success"])
         more_r = s(13, k)
-        mx, my = rx1 - more_r, foot_y + s(13, k)
+        mx, my = rx1 - more_r, foot_y + foot_h / 2
         self.create_oval(mx - more_r, my - more_r, mx + more_r, my + more_r,
                          fill=t["bg_cell"], outline=t["border"], width=s(1, k))
         self.create_text(mx, my - s(1, k), text="⋯",
@@ -343,62 +493,35 @@ class ViewerPage(tk.Canvas):
         self.create_line(split_x, top, split_x, h - s(10, k),
                          fill=t["border"], width=s(1, k))
         # 只读课表：直接读 schedule_core，无点击交互
-        self._draw_schedule(pad, top + s(8, k), split_x - pad, h - s(28, k))
+        self._draw_schedule(pad, top + s(8, k), split_x - pad, h - s(14, k))
         rx0, rx1 = split_x + pad, w - pad
         now = datetime.now()
         self.create_text(rx0, top + s(18, k), text=now.strftime("%Y-%m-%d"),
                          font=fnt("body", k), fill=t["text_secondary"], anchor="w")
         self.create_text(rx1, top + s(18, k), text=now.strftime("%H:%M"),
                          font=fnt("clock", k, bold=True), fill=t["text_primary"], anchor="e")
-        cy0 = top + s(46, k)
-        cd_h = s(168, k)
-        self._draw_countdown(rx0, cy0, rx1, cy0 + cd_h)
-        rank_y = cy0 + cd_h + s(T.SPACING["card_gap"], k)
-        rank_h = s(150, k)
-        draw_rank_card(self, t, k, rx0, rank_y, rx1, rank_y + rank_h,
-                       "本周小组积分", load_group_scores())
-        # 卫生扣分（只读展示）：积分榜下方补一张同款卡片
-        hy_y = rank_y + rank_h + s(T.SPACING["card_gap"], k)
-        hy_bottom = h - s(18, k)
-        if hy_bottom - hy_y >= s(110, k):
-            draw_rank_card(self, t, k, rx0, hy_y, rx1, hy_bottom,
+        # 倒计时 + 两张榜单按可用高度等比分配，窗口变大时内容跟着铺满
+        card_gap = s(T.SPACING["card_gap"], k)
+        body_y0 = top + s(46, k)
+        body_y1 = h - s(16, k)
+        avail = max(s(160, k), body_y1 - body_y0)
+        cd_h = max(s(110, k), min(s(230, k), avail * 0.32))
+        self._draw_countdown(rx0, body_y0, rx1, body_y0 + cd_h)
+        forms = body_y1 - (body_y0 + cd_h) - card_gap
+        if forms >= s(150, k):
+            half = (forms - card_gap) / 2
+            rank_y = body_y0 + cd_h + card_gap
+            draw_rank_card(self, t, k, rx0, rank_y, rx1, rank_y + half,
+                           "本周小组积分", load_group_scores())
+            draw_rank_card(self, t, k, rx0, rank_y + half + card_gap, rx1, body_y1,
                            "本周卫生扣分", load_hygiene_scores())
+        elif forms > s(80, k):
+            draw_rank_card(self, t, k, rx0, body_y0 + cd_h + card_gap, rx1, body_y1,
+                           "本周小组积分", load_group_scores())
 
     def _draw_schedule(self, x0, y0, x1, y1):
-        t, k = self.theme, self.k
-        gap = s(T.SPACING["cell_gap"], k)
-        blocks = sch.BLOCKS[:8]
-        days = sch.WEEKDAY_NAMES[:5]
-        c0_w = s(66, k)
-        head_h = s(34, k)
-        col_w = (x1 - x0 - c0_w - gap - 4 * gap) / 5
-        for ci, label in enumerate(["时间"] + [d.replace("星期", "周") for d in days]):
-            cx0, cx1 = (x0, x0 + c0_w) if ci == 0 else (
-                x0 + c0_w + gap + (ci - 1) * (col_w + gap),
-                x0 + c0_w + gap + (ci - 1) * (col_w + gap) + col_w)
-            self.create_text((cx0 + cx1) / 2, y0 + head_h / 2, text=label,
-                             font=fnt("body", k, bold=True),
-                             fill=t["text_secondary"], anchor="center")
-        grid_y = y0 + head_h + s(4, k)
-        cell_h = (y1 - grid_y - (len(blocks) - 1) * gap) / len(blocks)
-        for ri, block in enumerate(blocks):
-            cy0 = grid_y + ri * (cell_h + gap)
-            cy1 = cy0 + cell_h
-            self.create_text(x0 + c0_w / 2, cy0 + cell_h * 0.32,
-                             text=f"{block['start']:%H:%M}",
-                             font=fnt("caption", k), fill=t["text_secondary"], anchor="center")
-            self.create_text(x0 + c0_w / 2, cy0 + cell_h * 0.68,
-                             text=f"{block['end']:%H:%M}",
-                             font=fnt("caption", k), fill=t["text_muted"], anchor="center")
-            for di in range(5):
-                cx0 = x0 + c0_w + gap + di * (col_w + gap)
-                cx1 = cx0 + col_w
-                subject = sch.get_subject(di, block["id"])
-                bg, fg = t.subject_colors(subject)
-                rounded_rect(self, cx0, cy0, cx1, cy1, s(T.RADIUS["cell"], k), fill=bg)
-                self.create_text((cx0 + cx1) / 2, (cy0 + cy1) / 2,
-                                 text=subject, font=fnt("card_subject", k),
-                                 fill=fg, anchor="center")
+        draw_schedule_grid(self, self.theme, self.k, x0, y0, x1, y1,
+                           sch.get_subject, _hi_cell(sch.find_current_period()))
 
     def _draw_countdown(self, x0, y0, x1, y1):
         t, k = self.theme, self.k
@@ -430,16 +553,31 @@ class ViewerPage(tk.Canvas):
             sub = f"{info.get('next_name', '')} · {s_t:%H:%M} – {e_t:%H:%M}" if s_t and e_t else ""
             big = fmt_mmss(info.get("seconds_to_next", 0)) if info.get("is_counting") else "—"
             prog = 0.62 if info.get("is_counting") else 0.0
-        self.create_text(x0 + pad, y0 + pad + s(6, k), text=head,
-                         font=fnt("caption", k), fill=t["countdown_text_dim"], anchor="w")
+        head_spec = fnt("caption", k)
         pw, ph = s(58, k), s(22, k)
-        pill(self, x1 - pad - pw, y0 + pad - s(2, k), x1 - pad, y0 + pad - s(2, k) + ph,
+        pill_x0 = x1 - pad - pw
+        head_max = (pill_x0 - s(10, k)) - (x0 + pad)
+        self.create_text(x0 + pad, y0 + pad + s(6, k),
+                         text=ellipsize(head, head_spec, head_max),
+                         font=head_spec, fill=t["countdown_text_dim"], anchor="w")
+        pill(self, pill_x0, y0 + pad - s(2, k), x1 - pad, y0 + pad - s(2, k) + ph,
              "只读", t["warn_soft"], t["warn"], fnt("caption", k, bold=True))
-        self.create_text(x0 + pad, y0 + pad + s(38, k), text=big,
-                         font=fnt("display", k, bold=True, mono=big[:1].isdigit()),
-                         fill=t["countdown_text"], anchor="w")
-        self.create_text(x0 + pad, y0 + pad + s(76, k), text=sub,
-                         font=fnt("caption", k), fill=t["countdown_text_dim"], anchor="w")
+        kh = max(0.7, min(1.4, (y1 - y0) / s(168, k)))
+        big_spec = fnt("display", k, bold=True, mono=big[:1].isdigit(),
+                       size=max(16, min(64, round(40 * kh))))
+        big_line = _tkfont(big_spec).metrics("linespace")
+        text_top = y0 + pad + s(28, k)
+        text_bottom = y1 - s(26, k)
+        center_y = (text_top + text_bottom) / 2 + big_line * 0.12
+        self.create_text(x0 + pad, center_y,
+                         text=ellipsize(big, big_spec, (x1 - pad) - (x0 + pad)),
+                         font=big_spec, fill=t["countdown_text"], anchor="w")
+        sub_spec = fnt("caption", k, size=max(8, min(13, round(10 * kh))))
+        sub_y = center_y + big_line * 0.62
+        if sub_y <= y1 - s(20, k):
+            self.create_text(x0 + pad, sub_y,
+                             text=ellipsize(sub, sub_spec, (x1 - pad) - (x0 + pad)),
+                             font=sub_spec, fill=t["countdown_text_dim"], anchor="w")
         pb_y = y1 - s(20, k)
         progress_bar(self, x0 + pad, pb_y, x1 - pad, pb_y + s(5, k),
                      prog, t["progress_from"], t["progress_to"],
@@ -461,10 +599,10 @@ def draw_report_canvas(canvas: tk.Canvas, theme: Theme, k: float,
     top = s(24, k)
     card_h = h - 2 * top
     draw_rank_card(canvas, t, k, pad, top, pad + half, top + card_h,
-                   "⭐ 小组积分", points_rows, max_rows=5)
+                   "⭐ 小组积分", points_rows)
     x2 = pad + half + gap
     draw_rank_card(canvas, t, k, x2, top, x2 + half, top + card_h,
-                   "🧹 卫生扣分", hygiene_rows, max_rows=5)
+                   "🧹 卫生扣分", hygiene_rows)
 
 
 class ScheduleUIV2(ScheduleUI):

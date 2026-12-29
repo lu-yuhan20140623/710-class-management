@@ -13,7 +13,7 @@ from ui_theme import (
     BG_CELL, BG_CELL_ALT, BG_COUNTING, BG_DANGER, BG_IN_CLASS, BG_MAIN,
     BG_PANEL, BG_PREBELL, BG_ACTIVE, BTN_PRIMARY_HOVER, BTN_DANGER_HOVER,
     FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_ON_PRIMARY, FG_TEXT, FG_WARN,
-    center_window, dpi_scale,
+    center_window, dpi_scale, fit_tree_columns,
 )
 
 
@@ -344,9 +344,10 @@ class SettingsDialog:
         tree.heading("end", text="结束")
         tree.heading("note", text="备注")
         k = dpi_scale(self.win)
-        tree.column("start", width=int(140 * k))
-        tree.column("end", width=int(140 * k))
-        tree.column("note", width=int(160 * k))
+        for col in ("start", "end", "note"):
+            tree.column(col, width=int(140 * k))
+        # 列宽随窗口宽度按比例分配，备注再长也不会被固定宽度截断
+        fit_tree_columns(tree, (("start", 140), ("end", 140), ("note", 220)))
         tree.pack(fill=tk.BOTH, expand=True, side=tk.LEFT, padx=4, pady=4)
         sb = ttk.Scrollbar(list_frame, orient="vertical", command=tree.yview)
         sb.pack(side=tk.RIGHT, fill=tk.Y)
@@ -442,8 +443,10 @@ class SettingsDialog:
         tree.heading("key", text="节次")
         tree.heading("subject", text="临时科目")
         k = dpi_scale(self.win)
-        tree.column("key", width=int(100 * k))
-        tree.column("subject", width=int(200 * k))
+        for col in ("key", "subject"):
+            tree.column(col, width=int(150 * k))
+        # 科目名可能很长（如「语文/心理」），列宽按窗口宽度等比分配
+        fit_tree_columns(tree, (("key", 110), ("subject", 260)))
         tree.pack(fill=tk.BOTH, expand=True, padx=14, pady=6)
 
         def refresh():

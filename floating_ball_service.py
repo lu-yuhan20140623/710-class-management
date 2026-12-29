@@ -74,6 +74,11 @@ def main():
     root = tk.Tk()
     enable_high_dpi(root)
     _apply_ttk_theme(root)
+    try:
+        import touch_scroll
+        touch_scroll.install_global(root)  # 悬浮球进程打开的插件窗口也支持触摸拖动滚动
+    except Exception:
+        pass
     root.withdraw()                 # 主窗口隐藏，只显示悬浮球
 
     from floating_ball import FloatingBall

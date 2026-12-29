@@ -6,6 +6,7 @@ import score_records as store
 from score_data import CARD_SELECT, FONT
 from ui import (BG_CELL, BG_IN_CLASS, BG_MAIN, BG_PANEL, FG_ACCENT, FG_DIM,
                 FG_OK, FG_ON_PRIMARY, FG_TEXT, dpi_scale)
+from ui_theme import fit_tree_columns
 
 
 class ScoreGroupsMixin:
@@ -90,11 +91,12 @@ class ScoreGroupsMixin:
         tree.heading("count", text="人数")
         tree.heading("own", text="小组专项")
         tree.heading("score", text="积分")
-        tree.column("name", width=int(220 * k), anchor="w")
-        tree.column("leader", width=int(150 * k), anchor="center")
-        tree.column("count", width=int(60 * k), anchor="center")
-        tree.column("own", width=int(80 * k), anchor="center")
-        tree.column("score", width=int(70 * k), anchor="center")
+        for col in ("name", "leader", "count", "own", "score"):
+            tree.column(col, width=int(80 * k),
+                        anchor="w" if col == "name" else "center")
+        # 列宽按窗口宽度等比分配，长组名/长姓名不会被固定宽度截断
+        fit_tree_columns(tree, (("name", 220), ("leader", 160), ("count", 60),
+                                ("own", 90), ("score", 80)))
         sb = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
         tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)

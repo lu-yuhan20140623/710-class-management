@@ -11,10 +11,10 @@ import tkinter as tk
 
 DURATION = 2600          # 单条动画时长（毫秒）
 FPS = 30
-GOLD = "#D2A06E"
-ACCENT = "#8EACD6"
-TEXT = "#E3E3E9"
-BG = "#24262E"
+GOLD = "#F5B84A"
+ACCENT = "#5B95F0"
+TEXT = "#EEF3FB"
+BG = "#1D2638"
 
 # 队列与「当前正在播」都挂在 Tk 根窗口上：插件模块即使被重复加载成两份，
 # 也共用同一份状态，不会再出现两拨动画同时叠在大屏上。

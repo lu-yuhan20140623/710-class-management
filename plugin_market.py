@@ -316,6 +316,84 @@ def item_status(item: dict, installed: dict) -> str:
 
 
 # ===================== 市场窗口 =====================
+def _pointer_over(widget) -> bool:
+    """判断鼠标指针当前是否落在指定控件（含其子控件）范围内。"""
+    try:
+        x, y = widget.winfo_pointerxy()
+        target = widget.winfo_containing(x, y)
+    except tk.TclError:
+        return False
+    if target is None:
+        return False
+    return target is widget or str(target).startswith(str(widget) + ".")
+
+
+def _bind_scroll_pane(widget, notch_lines: int = 3):
+    """给只读文本区加上滚轮滚动 + 长按拖动滚动（类似手机端拖动）。
+
+    滚轮事件按键盘焦点派发，所以绑在顶层窗口上，再用指针位置判断是否落在文本区。
+    """
+    top = widget.winfo_toplevel()
+
+    def on_wheel(event):
+        if not _pointer_over(widget):
+            return None
+        step = -1 if getattr(event, "delta", 0) > 0 else 1
+        widget.yview_scroll(step * notch_lines, "units")
+        return "break"
+
+    def on_button4(_event):
+        if not _pointer_over(widget):
+            return None
+        widget.yview_scroll(-notch_lines, "units")
+        return "break"
+
+    def on_button5(_event):
+        if not _pointer_over(widget):
+            return None
+        widget.yview_scroll(notch_lines, "units")
+        return "break"
+
+    drag = {"y": 0, "acc": 0.0, "active": False}
+
+    def press(event):
+        drag["y"] = event.y_root
+        drag["acc"] = 0.0
+        drag["active"] = True
+        try:
+            widget.configure(cursor="fleur")
+        except tk.TclError:
+            pass
+        return "break"
+
+    def motion(event):
+        if not drag["active"]:
+            return "break"
+        drag["acc"] += drag["y"] - event.y_root
+        drag["y"] = event.y_root
+        step = int(drag["acc"] / 12)      # 每拖动 12 像素滚动一行
+        if step:
+            widget.yview_scroll(step, "units")
+            drag["acc"] -= step * 12
+        return "break"
+
+    def release(_event=None):
+        drag["active"] = False
+        try:
+            widget.configure(cursor="arrow")
+        except tk.TclError:
+            pass
+        return "break"
+
+    top.bind("<MouseWheel>", on_wheel, add="+")
+    top.bind("<Button-4>", on_button4, add="+")
+    top.bind("<Button-5>", on_button5, add="+")
+    widget.bind("<ButtonPress-1>", press)
+    widget.bind("<B1-Motion>", motion)
+    widget.bind("<ButtonRelease-1>", release)
+    widget.bind("<Leave>", release)
+
+
 class MarketWindow:
     def __init__(self, root, host=None):
         import ui as theme
@@ -325,8 +403,8 @@ class MarketWindow:
         self.win = tk.Toplevel(root)
         self.win.title("插件市场 · 课程表")
         self.win.configure(bg=theme.BG_MAIN)
-        theme.center_window(self.win, root, 900, 650)
-        self.win.minsize(780, 540)
+        theme.center_window(self.win, root, 980, 760)
+        self.win.minsize(820, 600)
         theme.make_free_window(self.win)
         try:
             self.win.transient(root)
@@ -369,11 +447,26 @@ class MarketWindow:
         self.category.current(0)
         self.category.bind("<<ComboboxSelected>>", lambda e: self._render())
         self.category.pack(side=tk.LEFT)
-        self.search = tk.Entry(bar, width=24, font=(font_family, 10))
+        self.search = tk.Entry(bar, width=20, font=(font_family, 10), fg=theme.FG_DIM)
         self.search.pack(side=tk.LEFT, padx=8)
         self.search.bind("<KeyRelease>", lambda e: self._render())
-        tk.Label(bar, text="搜索名称 / 关键词", font=(font_family, 8),
-                 bg=theme.BG_MAIN, fg=theme.FG_DIM).pack(side=tk.LEFT)
+        self._search_ph = True
+        self.search.insert(0, "搜索名称 / 关键词")
+
+        def clear_ph(_event=None):
+            if getattr(self, "_search_ph", False):
+                self.search.delete(0, tk.END)
+                self.search.configure(fg=theme.FG_TEXT)
+                self._search_ph = False
+
+        def restore_ph(_event=None):
+            if not self.search.get().strip():
+                self.search.configure(fg=theme.FG_DIM)
+                self.search.insert(0, "搜索名称 / 关键词")
+                self._search_ph = True
+
+        self.search.bind("<FocusIn>", clear_ph, add="+")
+        self.search.bind("<FocusOut>", restore_ph, add="+")
         self.refresh_btn = tk.Button(bar, text="刷新清单", command=lambda: self.reload(force=True),
                                      font=(font_family, 9), bg=theme.BG_CELL,
                                      fg=theme.FG_TEXT, relief=tk.FLAT, padx=10,
@@ -395,25 +488,46 @@ class MarketWindow:
         for key in columns:
             self.tree.heading(key, text=titles[key])
             self.tree.column(key, width=widths[key], anchor=tk.W)
+        # 列宽随窗口宽度按比例分配，插件名/作者较长时不会被固定宽度截断
+        try:
+            from ui_theme import fit_tree_columns
+            fit_tree_columns(self.tree, tuple(widths.items()), min_width=60)
+        except Exception:
+            pass
         scroll = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scroll.pack(side=tk.LEFT, fill=tk.Y)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._show_detail())
         self.tree.bind("<Double-1>", lambda e: self._activate_row())
+        # 指针在简介区时，滚轮只滚动简介，不再同时滚动列表
+        self.tree.bind("<MouseWheel>",
+                       lambda e: "break" if _pointer_over(self.detail_text) else None)
 
         detail = tk.Frame(self.win, bg=theme.BG_PANEL,
                           highlightbackground=theme.BG_CELL, highlightthickness=1)
-        detail.pack(fill=tk.X, padx=18, pady=(0, 8))
+        # 详情面板随窗口一起长高（约占下半屏），简介多时不再被压成两行
+        detail.pack(fill=tk.BOTH, expand=True, padx=18, pady=(0, 8))
         self.detail_title = tk.Label(detail, text="选择插件查看详情",
                                      font=(font_family, 12, "bold"),
                                      bg=theme.BG_PANEL, fg=theme.FG_TEXT,
                                      anchor=tk.W)
-        self.detail_title.pack(fill=tk.X, padx=12, pady=(10, 2))
-        self.detail_text = tk.Label(detail, text="", justify=tk.LEFT, anchor=tk.W,
-                                    wraplength=820, font=(font_family, 9),
-                                    bg=theme.BG_PANEL, fg=theme.FG_DIM)
-        self.detail_text.pack(fill=tk.X, padx=12)
+        self.detail_title.pack(fill=tk.X, padx=12, pady=(10, 4))
+        desc_wrap = tk.Frame(detail, bg=theme.BG_PANEL)
+        desc_wrap.pack(fill=tk.BOTH, expand=True, padx=12)
+        self.detail_text = tk.Text(desc_wrap, height=6, wrap=tk.WORD, bd=0,
+                                   relief=tk.FLAT, highlightthickness=0,
+                                   bg=theme.BG_PANEL, fg=theme.FG_DIM,
+                                   font=(font_family, 9), cursor="arrow",
+                                   padx=0, pady=0, spacing1=2, spacing3=2,
+                                   takefocus=0)
+        self.detail_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.detail_scroll = ttk.Scrollbar(desc_wrap, orient=tk.VERTICAL,
+                                           command=self.detail_text.yview)
+        self.detail_text.configure(yscrollcommand=self.detail_scroll.set)
+        self.detail_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.detail_text.configure(state=tk.DISABLED)
+        _bind_scroll_pane(self.detail_text)
         links = tk.Frame(detail, bg=theme.BG_PANEL)
         links.pack(fill=tk.X, padx=12, pady=(2, 4))
         self.link_home = tk.Label(links, text="", font=(font_family, 9, "underline"),
@@ -528,8 +642,14 @@ class MarketWindow:
                 pass
 
     # ---------- 渲染 ----------
+    def _search_keyword(self) -> str:
+        """搜索框内容；占位提示文字不当作关键词。"""
+        if getattr(self, "_search_ph", False):
+            return ""
+        return self.search.get().strip().lower()
+
     def _filtered(self) -> list:
-        keyword = self.search.get().strip().lower()
+        keyword = self._search_keyword()
         mode = self.category.get()
         rows = []
         for item in self.items:
@@ -570,7 +690,7 @@ class MarketWindow:
             self.tree.selection_set("0")
         else:
             self.detail_title.config(text="没有匹配的插件")
-            self.detail_text.config(text="试试切换筛选条件或刷新清单。")
+            self._set_detail_text("试试切换筛选条件或刷新清单。")
             self.link_home.config(text="")
             self.link_source.config(text="")
             self._update_action_buttons(None)
@@ -597,7 +717,7 @@ class MarketWindow:
             lines.append(f"需要程序版本：v{item['min_app_version']}")
         if tags:
             lines.append(f"关键词：{tags}")
-        self.detail_text.config(text="\n".join(lines))
+        self._set_detail_text("\n".join(lines))
         homepage = str(item.get("homepage", "")).strip()
         source = str(item.get("open_source", "")).strip()
         self.link_home.config(text="项目主页 ↗" if homepage else "")
@@ -608,6 +728,13 @@ class MarketWindow:
                 label.pack(side=tk.LEFT, padx=(0, 14))
                 label.bind("<Button-1>", lambda e, u=url: html_view.open_url(u))
         self._update_action_buttons(item)
+
+    def _set_detail_text(self, text: str):
+        self.detail_text.configure(state=tk.NORMAL)
+        self.detail_text.delete("1.0", tk.END)
+        self.detail_text.insert("1.0", text)
+        self.detail_text.configure(state=tk.DISABLED)
+        self.detail_text.yview_moveto(0)
 
     def _update_action_buttons(self, item):
         """按插件的使用方式切换按钮：可打开的给「打开」，纯能力型给「启用 / 禁用」。"""

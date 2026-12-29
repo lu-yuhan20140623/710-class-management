@@ -889,28 +889,28 @@ INDEX_HTML = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>课程表 · 局域网数据</title>
 <style>
-body{margin:0;background:#F4F3EF;color:#444753;font-family:"Microsoft YaHei UI",sans-serif;line-height:1.8}
+body{margin:0;background:#F3F7FD;color:#2C3A52;font-family:"Microsoft YaHei UI",sans-serif;line-height:1.8}
 .wrap{max-width:680px;margin:0 auto;padding:36px 22px}
-h1{font-size:24px;margin:0 0 6px;color:#444753}
-h2{font-size:17px;margin:0 0 12px;color:#444753}
-p{color:#838793;font-size:14px}
-.card{background:#FCFBF8;border:1px solid #E6E3DB;border-radius:18px;padding:18px 20px;margin-top:18px;box-shadow:0 4px 16px rgba(120,116,106,.06)}
-a{color:#6E8FBE;text-decoration:none}
-code{background:#ECEAE4;border-radius:8px;padding:2px 7px;font-family:Consolas,monospace;font-size:13px;color:#444753}
-label{display:block;color:#838793;font-size:13px;margin:10px 0 4px}
-input,select,textarea{width:100%;box-sizing:border-box;background:#FCFBF8;color:#444753;border:1px solid #E6E3DB;border-radius:12px;padding:9px 11px;font-size:14px;font-family:inherit}
+h1{font-size:24px;margin:0 0 6px;color:#2C3A52}
+h2{font-size:17px;margin:0 0 12px;color:#2C3A52}
+p{color:#5E6E88;font-size:14px}
+.card{background:#FFFFFF;border:1px solid #D8E3F2;border-radius:18px;padding:18px 20px;margin-top:18px;box-shadow:0 4px 16px rgba(63,130,232,.08)}
+a{color:#3F82E8;text-decoration:none}
+code{background:#E8F0FB;border-radius:8px;padding:2px 7px;font-family:Consolas,monospace;font-size:13px;color:#2C3A52}
+label{display:block;color:#5E6E88;font-size:13px;margin:10px 0 4px}
+input,select,textarea{width:100%;box-sizing:border-box;background:#FFFFFF;color:#2C3A52;border:1px solid #D8E3F2;border-radius:12px;padding:9px 11px;font-size:14px;font-family:inherit}
 textarea{min-height:84px;resize:vertical}
-button{margin-top:14px;background:#6E8FBE;color:#FCFBF8;border:0;border-radius:12px;padding:10px 18px;font-size:15px;font-weight:bold;cursor:pointer}
+button{margin-top:14px;background:#3F82E8;color:#FFFFFF;border:0;border-radius:12px;padding:10px 18px;font-size:15px;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.6;cursor:default}
-.hint{font-size:12px;color:#A9ACB6;margin-top:6px}
+.hint{font-size:12px;color:#94A2B8;margin-top:6px}
 .preview{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.preview img{width:84px;height:84px;object-fit:cover;border-radius:12px;border:1px solid #E6E3DB}
-.item{border-top:1px solid #ECEAE4;padding:10px 0}
+.preview img{width:84px;height:84px;object-fit:cover;border-radius:12px;border:1px solid #D8E3F2}
+.item{border-top:1px solid #E8F0FB;padding:10px 0}
 .item:first-child{border-top:0}
-.item .sub{color:#6E8FBE;font-weight:bold;font-size:14px}
+.item .sub{color:#3F82E8;font-weight:bold;font-size:14px}
 .item .body{font-size:14px;white-space:pre-wrap;word-break:break-word}
 .item .imgs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.item .imgs img{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid #E6E3DB}
+.item .imgs img{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid #D8E3F2}
 .status{font-size:13px;margin-top:10px}
 </style></head><body><div class="wrap">
 <h1>课程表 · 局域网数据接口</h1>

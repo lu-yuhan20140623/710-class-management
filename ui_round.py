@@ -47,7 +47,7 @@ def _parent_bg(master):
         try:
             return T.get_theme()["bg_window"]
         except Exception:
-            return "#F4F3EF"
+            return "#F3F7FD"
 
 
 class RoundedButton(tk.Canvas):
@@ -311,6 +311,85 @@ class RoundedFrame(tk.Frame):
         return res
 
     config = configure
+
+
+# 缓存 PhotoImage 引用，防止被 GC 回收导致 Tab 变空白
+_TAB_IMAGES = {}
+
+
+def apply_rounded_tabs(style, root, theme=None):
+    """把 ttk.Notebook 的 Tab 换成「半个圆角矩形」（顶部两角连续曲率圆角、底部直角）。
+
+    用 PIL 按 ui_tokens.top_round_polygon 生成 9-slice 图片，注册为自定义 ttk 元素，
+    横向可随标签文字拉伸而圆角不失真。设置、时间表编辑、成长档案等所有 Notebook 共用。
+    """
+    try:
+        from PIL import Image, ImageDraw, ImageTk
+    except ImportError:
+        return False
+    t = theme or T.get_theme()
+    k = T.dpi_scale(root)
+    try:
+        linespace = tkfont.Font(root=root, font=(T.FONT_FAMILY, 10)).metrics("linespace")
+    except Exception:
+        linespace = int(20 * k)
+    pad_x, pad_y = 14, 7
+    h = linespace + 2 * pad_y + 2
+    r = min(T.s(10, k), h * 0.42)
+    # 9-slice 左右固定区只需容纳顶部圆角；中间平直区可横向拉伸，避免撑宽窗口
+    margin = int(r + max(1, k))
+    w = 2 * margin + int(24 * k)
+    border_color = t["border"]
+    states = {
+        "normal": (t["bg_cell"], border_color),
+        "selected": (t["bg_panel"], border_color),
+        "active": (t["bg_hover"], border_color),
+    }
+    imgs = {}
+    for name, (fill, outline) in states.items():
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(im)
+        pts = T.top_round_polygon(0, 0, w - 1, h - 1, r, steps=max(24, int(24 * k)))
+        flat = [(pts[i], pts[i + 1]) for i in range(0, len(pts), 2)]
+        dr.polygon(flat, fill=fill)
+        lw = max(1, int(round(k)))
+        # 仅画顶边与左右两侧描边；底边保持干净，选中态与内容面板无缝衔接
+        dr.line(flat, fill=outline, width=lw)
+        if name == "selected":
+            dr.line([(0, h - 1), (w - 1, h - 1)], fill=fill, width=lw + 1)
+        else:
+            dr.line([(0, h - 1), (w - 1, h - 1)], fill=outline, width=lw)
+        imgs[name] = ImageTk.PhotoImage(im, master=root)
+    _TAB_IMAGES[id(root)] = imgs
+
+    try:
+        style.configure("TNotebook", background=t["bg_window"], borderwidth=0,
+                        tabmargins=(6, 4, 0, 0))
+        style.configure("TNotebook.Tab", padding=(pad_x, pad_y),
+                        font=(T.FONT_FAMILY, 10))
+        if "RoundTop.Tab" not in style.element_names():
+            style.element_create(
+                "RoundTop.Tab", "image",
+                imgs["normal"],
+                ("selected", imgs["selected"]),
+                ("active", imgs["active"]),
+                ("selected", "active", imgs["selected"]),
+                border=(margin, margin, h - 1, 1), sticky="nsew",
+            )
+        style.layout("TNotebook.Tab", [
+            ("RoundTop.Tab", {"sticky": "nswe", "children": [
+                ("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
+                    ("Notebook.focus", {"side": "top", "sticky": "nswe", "children": [
+                        ("Notebook.label", {"side": "top", "sticky": ""})
+                    ]})
+                ]})
+            ]})
+        ])
+        style.map("TNotebook.Tab", foreground=[("selected", t["accent"])])
+        return True
+    except Exception as exc:
+        print(f"[ui_round] 圆角 Tab 应用失败，回退默认：{exc}")
+        return False
 
 
 def install():

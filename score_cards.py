@@ -360,18 +360,28 @@ class ScoreCardsMixin:
         """按最长文本估算卡片宽度：组名/姓名越长卡片越宽，避免被裁切。"""
         import tkinter.font as tkfont
         try:
+            stu = self.all_students.get(self.current_class, {})
+            texts = []
             if self.view_mode == "group":
                 font = tkfont.Font(font=(FONT, 11))
-                texts = list(self._groups()) or ["暂未分组"]
+                for gname, group in self._groups().items():
+                    members = [s for s in group.get("members", []) if s in stu]
+                    leader = group.get("leader", "")
+                    leader_name = stu[leader]["name"] if leader in stu else "未指定"
+                    texts += [str(gname), f"{len(members)}人 · 0分", f"组长 {leader_name}"]
+                texts = texts or ["暂未分组"]
             else:
                 font = tkfont.Font(font=(FONT, 10))
-                stu = self.all_students.get(self.current_class, {})
                 gmap = self._group_map()
-                texts = [info.get("name", "") for info in stu.values()]
-                texts += [item[0] for item in gmap.values()]
+                for sid, info in stu.items():
+                    texts.append(str(sid))
+                    texts.append(str(info.get("name", "")))
+                    g = gmap.get(sid)
+                    texts.append(g[0] if g else "未分组")
                 texts = texts or ["未分组"]
             widest = max(font.measure(t) for t in texts)
-            return max(110, min(260, widest + 46))
+            # 上限放宽到 320：4~5 字的长姓名也能整行放下，不必折行
+            return max(110, min(320, widest + 40))
         except Exception:
             return int(CARD_W)
 
@@ -388,7 +398,7 @@ class ScoreCardsMixin:
             if not card.winfo_exists():
                 continue
             # 卡片跟着列宽走，组名过长时自动换行而不是被截断
-            card.configure(wraplength=max(70, cell_w - 14))
+            card.configure(wraplength=max(70, cell_w - 20))
             card.grid(row=idx // cols, column=idx % cols, padx=6, pady=6, sticky="nsew")
         # 列数变化时把旧的列权重清掉，否则窗口放大后再缩小会残留空白列
         previous = getattr(self, "_grid_cols", 0)
@@ -398,7 +408,28 @@ class ScoreCardsMixin:
             else:
                 self.inner.grid_columnconfigure(c, weight=0, minsize=0, uniform="")
         self._grid_cols = cols
+        self._apply_row_stretch(cards, cols)
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _apply_row_stretch(self, cards, cols: int):
+        """内容不足一屏时按可视高度均分行高，卡片铺满窗口而不是全堆在左上角。"""
+        self.inner.update_idletasks()
+        alive = [c for c in cards.values() if c.winfo_exists()]
+        rows = (len(alive) + cols - 1) // cols if alive else 0
+        prev_rows = getattr(self, "_grid_rows", 0)
+        natural = max((c.winfo_reqheight() for c in alive), default=0)
+        canvas_h = max(1, self.canvas.winfo_height())
+        row_min = 0
+        if rows and natural > 0:
+            row_min = natural
+            total = rows * (natural + 12)      # 12 = 上下 pady 各 6
+            if total < canvas_h:
+                stretched = natural + max(0, (canvas_h - total) // rows)
+                # 只放大约 2.4 倍就封顶，避免只剩一行时拉成一个大色块
+                row_min = min(stretched, max(natural, int(natural * 2.4)))
+        for r in range(max(rows, prev_rows)):
+            self.inner.grid_rowconfigure(r, weight=0, minsize=row_min if r < rows else 0)
+        self._grid_rows = rows
 
     def _on_inner_configure(self, _event=None):
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))

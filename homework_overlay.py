@@ -32,6 +32,11 @@ class HomeworkWindow:
             enable_high_dpi()
             self.root = tk.Tk()
             enable_high_dpi(self.root)
+            try:
+                import touch_scroll
+                touch_scroll.install_global(self.root)
+            except Exception:
+                pass
         else:
             self.root = tk.Toplevel(parent)
         self.win = self.root

@@ -9,6 +9,8 @@
 - 显示「函数绘图 / 函数视频表演」页时，出现「点击播放函数演示」按钮，
   点击后跳转到函数绘图沉浸展示（纯函数曲线动画，播放一次后停留在最后一帧，不循环），
   并提供「返回PPT」「重新播放」两个按钮
+- 目录中的附加 PPT（如「奶龙双子星.pptx」）不会顶替晚会主 PPT，而是单独缓存；
+  在「节目六：唱歌」页出现「点击播放奶龙双子星」按钮，点击进入 10 页彩蛋展示（可翻页/返回PPT）
 - 空格 / 方向键翻句，PageUp / PageDown 翻 PPT，A 自动播放，P 函数演示，
   T 提词叠加，R 重载 PPT，F 沉浸/窗口，Esc 退出（退出时一并关闭函数背景）
 - 通过主程序提供的 ctx.plugins 互调桥调用「函数绘图」插件的沉浸模式
@@ -27,7 +29,7 @@ from pathlib import Path
 PLUGIN = {
     "id": "new_year_gala",
     "name": "元旦晚会背景",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "api_version": 1,
     "description": "全屏展示元旦晚会 PPT 与主持稿提词，函数演示页可点击跳转函数绘图沉浸动画并返回",
     "author": "710",
@@ -84,6 +86,8 @@ PPT_DIRS = (
 )
 SLIDE_DIR = APP_ROOT / "plugins_data" / "new_year_gala" / "slides"
 STAMP_FILE = SLIDE_DIR / "cache.json"
+EXTRA_SLIDE_DIR = APP_ROOT / "plugins_data" / "new_year_gala" / "slides_extra"
+EXTRA_STAMP_FILE = EXTRA_SLIDE_DIR / "cache.json"
 BUNDLED_SLIDE_DIR = PLUGIN_HOME / "slides"   # 包内预渲染幻灯片，无 PowerPoint 时兜底
 SLIDE_W, SLIDE_H = 2560, 1440   # 高分辨率导出，适配高分屏全屏铺满
 DEFAULT_SLIDE_COUNT = 17
@@ -155,42 +159,112 @@ def _cached_slides() -> list[int]:
                    if p.suffix.lower() in (".png", ".jpg") and p.stem[5:].isdigit()})
 
 
-def _find_ppt() -> Path | None:
-    """在候选目录里自动发现最新的 PPTX（忽略 Office 临时锁文件）。"""
-    candidates = [p for d in PPT_DIRS if d.is_dir()
-                  for p in d.glob("*.pptx") if not p.name.startswith("~$")]
-    return max(candidates, key=lambda p: p.stat().st_mtime_ns) if candidates else None
+def _extra_slide_target(index: int) -> Path:
+    """附加 PPT（奶龙彩蛋）导出目标路径。"""
+    return EXTRA_SLIDE_DIR / f"extra{index:02d}.png"
 
 
-def _ppt_info() -> dict:
-    """读取当前 PPT 的路径、修改指纹、页数与各页文字（用于映射与缓存校验）。"""
-    path = _find_ppt()
+def _extra_slide_file(index: int) -> Path:
+    png = _extra_slide_target(index)
+    return png if png.is_file() else png
+
+
+def _cached_extra_slides() -> list[int]:
+    if not EXTRA_SLIDE_DIR.is_dir():
+        return []
+    return sorted({int(p.stem[5:]) for p in EXTRA_SLIDE_DIR.iterdir()
+                   if p.suffix.lower() in (".png", ".jpg")
+                   and p.stem.startswith("extra") and p.stem[5:].isdigit()})
+
+
+def _ppt_texts(path: Path) -> list[str]:
+    """读取一份 PPTX 每页的文字（用于主持稿关键词匹配与章节映射）。"""
+    import re
+    import zipfile
+    with zipfile.ZipFile(path) as zf:
+        names = sorted(
+            (n for n in zf.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)),
+            key=lambda n: int(re.search(r"(\d+)", n).group(1)),
+        )
+        result = []
+        for name in names:
+            xml = zf.read(name).decode("utf-8", errors="ignore")
+            result.append("".join(re.findall(r"<a:t[^>]*>(.*?)</a:t>", xml, re.S)))
+    return result
+
+
+def _ppt_info_for(path: Path | None) -> dict:
+    """读取指定 PPT 的路径、修改指纹、页数与各页文字。"""
     if path is None:
         return {"path": None, "key": "", "count": 0, "texts": []}
     stat = path.stat()
     key = f"{path.name}|{stat.st_mtime_ns}|{stat.st_size}"
-    texts = []
     try:
-        import re
-        import zipfile
-        with zipfile.ZipFile(path) as zf:
-            names = sorted(
-                (n for n in zf.namelist()
-                 if re.match(r"ppt/slides/slide\d+\.xml$", n)),
-                key=lambda n: int(re.search(r"(\d+)", n).group(1)),
-            )
-            for name in names:
-                xml = zf.read(name).decode("utf-8", errors="ignore")
-                texts.append("".join(re.findall(r"<a:t[^>]*>(.*?)</a:t>", xml, re.S)))
+        texts = _ppt_texts(path)
     except Exception:
-        pass
+        texts = []
     return {"path": path, "key": key, "count": len(texts), "texts": texts}
 
 
-def _read_stamp() -> dict:
+def _collect_ppts() -> tuple[Path | None, list[Path]]:
+    """把候选目录里的 PPTX 分成「晚会主 PPT」与「附加彩蛋 PPT」。
+
+    主 PPT 按与主持稿关键词的匹配度选出，避免新放进来的节目 PPT 顶掉晚会主流程。
+    """
+    by_path = {}
+    for d in PPT_DIRS:
+        if not d.is_dir():
+            continue
+        for p in d.glob("*.pptx"):
+            if not p.name.startswith("~$"):
+                by_path.setdefault(str(p.resolve()), p)
+    candidates = list(by_path.values())
+    if not candidates:
+        return None, []
+    keywords = {kw for group in SECTION_KEYWORDS.values() for kw in group}
+
+    def score(p: Path):
+        try:
+            joined = "\n".join(_ppt_texts(p))
+            hits = sum(1 for kw in keywords if kw in joined)
+        except Exception:
+            hits = 0
+        return (hits, p.stat().st_mtime_ns)
+
+    main = max(candidates, key=score)
+    extras = sorted((p for p in candidates if p.resolve() != main.resolve()),
+                    key=lambda p: p.name)
+    return main, extras
+
+
+def _find_ppt() -> Path | None:
+    """晚会主 PPT（保持兼容旧调用名）。"""
+    return _collect_ppts()[0]
+
+
+def _ppt_info() -> dict:
+    """主 PPT 的路径、修改指纹、页数与各页文字（用于映射与缓存校验）。"""
+    return _ppt_info_for(_find_ppt())
+
+
+def _extra_ppt() -> Path | None:
+    """附加彩蛋 PPT：优先名称含「奶龙」的那份，否则取第一份。"""
+    extras = _collect_ppts()[1]
+    for p in extras:
+        if "奶龙" in p.name:
+            return p
+    return extras[0] if extras else None
+
+
+def _extra_info() -> dict:
+    """附加彩蛋 PPT 的信息。"""
+    return _ppt_info_for(_extra_ppt())
+
+
+def _read_stamp(stamp_file: Path = STAMP_FILE) -> dict:
     try:
         import json
-        return json.loads(STAMP_FILE.read_text(encoding="utf-8"))
+        return json.loads(stamp_file.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
@@ -198,50 +272,83 @@ def _read_stamp() -> dict:
 def _cache_ok(info: dict) -> bool:
     if not info["path"] or info["count"] <= 0:
         return False
-    stamp = _read_stamp()
+    stamp = _read_stamp(STAMP_FILE)
     if stamp.get("key") != info["key"] or int(stamp.get("count", 0)) != info["count"]:
         return False
     return all(_slide_file(i).is_file() for i in range(1, info["count"] + 1))
 
 
+def _extra_cache_ok(info: dict) -> bool:
+    if not info["path"] or info["count"] <= 0:
+        return True          # 没有附加 PPT 时视为无需导出
+    stamp = _read_stamp(EXTRA_STAMP_FILE)
+    if stamp.get("key") != info["key"] or int(stamp.get("count", 0)) != info["count"]:
+        return False
+    return all(_extra_slide_file(i).is_file() for i in range(1, info["count"] + 1))
+
+
+def _all_cache_ok(info: dict, extra: dict) -> bool:
+    return _cache_ok(info) and _extra_cache_ok(extra)
+
+
 def _clear_cache():
-    if not SLIDE_DIR.is_dir():
+    _clear_dir(SLIDE_DIR, "slide", STAMP_FILE)
+
+
+def _clear_extra_cache():
+    _clear_dir(EXTRA_SLIDE_DIR, "extra", EXTRA_STAMP_FILE)
+
+
+def _clear_dir(slide_dir: Path, prefix: str, stamp_file: Path):
+    if not slide_dir.is_dir():
         return
-    for pattern in ("slide*.png", "slide*.jpg"):
-        for p in SLIDE_DIR.glob(pattern):
+    for pattern in (f"{prefix}*.png", f"{prefix}*.jpg"):
+        for p in slide_dir.glob(pattern):
             try:
                 p.unlink()
             except OSError:
                 pass
     try:
-        STAMP_FILE.unlink()
+        stamp_file.unlink()
     except OSError:
         pass
 
 
 def _export_slides(info: dict) -> int:
     """导出全部幻灯片：先试 pywin32，再退回 PowerShell COM。"""
+    return _export_any(info, SLIDE_DIR, "slide", _slide_target,
+                       _clear_cache, STAMP_FILE)
+
+
+def _export_extra_slides(info: dict) -> int:
+    """导出附加彩蛋 PPT（奶龙双子星）到独立目录。"""
+    return _export_any(info, EXTRA_SLIDE_DIR, "extra", _extra_slide_target,
+                       _clear_extra_cache, EXTRA_STAMP_FILE)
+
+
+def _export_any(info: dict, slide_dir: Path, prefix: str, target_fn,
+                clear_fn, stamp_file: Path) -> int:
     errors = []
     try:
-        count = _export_with_com(info)
+        count = _export_with_com(info, slide_dir, prefix, target_fn, clear_fn)
     except Exception as exc:
         errors.append(f"pywin32：{exc}")
         try:
-            count = _export_with_powershell(info)
+            count = _export_with_powershell(info, slide_dir, prefix, target_fn, clear_fn)
         except Exception as exc2:
             errors.append(f"PowerShell：{exc2}")
             raise RuntimeError("无法导出幻灯片：" + "；".join(errors)) from exc2
     import json
-    STAMP_FILE.write_text(
+    stamp_file.write_text(
         json.dumps({"key": info["key"], "count": count}, ensure_ascii=False),
         encoding="utf-8")
     return count
 
 
-def _export_with_com(info: dict) -> int:
+def _export_with_com(info: dict, slide_dir: Path, prefix: str, target_fn, clear_fn) -> int:
     import win32com.client as wc   # 延迟导入：缺 pywin32 时走 PowerShell 兜底
-    _clear_cache()
-    SLIDE_DIR.mkdir(parents=True, exist_ok=True)
+    clear_fn()
+    slide_dir.mkdir(parents=True, exist_ok=True)
     app = wc.Dispatch("PowerPoint.Application")
     try:
         pres = app.Presentations.Open(str(info["path"].resolve()),
@@ -249,7 +356,7 @@ def _export_with_com(info: dict) -> int:
         try:
             count = int(pres.Slides.Count)
             for i in range(1, count + 1):
-                pres.Slides(i).Export(str(_slide_target(i).resolve()), "PNG",
+                pres.Slides(i).Export(str(target_fn(i).resolve()), "PNG",
                                       SLIDE_W, SLIDE_H)
         finally:
             pres.Close()
@@ -258,13 +365,14 @@ def _export_with_com(info: dict) -> int:
     return count
 
 
-def _export_with_powershell(info: dict) -> int:
+def _export_with_powershell(info: dict, slide_dir: Path, prefix: str,
+                            target_fn, clear_fn) -> int:
     """不依赖 pywin32：调 PowerShell 走 PowerPoint COM 导出（Windows 自带）。"""
     import subprocess
-    _clear_cache()
-    SLIDE_DIR.mkdir(parents=True, exist_ok=True)
+    clear_fn()
+    slide_dir.mkdir(parents=True, exist_ok=True)
     source = str(info["path"].resolve()).replace("'", "''")
-    target = str(SLIDE_DIR.resolve()).replace("'", "''")
+    target = str(slide_dir.resolve()).replace("'", "''")
     script = f"""$ErrorActionPreference = 'Stop'
 $app = New-Object -ComObject PowerPoint.Application
 try {{
@@ -272,7 +380,7 @@ try {{
   try {{
     $n = [int]$pres.Slides.Count
     for ($i = 1; $i -le $n; $i++) {{
-      $name = 'slide' + $i.ToString('00') + '.png'
+      $name = '{prefix}' + $i.ToString('00') + '.png'
       $pres.Slides($i).Export((Join-Path '{target}' $name), 'PNG', {SLIDE_W}, {SLIDE_H})
     }}
     Write-Output ('COUNT=' + $n)
@@ -362,6 +470,11 @@ def register(ctx):
             "start_function_show": lambda: bool(_WINDOW and _WINDOW.start_function_show()),
             "return_to_ppt": lambda: bool(_WINDOW and _WINDOW.return_to_ppt()),
             "replay_function": lambda: bool(_WINDOW and _WINDOW.replay_function()),
+            "open_nailong": lambda: bool(_WINDOW and _WINDOW.open_nailong()),
+            "return_from_nailong": lambda: bool(_WINDOW and _WINDOW.return_from_nailong()),
+            "set_extra_slide": lambda n: bool(_WINDOW and _WINDOW.set_extra_slide(n)),
+            "nailong_next": lambda: bool(_WINDOW and _WINDOW.nailong_next()),
+            "nailong_prev": lambda: bool(_WINDOW and _WINDOW.nailong_prev()),
             "is_open": lambda: bool(_WINDOW and _WINDOW.alive),
         })
 
@@ -402,6 +515,11 @@ class GalaBackground:
         self.function_bg = True
         self.bg_mode = "ppt"            # ppt | function
         self.ppt_info = _ppt_info()
+        self.extra_info = _extra_info()
+        cached_extra = _cached_extra_slides()
+        self.extra_count = max(self.extra_info["count"],
+                               max(cached_extra) if cached_extra else 0)
+        self.extra_no = 1
         self.slide_map = _build_slide_map(self.ppt_info["texts"],
                                           self.ppt_info["count"] or DEFAULT_SLIDE_COUNT)
         self.slide_count = max(self.ppt_info["count"], len(_cached_slides()),
@@ -410,6 +528,7 @@ class GalaBackground:
         self.sync_ppt = True            # PPT 跟随主持稿自动切换
         self.show_caption = False       # PPT 模式下默认不叠加提词，避免遮挡幻灯片
         self._func_slides = self._detect_func_slides()
+        self._nailong_slides = self._detect_nailong_slides()
         self._click_regions = []        # 画布上的可点击 UI 区域 [(x0,y0,x1,y1,action)]
         self._func_manual = False
         self._photo_cache = {}
@@ -480,8 +599,9 @@ class GalaBackground:
         """PPT 作为不透明背景；函数演示时透明叠加并置顶，保证按钮可见。"""
         if os.name != "nt" or not self.alive:
             return
+        opaque_slide = self.bg_mode in ("ppt", "extra")
         transparent = self.bg_mode == "function" or (
-            self.immersive and self.bg_mode != "ppt")
+            self.immersive and not opaque_slide)
         try:
             self.win.attributes("-transparentcolor", MAGIC if transparent else "")
             self.win.attributes("-topmost", True if (self.immersive or
@@ -489,7 +609,7 @@ class GalaBackground:
         except tk.TclError:
             pass
         self.canvas.configure(bg=(MAGIC if transparent else
-                                  (BG_WINDOW if self.bg_mode != "ppt" else "#000000")))
+                                  ("#000000" if opaque_slide else BG_WINDOW)))
 
     # ---------- 函数演示交互 ----------
     def _detect_func_slides(self) -> set:
@@ -501,6 +621,11 @@ class GalaBackground:
         if not found:
             found.add(self.slide_map.get(1, 4))
         return found
+
+    def _detect_nailong_slides(self) -> set:
+        """找出「节目六：唱歌（奶龙双子星）」对应的主 PPT 页（1 起）。"""
+        sec = self.slide_map.get(7)
+        return {sec} if sec and self.extra_count > 0 else set()
 
     def _on_canvas_click(self, event):
         for x0, y0, x1, y1, action in self._click_regions:
@@ -573,16 +698,60 @@ class GalaBackground:
         self.render()
         return self._started_func_bg
 
+    # ---------- 奶龙双子星彩蛋 PPT ----------
+    def open_nailong(self):
+        """从「节目六：唱歌」页点击进入附加彩蛋 PPT（奶龙双子星）。"""
+        if self.extra_count <= 0:
+            self._slide_error = "附加彩蛋 PPT 尚未准备好，请稍候或按 R 重载"
+            self.render()
+            return False
+        self.bg_mode = "extra"
+        self.extra_no = 1
+        self._slide_error = ""
+        self._apply_bg_transparency()
+        self._refresh_button_labels()
+        self.render()
+        return True
+
+    def return_from_nailong(self):
+        """退出彩蛋展示，返回主 PPT 当前页。"""
+        return self.return_to_ppt()
+
+    def set_extra_slide(self, n):
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            return False
+        if not (1 <= n <= self.extra_count):
+            return False
+        self.extra_no = n
+        self.render()
+        return True
+
+    def nailong_next(self):
+        if self.bg_mode != "extra":
+            return False
+        if self.extra_no >= self.extra_count:
+            return False
+        return self.set_extra_slide(self.extra_no + 1)
+
+    def nailong_prev(self):
+        if self.bg_mode != "extra":
+            return False
+        if self.extra_no <= 1:
+            return False
+        return self.set_extra_slide(self.extra_no - 1)
+
     # ---------- PPT 幻灯片 ----------
     def _ensure_slides(self, force=False):
         """缓存与当前 PPT 不一致（更新/改名/缺页）时自动重新导出。"""
         if self._rendering:
             return
         info = _ppt_info()
-        if force or not _cache_ok(info):
-            self.ppt_info = info
-        else:
-            self.ppt_info = info
+        extra = _extra_info()
+        self.ppt_info = info
+        self.extra_info = extra
+        if not (force or not _all_cache_ok(info, extra)):
             self._slide_error = ""
             return
         if not info["path"]:
@@ -593,9 +762,9 @@ class GalaBackground:
         self.render()
 
         def worker():
+            err = ""
             try:
                 _export_slides(info)
-                err = ""
             except Exception as exc:
                 ok = False
                 try:
@@ -603,6 +772,12 @@ class GalaBackground:
                 except Exception:
                     ok = False
                 err = "" if ok else f"导出幻灯片失败：{exc}"
+            if extra["path"]:
+                try:
+                    _export_extra_slides(extra)
+                except Exception as exc:
+                    # 彩蛋导出失败不影响主 PPT 展示，仅隐藏按钮
+                    _clear_extra_cache()
             if self.alive:
                 self.win.after(0, lambda: self._on_slides_ready(err))
 
@@ -617,13 +792,20 @@ class GalaBackground:
         self._rendering = False
         self._slide_error = err
         self.ppt_info = _ppt_info()
+        self.extra_info = _extra_info()
         cached = _cached_slides()
+        cached_extra = _cached_extra_slides()
+        self.extra_count = max(self.extra_info["count"],
+                               max(cached_extra) if cached_extra else 0)
+        if self.extra_no > self.extra_count:
+            self.extra_no = max(1, self.extra_count)
         self.slide_count = max(self.ppt_info["count"],
                                max(cached) if cached else 0,
                                DEFAULT_SLIDE_COUNT)
         self.slide_map = _build_slide_map(self.ppt_info["texts"],
                                           self.ppt_info["count"] or self.slide_count)
         self._func_slides = self._detect_func_slides()
+        self._nailong_slides = self._detect_nailong_slides()
         self._photo_cache.clear()
         self._sync_slide()
         if self.slide_no > self.slide_count:
@@ -645,6 +827,8 @@ class GalaBackground:
         return True
 
     def next_slide(self):
+        if self.bg_mode == "extra":
+            return self.nailong_next()
         if self.slide_no >= self.slide_count:
             return False
         self.sync_ppt = False
@@ -652,6 +836,8 @@ class GalaBackground:
         return self.set_slide(self.slide_no + 1)
 
     def prev_slide(self):
+        if self.bg_mode == "extra":
+            return self.nailong_prev()
         if self.slide_no <= 1:
             return False
         self.sync_ppt = False
@@ -689,16 +875,19 @@ class GalaBackground:
         mode = str(mode or "").lower()
         if mode == "function":
             return self.start_function_show()
+        if mode in ("nailong", "extra"):
+            return self.open_nailong()
         if mode in ("ppt", "none"):
             return self.return_to_ppt()
         return False
 
     def _slide_photo(self, w: int, h: int):
         """按当前画布大小缓存缩放后的 PPT 图片，避免动画重绘时反复解码。"""
-        path = _slide_file(self.slide_no)
+        path = (_extra_slide_file(self.extra_no) if self.bg_mode == "extra"
+                else _slide_file(self.slide_no))
         if not path.is_file():
             return None
-        key = (self.slide_no, w, h, path.stat().st_mtime_ns)
+        key = (str(path), w, h, path.stat().st_mtime_ns)
         if key in self._photo_cache:
             return self._photo_cache[key]
         try:
@@ -807,6 +996,8 @@ class GalaBackground:
 
     # ---------- 主持词导航 ----------
     def next_line(self):
+        if self.bg_mode == "extra":
+            return self.nailong_next()
         if self.index < len(self.lines) - 1:
             self.index += 1
             self._on_line_enter()
@@ -815,6 +1006,8 @@ class GalaBackground:
         return False
 
     def prev_line(self):
+        if self.bg_mode == "extra":
+            return self.nailong_prev()
         if self.index > 0:
             self.index -= 1
             self._sync_slide()
@@ -885,8 +1078,9 @@ class GalaBackground:
         if not self.alive or not hasattr(self, "btn_auto"):
             return
         self.btn_auto.config(text="⏸ 暂停自动" if self.autoplay else "⏯ 自动播放")
-        self.btn_mode.config(text="✨ 函数演示" if self.bg_mode == "ppt"
-                             else "🖼 返回PPT")
+        self.btn_mode.config(text=("✨ 函数演示" if self.bg_mode == "ppt"
+                                   else "🐉 奶龙彩蛋" if self.bg_mode == "extra"
+                                   else "🖼 返回PPT"))
         self.btn_sync.config(text="🔗 跟随稿✓" if self.sync_ppt else "🔗 手动翻页")
         self.btn_caption.config(text="🎭 提词✓" if self.show_caption else "🎭 提词")
 
@@ -997,7 +1191,7 @@ class GalaBackground:
                           fill=GOLD_SOFT)
             return
 
-        if self.bg_mode == "ppt":
+        if self.bg_mode in ("ppt", "extra"):
             photo = self._slide_photo(w, usable_h)
             if photo is not None:
                 c.create_image((w - photo.width()) // 2, (usable_h - photo.height()) // 2,
@@ -1006,6 +1200,31 @@ class GalaBackground:
                 c.create_text(w // 2, usable_h // 2,
                               text=self._slide_error or "正在准备 PPT 幻灯片…",
                               font=(FONT, self._pt(22 * scale), "bold"), fill=CREAM)
+            if self.bg_mode == "extra":
+                # 奶龙彩蛋展示：右上角「返回PPT / 上一页 / 下一页」与页码
+                bw, bh = int(190 * scale), int(60 * scale)
+                gap = int(16 * scale)
+                right = w - int(36 * scale)
+                top = int(24 * scale)
+                x1 = right
+                x0 = x1 - bw
+                self._draw_pill_button(c, x0, top, x1, top + bh,
+                                       "🖼 返回PPT", self.return_from_nailong, scale)
+                if self.extra_no > 1:
+                    x1 = x0 - gap
+                    x0 = x1 - int(150 * scale)
+                    self._draw_pill_button(c, x0, top, x1, top + bh,
+                                           "◀ 上一页", self.nailong_prev, scale)
+                if self.extra_no < self.extra_count:
+                    x1 = x0 - gap
+                    x0 = x1 - int(150 * scale)
+                    self._draw_pill_button(c, x0, top, x1, top + bh,
+                                           "下一页 ▶", self.nailong_next, scale)
+                c.create_text(right, top + bh + int(14 * scale),
+                              text=f"🐉 奶龙双子星  {self.extra_no} / {self.extra_count}",
+                              anchor="ne", font=(FONT, self._pt(13 * scale)),
+                              fill=GOLD_SOFT)
+                return
             # 函数绘图页：叠加一个可点击的「播放函数演示」入口
             if self.slide_no in self._func_slides:
                 bw, bh = int(320 * scale), int(80 * scale)
@@ -1016,6 +1235,16 @@ class GalaBackground:
                 self._draw_pill_button(c, bx0, by0, bx1, by1,
                                        "▶  点击播放函数演示", self.start_function_show,
                                        scale, sub="函数图象动画 · 播放一次后停留")
+            # 节目六（奶龙双子星唱歌）页：点击进入奶龙双子星彩蛋 PPT
+            elif self.slide_no in self._nailong_slides:
+                bw, bh = int(340 * scale), int(80 * scale)
+                bx1 = w - int(48 * scale)
+                bx0 = bx1 - bw
+                by1 = usable_h - int(38 * scale)
+                by0 = by1 - bh
+                self._draw_pill_button(c, bx0, by0, bx1, by1,
+                                       "🐉  点击播放奶龙双子星", self.open_nailong,
+                                       scale, sub=f"奶龙小课堂 · {self.extra_count} 页彩蛋")
             if self.show_caption:
                 self._draw_caption_overlay(c, w, usable_h, pad, scale, cur, compact=True)
             return
@@ -1130,7 +1359,8 @@ class GalaBackground:
         now = time.monotonic()
         if now - self._last_ppt_check >= 2.0:
             self._last_ppt_check = now
-            if _ppt_info()["key"] != self.ppt_info["key"]:
+            if (_ppt_info()["key"] != self.ppt_info["key"]
+                    or _extra_info()["key"] != self.extra_info["key"]):
                 self._ensure_slides(force=True)
         w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
         ctrl_h = self.ctrl_bar.winfo_height() if self.ctrl_bar.winfo_ismapped() else 0

@@ -9,6 +9,7 @@ import score_records as store
 from score_data import CHECK_BG, FONT, add_custom_reason, custom_reasons, reason_categories
 from ui import (BG_CELL, BG_MAIN, BG_PANEL, FG_ACCENT, FG_DANGER, FG_DIM,
                 FG_OK, FG_ON_PRIMARY, FG_TEXT)
+from ui_theme import center_window, fit_tree_columns
 
 
 class ScoreScoringMixin:
@@ -49,7 +50,7 @@ class ScoreScoringMixin:
             return
 
         gmap = store.student_group_map(groups, stu)
-        win = self._dialog("评价打分", 560, 620)
+        win = self._dialog("评价打分", 620, 720)
         self._score_win = win
         tk.Label(win, text="评价打分", font=(FONT, 14, "bold"),
                  bg=BG_MAIN, fg=FG_ACCENT).pack(pady=(14, 2))
@@ -87,7 +88,7 @@ class ScoreScoringMixin:
             pick_body = tk.Frame(win, bg=BG_PANEL,
                                  highlightbackground=BG_CELL, highlightthickness=1)
             pick_body.pack(fill=tk.BOTH, expand=True, padx=22, pady=(8, 6))
-            cv = tk.Canvas(pick_body, bg=BG_PANEL, height=120,
+            cv = tk.Canvas(pick_body, bg=BG_PANEL, height=240,
                            highlightthickness=0, bd=0)
             sb = ttk.Scrollbar(pick_body, orient="vertical", command=cv.yview)
             cv.configure(yscrollcommand=sb.set)
@@ -267,11 +268,10 @@ class ScoreScoringMixin:
         self._btn(row, "提交", submit, primary=True).pack(side=tk.LEFT, padx=6)
         self._btn(row, "取消", win.destroy).pack(side=tk.LEFT, padx=6)
         win.bind("<Return>", lambda e: submit())
-        # 按实际内容撑高：高 DPI 下字体变大也不会把底部按钮挤出窗口
+        # 按实际内容撑高：名单区随窗口一起放大，高 DPI 下按钮也不会被挤出窗口
         win.update_idletasks()
-        cur_h = win.winfo_height()
-        win.geometry(f"{max(560, win.winfo_reqwidth())}x"
-                     f"{max(cur_h, win.winfo_reqheight())}")
+        center_window(win, self.win, 620,
+                      max(600, min(820, win.winfo_reqheight())))
 
     def _revoke_record(self):
         if not self._can_write():
@@ -289,12 +289,14 @@ class ScoreScoringMixin:
         body.pack(fill=tk.BOTH, expand=True, padx=16, pady=10)
         tree = ttk.Treeview(body, columns=("time", "student", "group", "delta", "reason"),
                             show="headings", selectmode="browse")
-        for col, text, width in (("time", "时间", 150), ("student", "学生", 130),
-                                 ("group", "小组", 110), ("delta", "分值", 70),
-                                 ("reason", "理由", 220)):
+        for col, text in (("time", "时间"), ("student", "学生"), ("group", "小组"),
+                          ("delta", "分值"), ("reason", "理由")):
             tree.heading(col, text=text)
-            tree.column(col, width=width, anchor="w" if col in ("student", "group", "reason")
+            tree.column(col, width=120, anchor="w" if col in ("student", "group", "reason")
                         else "center")
+        # 列宽随窗口宽度按比例分配：名字/理由再长也不会被固定宽度截断
+        fit_tree_columns(tree, (("time", 150), ("student", 150), ("group", 110),
+                                ("delta", 70), ("reason", 240)))
         sb = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
         tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)

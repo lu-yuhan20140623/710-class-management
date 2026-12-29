@@ -24,6 +24,7 @@ from ui import (BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
                 BTN_PRIMARY_HOVER,
                 FG_TEXT, FG_DIM, FG_ACCENT, FG_DANGER, FG_WARN, FG_OK,
                 FG_ON_PRIMARY, fit_geometry, dpi_scale)
+from ui_theme import fit_tree_columns
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).parent.resolve()
@@ -730,10 +731,12 @@ class DutyAdminWindow:
                   foreground=[("active", FG_ACCENT)])
         self.tree = ttk.Treeview(body, columns=cols, show="headings", height=9,
                                  style="Duty.Treeview")
-        for col, text, width in (("name", "姓名", 120), ("role", "职务", 160),
-                                 ("kind", "类型", 120), ("key", "密钥", 110)):
+        for col, text in (("name", "姓名"), ("role", "职务"),
+                          ("kind", "类型"), ("key", "密钥")):
             self.tree.heading(col, text=text)
-            self.tree.column(col, width=width, anchor="center")
+            self.tree.column(col, width=120, anchor="center")
+        fit_tree_columns(self.tree, (("name", 120), ("role", 160),
+                                     ("kind", 120), ("key", 120)))
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         sb = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
         sb.pack(side=tk.RIGHT, fill=tk.Y)

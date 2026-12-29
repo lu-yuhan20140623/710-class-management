@@ -563,6 +563,11 @@ def run(role: str = "teacher"):
     root = tk.Tk()
     enable_high_dpi(root)          # 按实际 DPI 调整字体缩放
     _apply_ttk_theme(root)
+    try:
+        import touch_scroll
+        touch_scroll.install_global(root)  # 触摸屏：所有可滚动区域支持按住拖动滚动
+    except Exception:
+        pass
     root.withdraw()                # 弹窗期间不显示空白主窗
 
     if role == "teacher":

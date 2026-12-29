@@ -53,90 +53,91 @@ SPACING = {
     "divider": 1,
 }
 
-# ========== 浅色 / 深色 Token（护眼柔和：低饱和莫兰迪 + 暖白底 + 柔和对比） ==========
+# ========== 浅色 / 深色 Token（明亮清新的教学风：干净蓝白底 + 明快色彩 + 柔和对比） ==========
+# 保留大圆角、极淡描边、柔和阴影等「不刺眼」处理，但配色明快有活力，避免灰蒙蒙的沉闷感。
 LIGHT = {
-    "bg_window": "#F4F3EF",       # 暖白底，替代冷白/纯白，长时间观看不刺眼
-    "bg_panel": "#FCFBF8",        # 柔和卡片白
-    "bg_cell": "#ECEAE4",         # 柔灰次级块
-    "bg_hover": "#E2E0D8",
-    "border": "#E6E3DB",          # 极淡暖灰描边
-    "text_primary": "#444753",    # 柔和深灰，非纯黑
-    "text_secondary": "#838793",
-    "text_muted": "#A9ACB6",
-    "text_on_accent": "#FCFBF8",
-    "accent": "#6E8FBE",          # 柔和雾蓝，替代高饱和亮蓝
-    "accent_soft": "#E6EDF6",
-    "success": "#619B79",         # 柔和鼠尾草绿
-    "success_soft": "#E4F0E8",
-    "warn": "#C08B58",            # 柔和陶土橙
-    "warn_soft": "#F6EDE0",
-    "danger": "#C4706C",          # 柔和砖红
-    "danger_soft": "#F7E9E7",
-    "countdown_bg_top": "#5A6C88",     # 柔和雾蓝渐变，替代深蓝黑大色块
-    "countdown_bg_bottom": "#6C7E9B",
-    "countdown_text": "#FAF9F5",
-    "countdown_text_dim": "#CFD7E4",
-    "progress_from": "#93B4D8",
-    "progress_to": "#8CC9AE",
-    "progress_track": "#6E7E9B",
-    "shadow": "#C8C5BC",          # 更淡更暖的阴影
-    "traffic_red": "#E88982",
-    "traffic_yellow": "#E8C27A",
-    "traffic_green": "#8BC49B",
+    "bg_window": "#F3F7FD",       # 清透浅蓝白底，干净明亮
+    "bg_panel": "#FFFFFF",        # 洁净卡片白
+    "bg_cell": "#E8F0FB",         # 淡蓝次级块
+    "bg_hover": "#D9E6F8",
+    "border": "#D8E3F2",          # 极淡蓝灰描边
+    "text_primary": "#2C3A52",    # 清晰深蓝灰，非纯黑
+    "text_secondary": "#5E6E88",
+    "text_muted": "#94A2B8",
+    "text_on_accent": "#FFFFFF",
+    "accent": "#3F82E8",          # 明快湖蓝，教学感与活力兼具
+    "accent_soft": "#E2EDFF",
+    "success": "#22A96E",         # 明快翠绿
+    "success_soft": "#DDF6EA",
+    "warn": "#EE9A2E",            # 温暖琥珀橙
+    "warn_soft": "#FFF0D8",
+    "danger": "#EB5F62",          # 明快珊瑚红
+    "danger_soft": "#FDE7E8",
+    "countdown_bg_top": "#3D73CE",     # 清亮蓝渐变，替代灰暗色块
+    "countdown_bg_bottom": "#6096E8",
+    "countdown_text": "#FFFFFF",
+    "countdown_text_dim": "#DCE9FF",
+    "progress_from": "#62A6F5",
+    "progress_to": "#3ACB96",
+    "progress_track": "#A6C4EE",
+    "shadow": "#9DB4D4",          # 淡蓝柔阴影
+    "traffic_red": "#F2777A",
+    "traffic_yellow": "#F5C05A",
+    "traffic_green": "#52C88B",
 }
 
 DARK = {
-    "bg_window": "#24262E",       # 柔和深灰蓝，非纯黑
-    "bg_panel": "#2D303A",
-    "bg_cell": "#363A46",
-    "bg_hover": "#414654",
-    "border": "#3F4350",
-    "text_primary": "#E3E3E9",    # 柔白，非纯白
-    "text_secondary": "#A1A4B0",
-    "text_muted": "#7B7E8B",
-    "text_on_accent": "#24262E",
-    "accent": "#8EACD6",          # 柔和雾蓝
-    "accent_soft": "#34435D",
-    "success": "#7AB795",
-    "success_soft": "#2C4439",
-    "warn": "#D2A06E",
-    "warn_soft": "#4A3A2C",
-    "danger": "#D58B87",
-    "danger_soft": "#4A2E2E",
-    "countdown_bg_top": "#2E3A50",     # 柔化深色渐变
-    "countdown_bg_bottom": "#3A4863",
-    "countdown_text": "#EFEEE9",
-    "countdown_text_dim": "#B1BBCE",
-    "progress_from": "#8EACD6",
-    "progress_to": "#82C3A8",
-    "progress_track": "#3F4C66",
-    "shadow": "#111216",
-    "traffic_red": "#E88982",
-    "traffic_yellow": "#E8C27A",
-    "traffic_green": "#8BC49B",
+    "bg_window": "#1D2638",       # 深蓝灰，带蓝调不死黑
+    "bg_panel": "#263249",
+    "bg_cell": "#31405B",
+    "bg_hover": "#3C4D6B",
+    "border": "#3A4A66",
+    "text_primary": "#EEF3FB",    # 柔白，非纯白
+    "text_secondary": "#AEBBD2",
+    "text_muted": "#7F8FA9",
+    "text_on_accent": "#FFFFFF",
+    "accent": "#5B95F0",          # 明快亮蓝
+    "accent_soft": "#2A4168",
+    "success": "#38C98C",
+    "success_soft": "#214A3D",
+    "warn": "#F3AC4A",
+    "warn_soft": "#4D3A22",
+    "danger": "#F26F72",
+    "danger_soft": "#4E2B2E",
+    "countdown_bg_top": "#2C58AC",     # 清亮深蓝渐变
+    "countdown_bg_bottom": "#3C72C6",
+    "countdown_text": "#FFFFFF",
+    "countdown_text_dim": "#CCDEFF",
+    "progress_from": "#5B95F0",
+    "progress_to": "#38C98C",
+    "progress_track": "#3A5280",
+    "shadow": "#0B101A",
+    "traffic_red": "#F2777A",
+    "traffic_yellow": "#F5C05A",
+    "traffic_green": "#52C88B",
 }
 
-# 科目色板：低饱和莫兰迪，浅底柔字（护眼、密集排布也不刺眼）
+# 科目色板：明快区分度高的浅底柔字（色相鲜明、不刺眼，密集排布也清晰易辨）
 # 格式：科目 -> (浅底, 浅字, 深底, 深字)
 SUBJECTS = {
-    "语文": ("#EFEAF3", "#8A76A6", "#3A3248", "#C7B4DC"),
-    "数学": ("#E8EEF6", "#607FB0", "#2F3B50", "#A2BCE0"),
-    "英语": ("#E7F1E9", "#5C9070", "#2C4335", "#96C9A8"),
-    "生物": ("#EDF2E3", "#7A985A", "#37452C", "#B5CE8B"),
-    "地理": ("#E4F0EF", "#5A928D", "#2B4442", "#96CBC5"),
-    "历史": ("#F6ECE0", "#AE8356", "#47382A", "#DCB689"),
-    "体育": ("#F6E8E3", "#B57864", "#48312B", "#DFA793"),
-    "美术": ("#F3E8EE", "#A46E8A", "#44303C", "#D4A2BC"),
-    "音乐": ("#F3E8EE", "#A46E8A", "#44303C", "#D4A2BC"),
-    "道法": ("#E4F0EF", "#5A928D", "#2B4442", "#96CBC5"),
-    "信息": ("#E8EEF6", "#607FB0", "#2F3B50", "#A2BCE0"),
-    "物理": ("#E7EEF6", "#5D83AE", "#2D3B50", "#9BBBE0"),
-    "化学": ("#F0E9F4", "#8B73A6", "#3A3048", "#C3AEDC"),
-    "班会": ("#ECEAE4", "#7A7E8A", "#363A46", "#B9BDC8"),
-    "选修课": ("#ECEAE4", "#7A7E8A", "#363A46", "#B9BDC8"),
-    "劳动": ("#EDF2E3", "#7A985A", "#37452C", "#B5CE8B"),
+    "语文": ("#F1E9FB", "#8A56C6", "#3D2C52", "#D8B9F5"),
+    "数学": ("#E1ECFF", "#2F6ED8", "#1E3352", "#9AC2FF"),
+    "英语": ("#DDF5E8", "#1FA067", "#1B4032", "#8AE1B8"),
+    "生物": ("#E8F6D9", "#5AA82A", "#2C4420", "#B8E58A"),
+    "地理": ("#DAF4F0", "#149C90", "#184442", "#88DED5"),
+    "历史": ("#FFEFD9", "#D78026", "#4C3620", "#F5C686"),
+    "体育": ("#FFE7E0", "#E25F40", "#4C2B22", "#F7AD97"),
+    "美术": ("#FCE5EF", "#CC498C", "#4A283C", "#F5A4CD"),
+    "音乐": ("#FCE5EF", "#CC498C", "#4A283C", "#F5A4CD"),
+    "道法": ("#DAF4F0", "#149C90", "#184442", "#88DED5"),
+    "信息": ("#E1ECFF", "#2F6ED8", "#1E3352", "#9AC2FF"),
+    "物理": ("#DFEBFF", "#2876DC", "#1E3454", "#9CC4FF"),
+    "化学": ("#ECE4FC", "#7850CE", "#322952", "#C6ACF5"),
+    "班会": ("#E8F0FC", "#4470AE", "#283850", "#A8C6F0"),
+    "选修课": ("#E8F0FC", "#4470AE", "#283850", "#A8C6F0"),
+    "劳动": ("#E8F6D9", "#5AA82A", "#2C4420", "#B8E58A"),
 }
-SUBJECT_NEUTRAL = ("#ECEAE4", "#5A5E6B", "#363A46", "#D2D4DC")
+SUBJECT_NEUTRAL = ("#E8F0FC", "#4A668E", "#283850", "#B8CCE8")
 
 
 class Theme:
@@ -273,6 +274,33 @@ def squircle_polygon(x0, y0, x1, y1, r, steps=24, exponent=SQUIRCLE_EXP):
 
 # 兼容旧调用名：所有圆角绘制统一走连续曲率算法
 rounded_polygon = squircle_polygon
+
+
+def top_round_polygon(x0, y0, x1, y1, r, steps=24, exponent=SQUIRCLE_EXP):
+    """「半个圆角矩形」：顶部两角为连续曲率圆角、底部两角为直角（Tab 标签形状）。
+
+    与 squircle_polygon 共用同一超椭圆公式与指数，保证弧率逐渐增加、风格一致。
+    """
+    x0, y0, x1, y1 = float(x0), float(y0), float(x1), float(y1)
+    r = max(0.0, min(float(r), (x1 - x0) / 2, (y1 - y0)))
+    if r <= 0:
+        return [x0, y0, x1, y0, x1, y1, x0, y1]
+    p = 2.0 / exponent
+    pts = [x0, y1, x0, y0 + r]
+    # 左上：左边缘 → 顶边缘
+    cx, cy = x0 + r, y0 + r
+    for i in range(steps + 1):
+        a = (math.pi / 2) * i / steps
+        pts.extend((cx - r * (abs(math.cos(a)) ** p),
+                    cy - r * (abs(math.sin(a)) ** p)))
+    # 右上：顶边缘 → 右边缘
+    cx, cy = x1 - r, y0 + r
+    for i in range(steps + 1):
+        a = (math.pi / 2) * (1 - i / steps)
+        pts.extend((cx + r * (abs(math.cos(a)) ** p),
+                    cy - r * (abs(math.sin(a)) ** p)))
+    pts.extend((x1, y1))
+    return pts
 
 
 def squircle_inset(d: float, r: float, exponent=SQUIRCLE_EXP) -> float:

@@ -1298,6 +1298,13 @@ _manager: PluginManager | None = None
 
 def init(app=None, backend=None, ball=None, plugin_dir=None) -> PluginManager:
     global _manager
+    # 插件框架是所有插件窗口的统一入口：确保宿主进程（主程序 / 悬浮球进程等）
+    # 都装上触摸拖动滚动，插件 Toplevel 内的列表/文本/画布自动生效。
+    try:
+        import touch_scroll
+        touch_scroll.install_global(app)
+    except Exception:
+        pass
     if _manager is None:
         _manager = PluginManager(app=app, backend=backend, ball=ball,
                                  plugin_dir=plugin_dir)

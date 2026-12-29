@@ -521,11 +521,12 @@ def maybe_show_boot_report(parent) -> bool:
             for cls in list(dict.fromkeys(list(groups) + list(students))):
                 for gname, _count, total in store.points_group_rows(students, groups, cls):
                     agg[gname] = agg.get(gname, 0) + int(total)
-            points_rows = sorted(agg.items(), key=lambda x: -x[1])[:5]
+            # 不截断条数：卡片按实际高度决定显示多少行，组多也能看全
+            points_rows = sorted(agg.items(), key=lambda x: -x[1])
 
         # 卫生扣分（前一工作日）
         hygiene_rows = [(gname, total) for _cls, gname, total, _count
-                        in _report_items(day)[:5]]
+                        in _report_items(day)]
 
         def render_report():
             draw_report_canvas(canvas, theme, k, points_rows, hygiene_rows)
@@ -670,17 +671,19 @@ class HygieneWindow:
         for gname, total, count in totals:
             row = tk.Frame(self.inner, bg=BG_CELL, cursor="hand2")
             row.pack(fill=tk.X, padx=10, pady=4)
+            # 用 grid + 权重：组名再长也只占自己的列，不会把右侧分数挤出窗口
+            row.grid_columnconfigure(0, weight=1)
             name_label = tk.Label(row, text=gname, font=(FONT, 12), bg=BG_CELL,
                                   fg=FG_TEXT, anchor="w", cursor="hand2")
-            name_label.pack(side=tk.LEFT, padx=14, pady=10)
+            name_label.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=10)
             count_label = tk.Label(row, text=f"{count} 条 · 点击查看组员",
                                    font=(FONT, 9), bg=BG_CELL, fg=FG_DIM,
                                    cursor="hand2")
-            count_label.pack(side=tk.LEFT, pady=10)
+            count_label.grid(row=0, column=1, sticky="w", pady=10)
             score_label = tk.Label(row, text=f"-{total} 分" if total else "0 分",
                                    font=(FONT, 12, "bold"), bg=BG_CELL,
                                    fg=FG_DANGER if total else FG_DIM, cursor="hand2")
-            score_label.pack(side=tk.RIGHT, padx=14, pady=10)
+            score_label.grid(row=0, column=2, sticky="e", padx=14, pady=10)
             for widget in (row, name_label, count_label, score_label):
                 widget.bind("<Button-1>",
                             lambda e, g=gname: self._open_member_detail(g))

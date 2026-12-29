@@ -70,10 +70,19 @@ class ScoreStudentsMixin:
         win.configure(bg=BG_MAIN)
         win.transient(self.win)
         win.grab_set()
-        win.resizable(False, False)
+        # 允许自由缩放：内容多/名字长时用户可以把窗口拉大，不会被固定尺寸裁掉
+        win.resizable(True, True)
+
+        def place():
+            if not win.winfo_exists():
+                return
+            center_window(win, self.win, w, h)
+            try:
+                win.minsize(int(w * 0.72), int(h * 0.66))
+            except tk.TclError:
+                pass
         # 内容由调用方添加，等布局完成后再按实际需要居中
-        win.after_idle(
-            lambda: center_window(win, self.win, w, h) if win.winfo_exists() else None)
+        win.after_idle(place)
         return win
 
     def _entry(self, parent, width=18):

@@ -107,6 +107,27 @@ def fit_geometry(root, width, height, min_width=0, min_height=0):
     root.minsize(mw, mh)
 
 
+def fit_tree_columns(tree, spec, min_width: int = 48):
+    """让表格列宽随控件宽度按比例分配，避免固定列宽把长名字/长理由截断。
+
+    spec = [(列名, 相对宽度), ...]；窗口缩放时自动重算，最小宽度由 min_width 兜住。
+    """
+    ratios = [(col, max(1.0, float(w))) for col, w in spec]
+    total = sum(w for _, w in ratios) or 1.0
+
+    def apply(_event=None):
+        try:
+            avail = max(len(ratios) * min_width, tree.winfo_width() - 4)
+        except tk.TclError:
+            return
+        for col, w in ratios:
+            tree.column(col, width=max(min_width, int(avail * w / total)), stretch=True)
+
+    tree.bind("<Configure>", apply, add="+")
+    apply()
+    return apply
+
+
 def make_free_window(win, maximize: bool = True):
     """把窗口改为自由窗口（可拖动缩放），默认最大化。"""
     try:
@@ -160,15 +181,8 @@ def _apply_ttk_theme(root):
         style.theme_use("clam")
     except tk.TclError:
         pass
-    style.configure("TNotebook", background=BG_MAIN, borderwidth=0, tabmargins=(6, 4, 0, 0))
-    style.configure("TNotebook.Tab",
-                    background=BG_CELL, foreground=FG_DIM,
-                    padding=(14, 7), relief="flat", borderwidth=1,
-                    lightcolor=BORDER, bordercolor=BORDER, darkcolor=BORDER,
-                    font=("Microsoft YaHei UI", 10))
-    style.map("TNotebook.Tab",
-              background=[("selected", BG_PANEL), ("active", BG_CELL_ALT)],
-              foreground=[("selected", FG_ACCENT)])
+    # Tab 标签：半个圆角矩形（顶部连续曲率圆角、底部直角），所有 Notebook 共用
+    _round.apply_rounded_tabs(style, root, _THEME)
     # 表格行高按实际字体高度算，高分屏下文字不会被上下裁掉
     try:
         _line = tkfont.Font(root=root, family="Microsoft YaHei UI",
