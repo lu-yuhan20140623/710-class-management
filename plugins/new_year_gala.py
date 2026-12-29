@@ -11,6 +11,9 @@
   并提供「返回PPT」「重新播放」两个按钮
 - 目录中的附加 PPT（如「奶龙双子星.pptx」）不会顶替晚会主 PPT，而是单独缓存；
   在「节目六：唱歌」页出现「点击播放奶龙双子星」按钮，点击进入 10 页彩蛋展示（可翻页/返回PPT）
+- 彩蛋页带视频时右上角出现「▶ 播放视频」，用系统播放器打开（PPT 里的超链接视频在静态展示下点不了）；
+  视频按名字在 插件包 videos/、程序目录「元旦插件\\videos」、各盘符「元旦插件\\videos」查找，
+  找不到时自动从彩蛋 PPT 内嵌视频解压到 plugins_data 缓存
 - 空格 / 方向键翻句，PageUp / PageDown 翻 PPT，A 自动播放，P 函数演示，
   T 提词叠加，R 重载 PPT，F 沉浸/窗口，Esc 退出（退出时一并关闭函数背景）
 - 通过主程序提供的 ctx.plugins 互调桥调用「函数绘图」插件的沉浸模式
@@ -29,7 +32,7 @@ from pathlib import Path
 PLUGIN = {
     "id": "new_year_gala",
     "name": "元旦晚会背景",
-    "version": "1.6.0",
+    "version": "1.6.1",
     "api_version": 1,
     "description": "全屏展示元旦晚会 PPT 与主持稿提词，函数演示页可点击跳转函数绘图沉浸动画并返回",
     "author": "710",
@@ -89,6 +92,9 @@ STAMP_FILE = SLIDE_DIR / "cache.json"
 EXTRA_SLIDE_DIR = APP_ROOT / "plugins_data" / "new_year_gala" / "slides_extra"
 EXTRA_STAMP_FILE = EXTRA_SLIDE_DIR / "cache.json"
 BUNDLED_SLIDE_DIR = PLUGIN_HOME / "slides"   # 包内预渲染幻灯片，无 PowerPoint 时兜底
+BUNDLED_EXTRA_DIR = PLUGIN_HOME / "slides_extra"   # 包内预渲染的奶龙彩蛋幻灯片
+VIDEO_DIR_NAME = "videos"                    # 彩蛋视频目录（插件包内 / 主程序目录 / U 盘）
+VIDEO_CACHE_DIR = APP_ROOT / "plugins_data" / "new_year_gala" / "videos"
 SLIDE_W, SLIDE_H = 2560, 1440   # 高分辨率导出，适配高分屏全屏铺满
 DEFAULT_SLIDE_COUNT = 17
 
@@ -165,8 +171,12 @@ def _extra_slide_target(index: int) -> Path:
 
 
 def _extra_slide_file(index: int) -> Path:
+    """读取彩蛋幻灯片：优先导出/缓存 PNG，其次包内兜底的 JPEG。"""
     png = _extra_slide_target(index)
-    return png if png.is_file() else png
+    if png.is_file():
+        return png
+    jpg = EXTRA_SLIDE_DIR / f"extra{index:02d}.jpg"
+    return jpg if jpg.is_file() else png
 
 
 def _cached_extra_slides() -> list[int]:
@@ -256,9 +266,24 @@ def _extra_ppt() -> Path | None:
     return extras[0] if extras else None
 
 
+def _bundled_extra_files() -> list:
+    """插件包内自带的彩蛋幻灯片（无 PPT 时也能展示奶龙彩蛋）。"""
+    if not BUNDLED_EXTRA_DIR.is_dir():
+        return []
+    return sorted(p for p in BUNDLED_EXTRA_DIR.iterdir()
+                  if p.suffix.lower() in (".png", ".jpg") and p.stem[5:].isdigit())
+
+
 def _extra_info() -> dict:
-    """附加彩蛋 PPT 的信息。"""
-    return _ppt_info_for(_extra_ppt())
+    """附加彩蛋 PPT 的信息；没有 PPT 但包内有彩蛋幻灯片时用内置缓存。"""
+    path = _extra_ppt()
+    if path is not None:
+        return _ppt_info_for(path)
+    files = _bundled_extra_files()
+    if files:
+        return {"path": None, "key": f"bundled|{len(files)}",
+                "count": len(files), "texts": []}
+    return _ppt_info_for(None)
 
 
 def _read_stamp(stamp_file: Path = STAMP_FILE) -> dict:
@@ -279,8 +304,8 @@ def _cache_ok(info: dict) -> bool:
 
 
 def _extra_cache_ok(info: dict) -> bool:
-    if not info["path"] or info["count"] <= 0:
-        return True          # 没有附加 PPT 时视为无需导出
+    if info["count"] <= 0:
+        return True          # 没有附加 PPT / 内置彩蛋时视为无需导出
     stamp = _read_stamp(EXTRA_STAMP_FILE)
     if stamp.get("key") != info["key"] or int(stamp.get("count", 0)) != info["count"]:
         return False
@@ -418,6 +443,151 @@ def _use_bundled_slides(info: dict) -> int:
     return len(files)
 
 
+def _use_bundled_extra_slides(info: dict) -> int:
+    """没有 PowerPoint / pywin32 时，用插件包内预渲染的彩蛋幻灯片充当缓存。"""
+    import json
+    import shutil
+    files = _bundled_extra_files()
+    if not files:
+        return 0
+    _clear_extra_cache()
+    EXTRA_SLIDE_DIR.mkdir(parents=True, exist_ok=True)
+    for p in files:
+        shutil.copy2(p, EXTRA_SLIDE_DIR / p.name)
+    EXTRA_STAMP_FILE.write_text(
+        json.dumps({"key": info["key"], "count": len(files)}, ensure_ascii=False),
+        encoding="utf-8")
+    return len(files)
+
+
+# ---------- 彩蛋视频（PPT 里的超链接视频在静态展示下无法播放，改为用系统播放器打开） ----------
+_VIDEO_DIRS_CACHE = None
+
+
+def _video_dirs() -> list:
+    """视频查找目录：插件包内、主程序目录「元旦插件\\videos」、插件数据目录、各盘符（含 U 盘）。"""
+    global _VIDEO_DIRS_CACHE
+    if _VIDEO_DIRS_CACHE is None:
+        dirs = [PLUGIN_HOME / VIDEO_DIR_NAME,
+                APP_ROOT / PPT_DIR_NAME / VIDEO_DIR_NAME,
+                APP_ROOT / PPT_DIR_NAME / "视频",
+                VIDEO_CACHE_DIR]
+        for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
+            root = Path(f"{letter}:/")
+            try:
+                if not root.exists():
+                    continue
+            except OSError:
+                continue
+            dirs.append(root / PPT_DIR_NAME / VIDEO_DIR_NAME)
+            dirs.append(root / PPT_DIR_NAME / "视频")
+        _VIDEO_DIRS_CACHE = dirs
+    return _VIDEO_DIRS_CACHE
+
+
+def _nailong_video_names() -> dict:
+    """彩蛋 PPT 每页对应的视频文件名：解析 PPTX 关系表，拿不到时按 pageN/mediaN 约定。"""
+    import re
+    import zipfile
+    path = _extra_ppt()
+    mapping = {}
+    if path is None:
+        return mapping
+    try:
+        with zipfile.ZipFile(path) as zf:
+            for name in zf.namelist():
+                hit = re.fullmatch(r"ppt/slides/_rels/slide(\d+)\.xml\.rels", name)
+                if not hit:
+                    continue
+                page = int(hit.group(1))
+                text = zf.read(name).decode("utf-8", "ignore")
+                for rel in re.findall(r"<Relationship[^>]*>", text):
+                    if 'relationships/video"' not in rel:
+                        continue
+                    target = re.search(r'Target="\.\./media/([^"]+)"', rel)
+                    if target:
+                        mapping[page] = target.group(1)
+    except Exception:
+        return {}
+    return mapping
+
+
+def _find_video_file(names: list) -> Path | None:
+    for name in names:
+        for folder in _video_dirs():
+            candidate = folder / name
+            try:
+                if candidate.is_file():
+                    return candidate
+            except OSError:
+                continue
+    return None
+
+
+def _extract_embedded_video(name: str) -> Path | None:
+    """把彩蛋 PPT 内嵌的视频解压到缓存目录，供系统播放器打开。"""
+    import zipfile
+    path = _extra_ppt()
+    if path is None:
+        return None
+    target = VIDEO_CACHE_DIR / name
+    if target.is_file():
+        return target
+    try:
+        with zipfile.ZipFile(path) as zf:
+            data = zf.read(f"ppt/media/{name}")
+        VIDEO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return target
+    except Exception:
+        return None
+
+
+def _has_embedded_video(name: str) -> bool:
+    """彩蛋 PPT 里是否内嵌了这个视频（判断按钮是否显示，避免提前解压几十 MB）。"""
+    import zipfile
+    path = _extra_ppt()
+    if path is None:
+        return False
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return f"ppt/media/{name}" in zf.namelist()
+    except Exception:
+        return False
+
+
+def _nailong_video_names_for(page: int) -> list:
+    """第 page 页视频的候选文件名（PPT 关系表优先，其次命名约定）。"""
+    names = []
+    known = _nailong_video_names().get(page)
+    if known:
+        names.append(known)
+    names += [f"page{page}.mp4", f"media{page}.mp4", f"奶龙{page}.mp4", f"nailong{page}.mp4"]
+    return names
+
+
+def _nailong_video_path(page: int) -> Path | None:
+    """已存在的视频文件（本地目录 / U 盘），不触发解压。"""
+    return _find_video_file(_nailong_video_names_for(page))
+
+
+def _nailong_video_available(page: int) -> bool:
+    """当前页是否有可用视频（外部文件或 PPT 内嵌）。"""
+    if _nailong_video_path(page) is not None:
+        return True
+    known = _nailong_video_names().get(page)
+    return bool(known) and _has_embedded_video(known)
+
+
+def _nailong_video_file(page: int) -> Path | None:
+    """第 page 页彩蛋幻灯片对应的视频文件（本地目录 / U 盘 / PPT 内嵌解压）。"""
+    found = _nailong_video_path(page)
+    if found is not None:
+        return found
+    known = _nailong_video_names().get(page)
+    return _extract_embedded_video(known or f"media{page}.mp4")
+
+
 def _build_slide_map(texts: list[str], count: int) -> dict:
     """按 PPT 实际内容把主持稿章节映射到页码（单调递增，容忍增删页/改名）。"""
     mapping = {}
@@ -532,6 +702,7 @@ class GalaBackground:
         self._click_regions = []        # 画布上的可点击 UI 区域 [(x0,y0,x1,y1,action)]
         self._func_manual = False
         self._photo_cache = {}
+        self._video_cache = {}
         self._rendering = False
         self._slide_error = ""
         self.alive = True
@@ -742,6 +913,33 @@ class GalaBackground:
             return False
         return self.set_extra_slide(self.extra_no - 1)
 
+    def _nailong_video(self, page: int):
+        """当前彩蛋页对应的视频（结果缓存，按 R 重载后重新查找）。"""
+        if page not in self._video_cache:
+            self._video_cache[page] = _nailong_video_file(page)
+        return self._video_cache[page]
+
+    def play_nailong_video(self):
+        """播放当前彩蛋页的视频（PPT 超链接在静态展示下点不了，改由系统播放器打开）。"""
+        path = self._nailong_video(self.extra_no)
+        if path is None:
+            self._slide_error = (f"未找到第 {self.extra_no} 页视频：请放到 "
+                                 f"「{PPT_DIR_NAME}\\{VIDEO_DIR_NAME}」或 U 盘同名目录")
+            self.render()
+            return False
+        self._slide_error = ""
+        try:
+            # 取消置顶，避免系统播放器被全屏浮层压住
+            self.win.attributes("-topmost", False)
+        except tk.TclError:
+            pass
+        try:
+            os.startfile(str(path))
+        except OSError as exc:
+            self._slide_error = f"打开视频失败：{exc}"
+        self.render()
+        return True
+
     # ---------- PPT 幻灯片 ----------
     def _ensure_slides(self, force=False):
         """缓存与当前 PPT 不一致（更新/改名/缺页）时自动重新导出。"""
@@ -775,8 +973,18 @@ class GalaBackground:
             if extra["path"]:
                 try:
                     _export_extra_slides(extra)
-                except Exception as exc:
-                    # 彩蛋导出失败不影响主 PPT 展示，仅隐藏按钮
+                except Exception:
+                    # 导出失败：优先用包内彩蛋幻灯片，仍没有才隐藏按钮
+                    try:
+                        if not _use_bundled_extra_slides(extra):
+                            _clear_extra_cache()
+                    except Exception:
+                        _clear_extra_cache()
+            elif extra["count"] > 0:
+                # 没有彩蛋 PPT，只有包内预渲染的彩蛋幻灯片
+                try:
+                    _use_bundled_extra_slides(extra)
+                except Exception:
                     _clear_extra_cache()
             if self.alive:
                 self.win.after(0, lambda: self._on_slides_ready(err))
@@ -807,6 +1015,7 @@ class GalaBackground:
         self._func_slides = self._detect_func_slides()
         self._nailong_slides = self._detect_nailong_slides()
         self._photo_cache.clear()
+        self._video_cache.clear()
         self._sync_slide()
         if self.slide_no > self.slide_count:
             self.slide_no = self.slide_count
@@ -1220,6 +1429,11 @@ class GalaBackground:
                     x0 = x1 - int(150 * scale)
                     self._draw_pill_button(c, x0, top, x1, top + bh,
                                            "下一页 ▶", self.nailong_next, scale)
+                if _nailong_video_available(self.extra_no):
+                    x1 = x0 - gap
+                    x0 = x1 - int(170 * scale)
+                    self._draw_pill_button(c, x0, top, x1, top + bh,
+                                           "▶ 播放视频", self.play_nailong_video, scale)
                 c.create_text(right, top + bh + int(14 * scale),
                               text=f"🐉 奶龙双子星  {self.extra_no} / {self.extra_count}",
                               anchor="ne", font=(FONT, self._pt(13 * scale)),

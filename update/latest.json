@@ -1,22 +1,23 @@
 {
-    "version": "4.0.4",
-    "published_at": "2026-12-28",
-    "previous_version": "4.0.3",
+    "version": "4.0.5",
+    "published_at": "2026-12-30",
+    "previous_version": "4.0.4",
     "exe_changed": true,
-    "notes": "新增独立「插件中心」（搜索 + 分类磁贴 + 后台插件开关），全部窗口统一为教师端主界面配色；云同步服务器改为 https://20261120-class-management.top，原 710-class-management.pages.dev 降为备用服务器：主服务器不可达或返回 5xx 时自动切换，恢复后自动切回。老配置里的旧地址会自动迁移，无需手动修改。本次更新了启动器与业务代码，请使用完整安装包更新。",
+    "notes": "界面统一为明亮教学风配色（蓝白底、明快色彩），插件市场与插件详情支持滚轮与拖动滚动；云同步主服务器为 https://20261120-class-management.top，原 710-class-management.pages.dev 作为备用服务器，主服务器不可达或返回 5xx 时自动切换并在恢复后自动切回。本版同时修正上一版安装包下载与版本号不一致的问题，改用独立版本号发布，请使用完整安装包更新。",
     "site": {
         "android_version": "3.2.1",
-        "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.4/ClassSchedule_Android_3.2.1.apk",
+        "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.5/ClassSchedule_Android_3.2.1.apk",
         "android_pc_version": "1.2.1",
-        "android_pc_apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.4/ClassSchedule_AndroidPC_1.2.1.apk",
+        "android_pc_apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.5/ClassSchedule_AndroidPC_1.2.1.apk",
         "parent_version": "1.0.1",
-        "parent_apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.4/ClassSchedule_Parent_1.0.1.apk",
+        "parent_apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.5/ClassSchedule_Parent_1.0.1.apk",
         "teacher_web": "app/",
         "parent_web": "parent/",
         "setup_size": "18 MB",
-        "hero_badge": "插件中心上线，云端换新域名",
+        "hero_badge": "明亮教学风界面，云端主备自动切换",
         "term": "2026–2027 第一学期",
         "versions": [
+            "4.0.5",
             "4.0.4",
             "4.0.3",
             "4.0.2",
@@ -60,9 +61,9 @@
             "更早"
         ]
     },
-    "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.0.4",
+    "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.0.5",
     "setup": {
-        "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.4/ClassSchedule_Setup_4.0.4.exe",
-        "sha256": "7b1cd6edeb4df6f4618f169e51798d90aa0d549c44ef8de6405d2cf2a26d89c4"
+        "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.5/ClassSchedule_Setup_4.0.5.exe",
+        "sha256": "e0f9fc0545243f28a07dadb3185f13b8a8e4c59b7d22e89ef82d0baf266a6692"
     }
 }
