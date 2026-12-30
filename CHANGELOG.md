@@ -52,6 +52,12 @@
 - 安装包体积、依赖与上一版一致，无需新增运行时组件。
 - 该版本文件清单结构变化较大，增量 renew 补丁不适用，请使用完整安装包升级。
 
+### 发布情况
+
+- 版本 `4.1.0`，安装包 `ClassSchedule_Setup_4.1.0.exe`（32.2 MB，SHA-256 见 `update/latest.json`）。
+- Gitee 发行页已创建（v4.1.0），但因仓库附件配额已满（1 GB），安装包与手册改由 GitHub Release 托管，`latest.json` 的 `setup.url` 指向 GitHub 资产；官网下载接口在 Gitee 无匹配版本时会自动回退到 GitHub。
+- 该版本代码已推送至 Gitee `master` 与 GitHub `main`，官网 `update/latest.json` 同步生效。
+
 ---
 
 ## 历史版本（摘要）

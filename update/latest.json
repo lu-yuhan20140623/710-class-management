@@ -62,9 +62,9 @@
             "更早"
         ]
     },
-    "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.1.0",
+    "release_url": "https://github.com/lu-yuhan20140623/710-class-management/releases/tag/v4.1.0",
     "setup": {
-        "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.1.0/ClassSchedule_Setup_4.1.0.exe",
+        "url": "https://github.com/lu-yuhan20140623/710-class-management/releases/download/v4.1.0/ClassSchedule_Setup_4.1.0.exe",
         "sha256": "4fe6b71ece64fa73ac4c577b9e4aeef4036c47462bf8367df2d85168f3e40f3a"
     }
 }
