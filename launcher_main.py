@@ -45,7 +45,7 @@ def _redirect_stdio(base: str):
 
 def main():
     _prepare()
-    importlib.import_module("main").run("teacher")
+    importlib.import_module("win.main").run("teacher")
 
 
 if __name__ == "__main__":

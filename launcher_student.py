@@ -20,7 +20,7 @@ def main():
         os.chdir(base)
     except OSError:
         pass
-    importlib.import_module("main").run("student")
+    importlib.import_module("win.main").run("student")
 
 
 def _redirect_stdio(base: str):

@@ -238,3 +238,10 @@ lan_devices.json
 
 # 函数绘图运行环境分片（托管在 Gitee Release，勿提交）
 官网/plugins/packages/functionapp_runtime/
+
+# 分层重构后新增的本地产物（不随仓库提交）
+nuitka-crash-report.xml
+plugins/qwen_agent/_deps/
+plugins/qwen_agent/_tools/
+官网/plugins/packages/qwen_agent-*.zip
+元旦插件/

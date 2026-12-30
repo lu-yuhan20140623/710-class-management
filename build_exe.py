@@ -35,54 +35,25 @@ RUNTIME_DIR = "_internal"
 
 CLEAN = "--clean" in sys.argv or "-c" in sys.argv
 
-# 需要随包发布的业务代码（顺序无关）
-APP_FILES = [
-    "main.py",
-    "ui.py",
-    "ui_tokens.py",
-    "ui_v2.py",
-    "ui_theme.py",
-    "ui_round.py",
-    "ui_dialogs.py",
-    "html_view.py",
-    "backend.py",
-    "backend_service.py",
-    "overlay_window.py",
-    "homework_overlay.py",
-    "homework.py",
-    "schedule_core.py",
-    "auth.py",
-    "autostart.py",
-    "time_debug.py",
-    "student_score.py",
-    "score_data.py",
-    "score_cards.py",
-    "score_students.py",
-    "score_scoring.py",
-    "score_reports.py",
-    "score_groups.py",
-    "score_menu.py",
-    "hygiene.py",
-    "score_records.py",
-    "charts.py",
-    "floating_ball.py",
-    "floating_ball_service.py",
-    "ball_bridge.py",
-    "plugin_events.py",
-    "plugin_api.py",
-    "plugin_market.py",
-    "plugin_center.py",
-    "lan_server.py",
-    "cloud_relay.py",
-    "cloud_api.py",
-    "instance_guard.py",
-    "roles.py",
-    "entry.py",
-    "version.py",
-    "version_manager.py",
-    "updater.py",
-    "update_checker.py",
-]
+# 业务代码按分层包发布：app/ 下保持 core/ store/ view/ net/ plug/ win/ update/ 结构
+CODE_PACKAGES = ["core", "store", "view", "net", "plug", "win", "update"]
+CODE_ROOT_FILES = ["compat.py"]
+
+
+def iter_code_files():
+    """产出 (源文件, 相对 app 目录的 posix 路径)，供复制与清单使用。"""
+    for pkg in CODE_PACKAGES:
+        d = ROOT / pkg
+        if not d.is_dir():
+            continue
+        for p in sorted(d.rglob("*.py")):
+            if "__pycache__" in p.parts:
+                continue
+            yield p, p.relative_to(ROOT).as_posix()
+    for name in CODE_ROOT_FILES:
+        p = ROOT / name
+        if p.is_file():
+            yield p, name
 
 # 随包发布的默认名单（班级 / 学生 / 分组），安装后无需重新录入
 DATA_FILES = [
@@ -126,15 +97,15 @@ def bundle_hash(files: dict) -> str:
 
 
 def local_module_names() -> set:
-    return {Path(f).stem for f in APP_FILES + LAUNCHERS}
+    return set(CODE_PACKAGES) | {Path(f).stem for f in LAUNCHERS} | {"compat"}
 
 
 def collect_hidden_imports() -> list:
     """扫描业务代码的 import，补进 exe，避免启动时缺标准库/子模块。"""
     local = local_module_names()
     mods = set()
-    for name in APP_FILES:
-        tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
+    for path, _ in iter_code_files():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -234,13 +205,18 @@ def main():
     for exe_name, entry, noconsole, icon_name in SPECS:
         build_exe(exe_name, entry, noconsole, icon_name, hidden, stage)
 
-    # 发布业务代码
+    # 发布业务代码（保持 core/ view/ 等分层目录结构）
     app_dir = DIST / "app"
     if app_dir.exists():
         shutil.rmtree(app_dir)
     app_dir.mkdir(parents=True)
-    for name in APP_FILES:
-        shutil.copy2(ROOT / name, app_dir / name)
+    published = 0
+    for src, rel in iter_code_files():
+        dst = app_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        published += 1
+    print(f"  发布业务代码：{published} 个文件（{', '.join(CODE_PACKAGES)}）")
 
     # 插件目录：保持目录结构发布（运行期自动扫描，不进 version.json 补丁清单）
     plugin_src = ROOT / "plugins"
@@ -292,12 +268,12 @@ def main():
         print(f"  预置默认名单 {name}")
 
     sys.path.insert(0, str(ROOT))
-    from version import VERSION
+    from core.version import VERSION
 
     files = {}
-    for name in APP_FILES:
-        p = app_dir / name
-        files[name] = {"sha256": sha256_file(p), "size": p.stat().st_size}
+    for _, rel in iter_code_files():
+        p = app_dir / rel
+        files[rel] = {"sha256": sha256_file(p), "size": p.stat().st_size}
 
     exe_hashes = {
         p.name: sha256_file(p) for p in sorted(DIST.glob("*.exe"))
