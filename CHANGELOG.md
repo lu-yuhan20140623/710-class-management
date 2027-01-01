@@ -10,6 +10,35 @@
 
 ---
 
+## C++ 核心接入（引擎 4.1.0 / 渲染 4.1.0.2） — 2027-01-01
+
+Windows、安卓、桌面 Kotlin 三端共用一套 C++ 核心，Python / Kotlin 侧只保留薄壳转发。本次不递增版本号，随 4.1.0 引擎线发布。
+
+### 一、核心层（`native/`，约 1.6 万行 C++）
+
+- 新增目录结构：`include/tt/`（api / capi / crypto / fs / http / json / log）、`src/`、`jni/jni_bridge.cpp`、`CMakeLists.txt`，以及 `build_windows.ps1`、`build_android.ps1` 两套构建脚本。
+- 领域逻辑下沉：`store_roster.cpp`（名单与分组）、`store_schedule.cpp`（课表）、`store_score.cpp`（积分与卫生记录）、`store_homework.cpp`（作业）、`net_lan.cpp`（局域网 8765）、`net_cloud.cpp`（云端后端与 Gitee 中继）、`core_auth.cpp`（密钥与登录）、`core_roles.cpp`（角色权限）、`update.cpp`（自动更新与补丁）、`plugin.cpp`（插件动作）、`win_service.cpp`。
+- 底层能力自带实现，不再依赖 Python 侧三方库：`crypto.cpp`、`json.cpp`、`fs.cpp`、`http_client.cpp`、`log.cpp`、`router.cpp`、`capi.cpp`。
+- 对外统一为「域.动作」路由，入参与返回值均为 JSON 可序列化对象，三端共用同一套动作名。
+
+### 二、Windows 端
+
+- 新增 `core/native.py`：ctypes 加载 `timetable_core.dll`，提供 `call(action, args)` 与 `actions()`，异常统一转 `NativeError`。
+- `update/updater.py` 改为转发 `update.apply_patch`（解压、备份、替换、sha256 校验、回滚全部在 C++ 完成，且开发态也能应用补丁）；`core/auth.py`、`core/roles.py`、`core/time_debug.py` 同步精简为薄转发。
+- 打包：`build_exe.py` 将 `timetable_core.dll` 与各 exe 一并发布，并纳入文件清单哈希校验。
+
+### 三、安卓端与桌面 Kotlin 端
+
+- 安卓产出 `libtimetable_core.so`（arm64-v8a / armeabi-v7a / x86_64），由 `jni/jni_bridge.cpp` 桥接。
+- 桌面 Kotlin 端新增 `NativeCore.kt`，`ScoreService`、`ScheduleService`、`HygieneService`、`LanServer`、`CloudService`、`Approvals`、`SnapshotBuilder` 改为调用本地核心，行为与 Python 端保持一致。
+
+### 效果
+
+- 数据读写、云端与局域网通信、鉴权与更新校验集中到一套 C++ 实现，三端共用，减少三份实现的偏差。
+- 代码量结构变化：Python 由约 3.95 万行降到 2.64 万行，C++ 新增 1.55 万行。
+
+---
+
 ## 引擎 4.1.0 / 渲染 4.1.0.2 — 2027-01-01
 
 Windows 端发版（引擎版本不变，渲染版本 `4.1.0.1 → 4.1.0.2`）。其他端渲染版本与引擎版本均不变。
