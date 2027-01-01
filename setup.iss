@@ -3,7 +3,7 @@
 ; 生成 Setup.exe 安装程序
 ; ============================================================
 #define MyAppName "课程表"
-#define MyAppVersion "4.1.0.2"
+#define MyAppVersion "4.1.0.3"
 #define MyAppPublisher "七年级10班"
 #define MyAppExeName "ClassSchedule.exe"
 #define MyStudentName "ClassSchedule_Student.exe"
@@ -60,6 +60,8 @@ Source: "dist\{#MyHomeworkName}";       DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\{#MyBallName}";           DestDir: "{app}"; Flags: ignoreversion
 ; 全部 EXE 共用的 Python 运行时，只打包一份
 Source: "dist\_internal\*";             DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
+; C++ 核心 DLL：与 exe 同目录（core/native.py 按 exe 所在目录查找）
+Source: "dist\timetable_core.dll";      DestDir: "{app}"; Flags: ignoreversion
 ; 业务代码与版本清单（分层目录：app\core app\view …，补丁按 app/ 下的相对路径替换）
 Source: "dist\app\*";                  DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; 插件目录：运行期自动扫描，可与第三方插件共存
@@ -106,6 +108,7 @@ Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{app}\app"
 Type: files; Name: "{app}\version.json"
 Type: files; Name: "{app}\app.ico"
+Type: files; Name: "{app}\timetable_core.dll"
 
 [Code]
 // 安装/升级前先停掉正在运行的程序，否则 exe 被占用无法覆盖
