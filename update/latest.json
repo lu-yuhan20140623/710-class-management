@@ -3,9 +3,9 @@
     "published_at": "2027-01-01",
     "previous_version": "4.1.0",
     "exe_changed": true,
-    "notes": "Windows 端渲染版本 4.1.0.4（引擎版本保持 4.1.0）：修复后台常驻服务启动报「Object of type time is not JSON serializable」的问题（ensure_homework 只传 core 所需字段，并为核心调用参数增加日期/时间序列化兜底）。请使用完整安装包覆盖安装。",
+    "notes": "Windows 端渲染版本 4.1.0.3（引擎版本保持 4.1.0）：修复 4.1.0.2 安装包漏带 timetable_core.dll 导致启动报「未找到 timetable_core.dll」的问题；同时包含自动更新窗口官网总图标、解压持续显示进度、引擎与渲染双版本检测等改进。请使用完整安装包覆盖安装。",
     "site": {
-        "windows_version": "4.1.0.4",
+        "windows_version": "4.1.0.3",
         "android_version": "3.2.1",
         "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.5/ClassSchedule_Android_3.2.1.apk",
         "android_pc_version": "1.2.1",
@@ -18,7 +18,6 @@
         "hero_badge": "自动更新体验优化，引擎与渲染双版本检测",
         "term": "2026–2027 第一学期",
         "versions": [
-            "4.1.0.4",
             "4.1.0.3",
             "4.1.0.2",
             "4.1.0",
@@ -66,9 +65,9 @@
             "更早"
         ]
     },
-    "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.1.0.4",
+    "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.1.0.3",
     "setup": {
-        "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.1.0.4/ClassSchedule_Setup_4.1.0.4.exe",
-        "sha256": "8064d0069ca68c160fe4858035afc84455164013f4030ba46eab5826e566f779"
+        "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.1.0.3/ClassSchedule_Setup_4.1.0.3.exe",
+        "sha256": "3a109bb8fbae5227a127498920849a0c779a3a9dd06e99161de4e490bf622f14"
     }
 }
