@@ -72,8 +72,14 @@ def kill_overlay():
 
 
 def ensure_homework(info: dict):
-    """晚辅开始时（当天）弹一次作业窗口；没有作业就不弹。"""
-    native.try_call("win.service.ensure_homework", {"info": info or {}})
+    """晚辅开始时（当天）弹一次作业窗口；没有作业就不弹。
+
+    只传核心实际使用的 day / disabled，避免 info 里的 time / datetime 对象
+    导致 json.dumps 报「Object of type time is not JSON serializable」。
+    """
+    info = info or {}
+    slim = {"day": info.get("day", -1), "disabled": bool(info.get("disabled", False))}
+    native.try_call("win.service.ensure_homework", {"info": slim})
 
 
 def kill_homework():

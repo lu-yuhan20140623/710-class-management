@@ -50,7 +50,7 @@ const char kManifestUrl[] = "https://gitee.com/lu-yuhan20140623/710/raw/master/u
 #define TT_APP_VERSION "4.1.0"
 #endif
 #ifndef TT_RENDER_VERSION
-#define TT_RENDER_VERSION "4.1.0.3"
+#define TT_RENDER_VERSION "4.1.0.4"
 #endif
 const char kVersion[] = TT_APP_VERSION;          // 引擎版本（3 位），与 core/version.py 的 VERSION 一致
 const char kRenderVersion[] = TT_RENDER_VERSION; // 本机 Windows 渲染版本（4 位）兜底，优先读 version.json

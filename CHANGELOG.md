@@ -39,6 +39,16 @@ Windows、安卓、桌面 Kotlin 三端共用一套 C++ 核心，Python / Kotlin
 
 ---
 
+## 引擎 4.1.0 / 渲染 4.1.0.4 — 2027-01-01
+
+修复后台常驻服务启动崩溃（引擎版本不变，渲染版本 `4.1.0.3 → 4.1.0.4`）。
+
+- `win/backend_service.py`：`ensure_homework()` 只把核心实际使用的 `day` / `disabled` 传给 `win.service.ensure_homework`，不再传含 `datetime.time` / `datetime` 的整个课节信息 dict，修复启动报「Object of type time is not JSON serializable」。
+- `core/native.py`：`call()` 的 `json.dumps` 加 `default` 兜底，把 `datetime` / `date` / `time` / `Path` 等转成与核心一致的字符串格式，防止其他调用踩同类问题。
+- 递增 Windows 渲染版本到 4.1.0.4，重新打包发布。
+
+---
+
 ## 引擎 4.1.0 / 渲染 4.1.0.3 — 2027-01-01
 
 修复 4.1.0.2 安装包启动崩溃（引擎版本不变，渲染版本 `4.1.0.2 → 4.1.0.3`）。

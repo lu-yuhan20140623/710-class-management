@@ -11,6 +11,7 @@ Windows 端所有业务逻辑都在 C++ 核心里，Python 只做界面与调用
 from __future__ import annotations
 
 import ctypes
+import datetime
 import json
 import os
 import sys
@@ -106,10 +107,26 @@ def actions() -> list[str]:
         lib.tt_free(raw)
 
 
+def _json_default(obj):
+    """参数里的日期/时间对象转成与核心一致的字符串格式，避免 json.dumps 崩溃。"""
+    if isinstance(obj, datetime.datetime):
+        return obj.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(obj, datetime.date):
+        return obj.strftime("%Y-%m-%d")
+    if isinstance(obj, datetime.time):
+        return obj.strftime("%H:%M")
+    if isinstance(obj, Path):
+        return str(obj)
+    if isinstance(obj, (set, frozenset, tuple)):
+        return list(obj)
+    raise TypeError(f"无法序列化为 JSON：{type(obj).__name__}")
+
+
 def call(action: str, args: dict | None = None):
     """调用核心动作，返回其 data 部分；失败抛 NativeError。"""
     lib = library()
-    payload = json.dumps({"action": action, "args": args or {}}, ensure_ascii=False)
+    payload = json.dumps({"action": action, "args": args or {}},
+                         ensure_ascii=False, default=_json_default)
     raw = lib.tt_call(payload.encode("utf-8"))
     if not raw:
         raise NativeError("no_response", f"核心无响应：{action}")
