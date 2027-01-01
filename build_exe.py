@@ -35,6 +35,9 @@ RUNTIME_DIR = "_internal"
 
 CLEAN = "--clean" in sys.argv or "-c" in sys.argv
 
+# C++ 核心 DLL：与 exe 同目录发布，Python 侧（core/native.py）惰性加载
+CORE_DLL = ROOT / "timetable_core.dll"
+
 # 业务代码按分层包发布：app/ 下保持 core/ store/ view/ net/ plug/ win/ update/ 结构
 CODE_PACKAGES = ["core", "store", "view", "net", "plug", "win", "update"]
 CODE_ROOT_FILES = ["compat.py"]
@@ -218,6 +221,19 @@ def main():
         published += 1
     print(f"  发布业务代码：{published} 个文件（{', '.join(CODE_PACKAGES)}）")
 
+    # C++ 核心 DLL 与 exe 同目录（core/native.py 按 exe 所在目录查找）
+    if CORE_DLL.is_file():
+        shutil.copy2(CORE_DLL, DIST / CORE_DLL.name)
+        print(f"  发布 C++ 核心：{CORE_DLL.name}")
+    else:
+        print(f"  [警告] 未找到 {CORE_DLL.name}，产物将无法加载业务核心")
+
+    # 官网总图标：自动更新窗口任务栏图标统一用 app.ico，不用四端身份图标
+    app_icon = ROOT / "assets" / "app.ico"
+    if app_icon.is_file():
+        shutil.copy2(app_icon, DIST / app_icon.name)
+        print("  发布官网总图标：app.ico")
+
     # 插件目录：保持目录结构发布（运行期自动扫描，不进 version.json 补丁清单）
     plugin_src = ROOT / "plugins"
     if plugin_src.is_dir():
@@ -268,20 +284,23 @@ def main():
         print(f"  预置默认名单 {name}")
 
     sys.path.insert(0, str(ROOT))
-    from core.version import VERSION
+    from core.version import VERSION, RENDER_VERSION
 
     files = {}
     for _, rel in iter_code_files():
         p = app_dir / rel
         files[rel] = {"sha256": sha256_file(p), "size": p.stat().st_size}
 
+    # 运行文件（各启动器 exe + 核心 DLL）哈希：补丁据此提示是否需要覆盖运行文件
     exe_hashes = {
-        p.name: sha256_file(p) for p in sorted(DIST.glob("*.exe"))
+        p.name: sha256_file(p)
+        for p in sorted(list(DIST.glob("*.exe")) + list(DIST.glob("*.dll")))
     }
     flat = {name: info["sha256"] for name, info in files.items()}
 
     manifest = {
-        "version": VERSION,
+        "version": VERSION,              # 引擎版本（3 位，全端一致）
+        "render_version": RENDER_VERSION, # Windows 渲染版本（4 位，本机自动更新比对用）
         "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "bundle_hash": bundle_hash(flat),
         "files": files,

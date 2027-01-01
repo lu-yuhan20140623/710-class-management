@@ -1,5 +1,10 @@
 """在线更新：检查 Gitee 版本清单、自动选择 renew 补丁或完整安装包、后台下载。
 
+实现已迁至 C++ 核心（native/src/update.cpp），此处只做转发：
+动作名 = "update." + 原函数名；本文件不再做版本比较、网络请求、文件读写与下载。
+下载进度改由「进度对象轮询」（update.download_progress / update.cancel_download），
+prepare() 的公参 progress / should_cancel 保持原样，内部用后台线程轮询回放给界面。
+
 清单放在仓库 update/latest.json（raw 地址），格式：
 
     {
@@ -16,24 +21,13 @@
 选择规则：
   * 当前版本 == previous_version 且 renew 存在且 exe 未变 → 下载 renew（只含改动文件）
   * 其他情况（跨版本、renew 缺失、exe 有更新）→ 下载 setup 完整安装包
-
-设计约束：
-  * 只使用标准库，打包后不引入新依赖
-  * 任何网络/校验失败都保持静默，不影响正常启动；只有真正要应用更新时才提示
 """
-import hashlib
-import json
 import os
-import re
-import socket
-import sys
-import time
-import urllib.error
-import urllib.request
+import threading
 from pathlib import Path
 
-from core import paths
-from core.version import VERSION
+from core import native, paths
+from core.version import VERSION, RENDER_VERSION
 
 REPO = "lu-yuhan20140623/710"
 MANIFEST_URL = f"https://gitee.com/{REPO}/raw/master/update/latest.json"
@@ -44,7 +38,7 @@ MAX_DOWNLOAD = 300 * 1024 * 1024
 CANCEL_MESSAGE = "已取消下载"   # 下载窗口点“取消”时返回，已下部分保留供续传
 
 
-# ---------------- 路径 ----------------
+# ---------------- 路径（纯路径计算，核心未提供对应动作） ----------------
 def base_dir() -> Path:
     return paths.app_root()
 
@@ -68,195 +62,113 @@ def pending_path() -> Path:
     return updates_dir() / "pending.json"
 
 
-# ---------------- 小工具 ----------------
-def _read_json(path: Path, default):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return default
-
-
-def _write_json(path: Path, data):
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    try:
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
+# ---------------- 版本 ----------------
 def version_tuple(text: str) -> tuple:
-    nums = re.findall(r"\d+", str(text or ""))
-    return tuple(int(n) for n in nums[:4]) or (0,)
+    return tuple(native.call("update.version_tuple", {"text": text}))
 
 
 def is_newer(version: str) -> bool:
-    return version_tuple(version) > version_tuple(VERSION)
+    """仅比较引擎版本（3 位）。"""
+    return native.call("update.is_newer", {"version": version})
+
+
+def compare_versions(manifest: dict) -> dict:
+    """同时比对引擎版本与 Windows 渲染版本。
+
+    返回 {update_available, engine_newer, render_newer, local_engine,
+          local_render, remote_engine, remote_render}。
+    """
+    return native.call("update.compare_versions", {"manifest": manifest or {}})
+
+
+def local_versions() -> dict:
+    """本机 {engine, render} 版本。"""
+    return native.call("update.local_versions") or {}
+
+
+def remote_render_version(manifest: dict) -> str:
+    """清单里的 Windows 渲染版本（4 位）。"""
+    try:
+        return str((manifest or {}).get("site", {}).get("windows_version")
+                   or (manifest or {}).get("render_version") or "")
+    except Exception:
+        return ""
 
 
 def manifest_url() -> str:
     """settings.json 里的 update_manifest 可覆盖默认地址（便于内网/调试）。"""
-    settings = _read_json(base_dir() / "settings.json", {})
-    url = (settings or {}).get("update_manifest")
-    return url if isinstance(url, str) and url.startswith(("http://", "https://")) else MANIFEST_URL
-
-
-def _state() -> dict:
-    data = _read_json(state_path(), {})
-    return data if isinstance(data, dict) else {}
-
-
-def _save_state(**kw):
-    data = _state()
-    data.update(kw)
-    _write_json(state_path(), data)
+    return native.call("update.manifest_url")
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 16), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return native.call("update.sha256_file", {"path": str(path)})
 
 
 # ---------------- 检查 ----------------
 def fetch_manifest() -> dict | None:
     """读取远程清单；任何异常都返回 None。"""
-    req = urllib.request.Request(
-        manifest_url(),
-        headers={"User-Agent": f"ClassSchedule/{VERSION}", "Cache-Control": "no-cache"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            raw = resp.read(1 << 20)
-        data = json.loads(raw.decode("utf-8"))
-    except Exception:
-        return None
-    if not isinstance(data, dict) or not data.get("version"):
-        return None
-    return data
+    return native.call("update.fetch_manifest") or None
 
 
 def check(force: bool = False) -> dict | None:
-    """有新版本时返回清单，否则 None。默认 6 小时内不重复请求。
-
-    force=True 用于开机/GUI 启动等明确时刻，跳过节流；获取清单成功才写入
-    last_check，失败不消耗 6 小时窗口。
-    """
-    now = time.time()
-    st = _state()
-    if not force and now - float(st.get("last_check", 0)) < CHECK_INTERVAL:
-        return None
-    manifest = fetch_manifest()
-    if manifest is None:
-        return None
-    _save_state(last_check=now)
-    if not is_newer(manifest["version"]):
-        return None
-    return manifest
+    """有新版本时返回清单，否则 None。默认 6 小时内不重复请求。"""
+    return native.call("update.check", {"force": bool(force)}) or None
 
 
 def choose_kind(manifest: dict) -> str | None:
     """renew（增量）或 setup（完整包）。"""
-    setup = manifest.get("setup") or {}
-    renew = manifest.get("renew") or {}
-    same_as_previous = (
-        manifest.get("previous_version") == VERSION
-        and bool(renew.get("url")) and bool(renew.get("sha256"))
-    )
-    if same_as_previous and not manifest.get("exe_changed"):
-        return "renew"
-    if setup.get("url") and setup.get("sha256"):
-        return "setup"
-    if same_as_previous:          # 没提供完整包时，增量仍可用
-        return "renew"
-    return None
+    return native.call("update.choose_kind", {"manifest": manifest})
 
 
 # ---------------- 下载 ----------------
-def _report(progress, done: int, total: int):
-    """把下载进度回调给界面；回调异常不能影响下载本身。"""
-    if not progress:
-        return
-    try:
-        progress(done, total)
-    except Exception:
-        pass
+_POLL_INTERVAL = 0.1   # 轮询 C++ 进度对象的间隔（秒）
 
 
-def _download(url: str, dest: Path, expect_sha: str, progress=None,
-              should_cancel=None) -> tuple:
-    """下载到 dest，支持断点续传；用户取消时保留 .part 供下次继续。"""
-    # 清单里的 sha256 可能是大写（Gitee 发布页显示的格式），统一转小写再比较
-    expect = (expect_sha or "").strip().lower()
-    if expect and len(expect) != 64:
-        return False, "清单里的 sha256 无效（可能还没上传附件）"
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    existing = tmp.stat().st_size if tmp.exists() else 0
-    deadline = time.time() + DOWNLOAD_TIMEOUT
-    try:
-        headers = {"User-Agent": f"ClassSchedule/{VERSION}"}
-        if existing > 0:
-            headers["Range"] = f"bytes={existing}-"
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            status = getattr(resp, "status", 200)
-            if existing > 0 and status == 206:
-                mode, base = "ab", existing
-            else:
-                mode, base, existing = "wb", 0, 0
+def _forward_download(action: str, args: dict, progress, should_cancel) -> tuple:
+    """转发下载类动作，同时把 C++ 的进度对象回放成原来的回调。
+
+    Python 原实现是 _download() 直接调 progress(done, total)、每读一块轮询
+    should_cancel()；C++ 侧没有回调，改为进度对象 + 轮询：
+      update.download_progress → {active, path, done, total, cancelled}
+      update.cancel_download   → 置取消标记（保留 .part 供续传）
+    因此这里起一个后台线程轮询并回调，progress / should_cancel 签名不变，界面代码不用改。
+
+    与旧实现的差异（无法完全等价）：
+      * C++ 一次性取回整个响应体、拿不到 Content-Length，进度只在开始（已下载字节数）
+        和结束（文件总大小）各上报一次，不再每 64KB 刷新一次；
+      * 请求真正开始前（active 为 false）点取消会被忽略，需要再次点击。
+    """
+    if progress is None and should_cancel is None:
+        return tuple(native.call(action, args))
+
+    stop = threading.Event()
+    last = [None]
+
+    def watch():
+        while not stop.wait(_POLL_INTERVAL):
             try:
-                length = int(resp.headers.get("Content-Length") or 0)
-            except (TypeError, ValueError):
-                length = 0
-            total = base + length if length else 0
-            size = base
-            _report(progress, size, total)
-            with open(tmp, mode) as f:
-                while True:
-                    if should_cancel and should_cancel():
-                        return False, CANCEL_MESSAGE
-                    if time.time() > deadline:
-                        raise TimeoutError("超过 5 分钟仍未下载完成")
-                    chunk = resp.read(1 << 16)
-                    if not chunk:
-                        break
-                    size += len(chunk)
-                    if size > MAX_DOWNLOAD:
-                        tmp.unlink(missing_ok=True)
-                        raise RuntimeError("安装包超过 300MB，已中止")
-                    f.write(chunk)
-                    _report(progress, size, total)
-        if length and size < total:
-            raise RuntimeError("下载不完整，可稍后重试续传")
-        if expect and sha256_file(tmp) != expect:
-            tmp.unlink(missing_ok=True)
-            return False, "sha256 校验失败，文件可能损坏"
-        os.replace(tmp, dest)
-        return True, ""
-    except urllib.error.HTTPError as exc:
-        if exc.code == 416 and tmp.exists():
-            # .part 已经和远端一样大：直接校验收尾
-            if not expect or sha256_file(tmp) == expect:
-                os.replace(tmp, dest)
-                return True, ""
-            tmp.unlink(missing_ok=True)
-        return False, f"HTTP {exc.code}"
-    except (socket.timeout, TimeoutError) as exc:
-        # 保留 .part，下次从断点继续
-        detail = str(exc) or "连接超时"
-        return False, f"下载超时（{detail}），请检查网络后重试"
-    except urllib.error.URLError as exc:
-        reason = getattr(exc, "reason", None)
-        if isinstance(reason, (socket.timeout, TimeoutError)):
-            return False, "下载超时（连接中断），请检查网络后重试"
-        return False, str(exc)
-    except Exception as exc:
-        return False, str(exc)
+                info = native.call("update.download_progress") or {}
+                done = int(info.get("done") or 0)
+                total = int(info.get("total") or 0)
+                if (done, total) != last[0]:
+                    last[0] = (done, total)
+                    if progress is not None:
+                        try:
+                            progress(done, total)
+                        except Exception:
+                            pass
+                if info.get("active") and should_cancel is not None and should_cancel():
+                    native.call("update.cancel_download")
+            except Exception:
+                return
+
+    watcher = threading.Thread(target=watch, name="update-progress", daemon=True)
+    watcher.start()
+    try:
+        return tuple(native.call(action, args))
+    finally:
+        stop.set()
+        watcher.join(timeout=1.0)
 
 
 def prepare(manifest: dict, progress=None, should_cancel=None) -> tuple:
@@ -265,82 +177,27 @@ def prepare(manifest: dict, progress=None, should_cancel=None) -> tuple:
     progress(done, total)：下载进度回调，total 为 0 表示服务器未提供大小。
     should_cancel()：返回 True 时中止下载（已下载部分保留，供断点续传）。
     """
-    kind = choose_kind(manifest)
-    if not kind:
-        return False, "清单里没有可用的下载地址"
-    item = manifest.get(kind) or {}
-    version = str(manifest["version"])
-    suffix = ".zip" if kind == "renew" else ".exe"
-    dest = updates_dir() / f"{version}_{kind}{suffix}"
-    want = (item.get("sha256") or "").strip().lower()
-    if dest.exists() and sha256_file(dest) == want:
-        ok, err = True, ""
-    else:
-        ok, err = _download(item["url"], dest, item.get("sha256", ""), progress,
-                            should_cancel)
-        if not ok and err != CANCEL_MESSAGE and item.get("fallback_url"):
-            # 主通道（Gitee Release）没找到对应版本或下载失败，退回官网自建下载
-            ok, err = _download(item["fallback_url"], dest, item.get("sha256", ""),
-                                progress, should_cancel)
-    if not ok:
-        if err == CANCEL_MESSAGE:
-            return False, CANCEL_MESSAGE
-        return False, f"下载{('补丁' if kind == 'renew' else '安装包')}失败：{err}"
-    _write_json(pending_path(), {
-        "version": version,
-        "kind": kind,
-        "path": str(dest),
-        "sha256": item.get("sha256", ""),
-        "notes": manifest.get("notes", ""),
-        "release_url": manifest.get("release_url", ""),
-        "downloaded_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-    })
-    return True, f"已下载 {version}（{kind}）"
+    return _forward_download("update.prepare", {"manifest": manifest}, progress, should_cancel)
 
 
 def check_and_prepare(force: bool = False) -> tuple:
     """检查 + 下载的统一入口；失败静默，不打扰用户。"""
-    try:
-        pending = load_pending()
-        if pending:
-            return True, f"已有待安装更新 {pending.get('version')}"
-        manifest = check(force=force)
-        if not manifest:
-            return False, "暂无更新"
-        return prepare(manifest)
-    except Exception as exc:
-        return False, f"检查更新异常：{exc}"
+    return tuple(native.call("update.check_and_prepare", {"force": bool(force)}))
 
 
 def auto_check_background(force: bool = False) -> tuple:
     """后台（开机自启的 backend）调用：检查 + 下载，失败静默。"""
-    return check_and_prepare(force=force)
+    return tuple(native.call("update.auto_check_background", {"force": bool(force)}))
 
 
 # ---------------- 待安装 ----------------
 def load_pending() -> dict | None:
-    try:
-        data = _read_json(pending_path(), None)
-    except OSError:
-        return None
-    if not isinstance(data, dict):
-        return None
-    path = Path(str(data.get("path", "")))
-    if not path.exists() or not is_newer(str(data.get("version", ""))):
-        return None
-    return data
+    return native.call("update.load_pending") or None
 
 
 def clear_pending():
-    try:
-        pending_path().unlink(missing_ok=True)
-    except OSError:
-        pass
+    native.call("update.clear_pending")
 
 
 def manual_download_hint(pending: dict | None = None) -> str:
-    url = (pending or {}).get("release_url") or ""
-    if not url:
-        data = _state()
-        url = data.get("release_url") or f"https://gitee.com/{REPO}/releases"
-    return url
+    return native.call("update.manual_download_hint", {"pending": pending or None})

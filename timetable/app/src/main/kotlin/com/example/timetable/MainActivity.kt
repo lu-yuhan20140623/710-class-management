@@ -92,6 +92,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 核心加载失败只降级（加解密会抛错），不阻断界面启动
+        runCatching { NativeCore.init(applicationContext) }
         RelayLog.init(filesDir)
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         // targetSdk 36 在 Android 15+ 默认 edge-to-edge，需自行处理系统栏内边距

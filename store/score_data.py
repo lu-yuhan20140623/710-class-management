@@ -1,12 +1,15 @@
-"""学生积分：数据文件路径、设置读写与分类奖惩理由（共享数据层）。"""
+"""学生积分：数据文件路径、界面常量与分类奖惩理由。
+
+业务实现已迁至 C++ 核心（native/src/store_roster.cpp），此处只做转发：
+动作名 = "store.roster." + 原函数名。配色 / 字体等界面常量仍留在本文件。
+"""
 import json
-import sys
 from pathlib import Path
 
 from store import score_records as store
 from view.ui_theme import BG_CELL, BG_ACTIVE, BG_IN_CLASS
 from view import ui_tokens as _tokens
-from core import paths
+from core import native, paths
 
 APP_DIR = paths.app_root()
 CLASS_FILE = APP_DIR / "class_data.txt"
@@ -42,51 +45,20 @@ def _save_json(path: Path, data):
 
 def load_settings() -> dict:
     """读取 settings.json；缺失时写入默认值，方便老师直接改阈值。"""
-    data = None
-    if SETTINGS_FILE.exists():
-        try:
-            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            data = None
-    if not isinstance(data, dict):
-        data = {"low_score_limit": LOW_SCORE_LIMIT}
-        try:
-            _save_json(SETTINGS_FILE, data)
-        except OSError:
-            pass
-    data.setdefault("low_score_limit", LOW_SCORE_LIMIT)
-    return data
+    return native.call("store.roster.load_settings")
 
 
 def low_score_limit() -> int:
-    try:
-        return int(load_settings()["low_score_limit"])
-    except (TypeError, ValueError, KeyError):
-        return LOW_SCORE_LIMIT
+    return native.call("store.roster.low_score_limit")
 
 
 def custom_reasons() -> list:
     """老师自己输入过的理由（保存在 settings.json，之后可直接选用）。"""
-    vals = load_settings().get("custom_reasons", [])
-    return [str(v) for v in vals] if isinstance(vals, list) else []
+    return native.call("store.roster.custom_reasons")
 
 
 def add_custom_reason(reason: str):
-    reason = reason.strip()
-    if not reason:
-        return
-    data = load_settings()
-    vals = data.get("custom_reasons", [])
-    if not isinstance(vals, list):
-        vals = []
-    if reason not in vals:
-        vals.append(reason)
-        data["custom_reasons"] = vals
-        try:
-            _save_json(SETTINGS_FILE, data)
-        except OSError:
-            pass
+    native.call("store.roster.add_custom_reason", {"reason": reason})
 
 
 # ===================== 分类奖惩理由 =====================

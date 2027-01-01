@@ -32,7 +32,7 @@ from pathlib import Path
 PLUGIN = {
     "id": "new_year_gala",
     "name": "元旦晚会背景",
-    "version": "1.6.1",
+    "version": "1.6.2",
     "api_version": 1,
     "description": "全屏展示元旦晚会 PPT 与主持稿提词，函数演示页可点击跳转函数绘图沉浸动画并返回",
     "author": "710",

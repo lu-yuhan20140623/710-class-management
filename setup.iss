@@ -3,7 +3,7 @@
 ; 生成 Setup.exe 安装程序
 ; ============================================================
 #define MyAppName "课程表"
-#define MyAppVersion "4.1.0"
+#define MyAppVersion "4.1.0.2"
 #define MyAppPublisher "七年级10班"
 #define MyAppExeName "ClassSchedule.exe"
 #define MyStudentName "ClassSchedule_Student.exe"
@@ -65,6 +65,8 @@ Source: "dist\app\*";                  DestDir: "{app}\app"; Flags: ignoreversio
 ; 插件目录：运行期自动扫描，可与第三方插件共存
 Source: "dist\plugins\*";               DestDir: "{app}\plugins"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "dist\version.json";            DestDir: "{app}"; Flags: ignoreversion
+; 官网总图标：自动更新窗口任务栏图标统一使用，不用四端身份图标
+Source: "dist\app.ico";                 DestDir: "{app}"; Flags: ignoreversion
 ; 默认名单：仅在目标文件不存在时写入，升级/重装不会覆盖真实积分
 Source: "dist\class_data.txt";          DestDir: "{app}"; Flags: onlyifdoesntexist skipifsourcedoesntexist
 Source: "dist\student_data.txt";        DestDir: "{app}"; Flags: onlyifdoesntexist skipifsourcedoesntexist
@@ -103,6 +105,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{app}\app"
 Type: files; Name: "{app}\version.json"
+Type: files; Name: "{app}\app.ico"
 
 [Code]
 // 安装/升级前先停掉正在运行的程序，否则 exe 被占用无法覆盖

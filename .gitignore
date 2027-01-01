@@ -245,3 +245,23 @@ plugins/qwen_agent/_deps/
 plugins/qwen_agent/_tools/
 官网/plugins/packages/qwen_agent-*.zip
 元旦插件/
+
+# C++ 核心（timetable_core.dll）的编译中间产物与本地工具链
+native/build/
+native/out/
+native/.cache/
+.tools/
+
+# 其他构建中间产物 / 本地环境临时文件
+CMakeFiles/
+CMakeCache.txt
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll.a
+
+# 例外：Android 端内置的 C++ 核心 .so 必须入库（上面的 *.so / 中间产物规则不适用）
+!timetable/teacher/src/main/jniLibs/**/*.so

@@ -70,7 +70,6 @@ object PluginManager {
         loaded = true
         plugins.clear(); mainMenus.clear(); scoreMenus.clear(); ballMenus.clear(); eventSubs.clear()
         val context = DataStore.context ?: return
-        val states = DataStore.loadMap("plugin_states.json")
         pluginDir().listFiles { f -> f.extension in listOf("apk", "dex") }?.sortedBy { it.name }?.forEach { file ->
             runCatching {
                 val optimized = File(context.cacheDir, "dexopt/${file.nameWithoutExtension}").apply { mkdirs() }
@@ -78,7 +77,7 @@ object PluginManager {
                 val instance = loader.loadClass(ENTRY_CLASS).getConstructor().newInstance() as TeacherPlugin
                 val info = instance.info
                 if (info.apiVersion > PLUGIN_API_VERSION) return@runCatching
-                val enabled = states[info.id]?.toString()?.toBooleanStrictOrNull() ?: true
+                val enabled = isEnabled(info.id)
                 plugins.add(LoadedPlugin(info, file, instance, enabled))
                 if (enabled) instance.register(ContextImpl(info.id))
             }.onFailure { PluginLog.error("加载插件 ${file.name} 失败：${it.message}") }
@@ -87,10 +86,17 @@ object PluginManager {
         emit("app_ready", linkedMapOf("time" to System.currentTimeMillis()))
     }
 
+    /** 启用状态由核心（plugin.*_plugin_enabled）统一维护，未登记过的插件默认启用。 */
+    private fun isEnabled(pluginId: String): Boolean {
+        val value = NativeCore.tryCall("plugin.is_plugin_enabled", linkedMapOf("plugin_id" to pluginId))
+        return value == true || value == null
+    }
+
     fun setEnabled(id: String, enabled: Boolean) {
-        val states = DataStore.loadMap("plugin_states.json")
-        states[id] = enabled
-        DataStore.save("plugin_states.json", states)
+        NativeCore.tryCall(
+            "plugin.set_plugin_enabled",
+            linkedMapOf("plugin_id" to id, "enabled" to enabled),
+        )
         reload()
     }
 
@@ -281,11 +287,17 @@ object PluginManager {
         override val androidContext: Context get() = DataStore.context!!
         override val data: PluginData = object : PluginData {
             override fun loadStudents() = ScoreService.students()
-            override fun saveStudents(data: Map<String, Any?>) = DataStore.save("student_data.txt", data)
+            override fun saveStudents(data: Map<String, Any?>) {
+                NativeCore.tryCall("store.score.save_students", linkedMapOf("data" to data))
+            }
             override fun loadGroups() = ScoreService.groups()
-            override fun saveGroups(data: Map<String, Any?>) = DataStore.save("group_data.txt", data)
+            override fun saveGroups(data: Map<String, Any?>) {
+                NativeCore.tryCall("store.score.save_groups", linkedMapOf("data" to data))
+            }
             override fun loadHygiene() = HygieneService.data()
-            override fun saveHygiene(data: Map<String, Any?>) = DataStore.save("hygiene_data.txt", data)
+            override fun saveHygiene(data: Map<String, Any?>) {
+                NativeCore.tryCall("store.score.save_hygiene", linkedMapOf("data" to data))
+            }
             override fun classNames() = allClasses()
             override fun studentRows(className: String) = ScoreService.studentRows(className).map {
                 mapOf<String, Any?>("sid" to it.sid, "name" to it.name, "group" to it.group, "total" to it.total)
@@ -294,10 +306,20 @@ object PluginManager {
                 ScoreService.addPoint(className, sids, reason, delta).also { emit("score_changed") }
         }
         override val settings: PluginSettings = object : PluginSettings {
-            private fun data() = DataStore.loadMap("plugins_data/$pluginId.json")
-            override fun get(key: String, default: String) = data()[key]?.toString() ?: default
+            override fun get(key: String, default: String): String {
+                val value = NativeCore.tryCall(
+                    "plugin.settings_get",
+                    linkedMapOf("plugin_id" to pluginId, "key" to key, "default" to default),
+                )
+                val text = value?.toString().orEmpty()
+                return if (text.isBlank() || text == "null") default else text
+            }
+
             override fun set(key: String, value: String) {
-                val map = data(); map[key] = value; DataStore.save("plugins_data/$pluginId.json", map)
+                NativeCore.tryCall(
+                    "plugin.settings_set",
+                    linkedMapOf("plugin_id" to pluginId, "key" to key, "value" to value),
+                )
             }
         }
         override val ui: PluginUi = object : PluginUi {

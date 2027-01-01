@@ -1,3 +1,6 @@
+# 插件框架的数据面已迁至 C++ 核心（native/src/plugin.cpp，动作前缀 plugin.*）：
+# 清单扫描、启停状态、每插件设置与私有数据、事件登记与派发顺序都由 C++ 持有。
+# 本文件只留 UI 宿主职责：import 插件模块、实例化上下文、注册菜单/按钮、创建 tkinter 窗口与回调转发。
 """
 轻量插件框架（与业务代码解耦，可同时加载多个插件）
 
@@ -48,7 +51,8 @@ import time
 import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
-from core import paths
+
+from core import native, paths
 
 API_VERSION = 2
 
@@ -59,14 +63,8 @@ except Exception:  # 版本模块缺失时不影响插件框架本身
 
 
 def version_tuple(text) -> tuple:
-    """把 "3.2.0" / "v2.5" 之类文本转成可比较的元组。"""
-    parts = []
-    for chunk in str(text or "0").split("."):
-        digits = "".join(ch for ch in chunk if ch.isdigit())
-        parts.append(int(digits) if digits else 0)
-    while len(parts) > 1 and parts[-1] == 0:
-        parts.pop()
-    return tuple(parts or [0])
+    """把 "3.2.0" / "v2.5" 之类文本转成可比较的元组（切段规则在 C++）。"""
+    return tuple(native.call("plugin.version_tuple", {"text": str(text or "0")}))
 
 APP_DIR = paths.app_root()
 
@@ -95,45 +93,21 @@ def _log(msg: str):
         pass
 
 
-def _load_json(path: Path, default):
+def _json_safe(payload):
+    """事件 payload 要写进 C++ 队列，不可序列化（含界面对象）时按空载荷登记。"""
     try:
-        if path.exists():
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
-    except (OSError, ValueError):
-        pass
-    return default
-
-
-def _save_json(path: Path, data):
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        return True
-    except OSError as exc:
-        _log(f"写入 {path.name} 失败：{exc}")
-        return False
-
-
-def _load_enabled() -> dict:
-    """插件开关：未记录的插件默认启用，保证老插件升级后照常工作。"""
-    data = _load_json(ENABLED_FILE, {})
-    return data if isinstance(data, dict) else {}
-
-
-def _store_enabled(plugin_id: str, enabled: bool) -> bool:
-    data = _load_enabled()
-    data[str(plugin_id)] = bool(enabled)
-    return _save_json(ENABLED_FILE, data)
+        json.dumps(payload, ensure_ascii=False)
+        return payload
+    except (TypeError, ValueError):
+        return None
 
 
 # ===================== 分值解析（插件可覆盖） =====================
 def _parse_int_score(text: str):
-    try:
-        return int(str(text).strip()), ""
-    except (TypeError, ValueError):
-        return None, "分值必须是整数（正数加分，负数扣分）"
+    """默认只允许整数；该规则已由 C++（plugin.parse_score）实现。"""
+    value, error = native.call("plugin.parse_score",
+                               {"text": "" if text is None else text})
+    return value, str(error or "")
 
 
 class ScoreBridge:
@@ -186,21 +160,47 @@ class ScoreBridge:
 
 # ===================== 事件总线 =====================
 class EventBus:
+    """订阅登记与派发顺序由 C++ 决定（plugin.on / off / emit）。
+
+    C++ 只认识字符串句柄，真正的事件回调仍在宿主：这里用「事件#回调身份」登记，
+    emit 后按 C++ 返回的句柄顺序逐个调用，异常隔离照旧。
+    """
+
     def __init__(self):
-        self._subs: dict[str, list] = {}
+        self._handlers: dict[str, object] = {}
+
+    @staticmethod
+    def _handle(event, callback) -> str:
+        return f"{event}#{id(callback)}"
 
     def on(self, event: str, callback):
-        self._subs.setdefault(str(event), []).append(callback)
+        handle = self._handle(str(event), callback)
+        self._handlers[handle] = callback
+        try:
+            native.call("plugin.on", {"event": str(event), "action": handle})
+        except native.NativeError as exc:
+            _log(f"订阅事件 {event} 失败：{exc}")
         return callback
 
     def off(self, event: str, callback):
+        handle = self._handle(str(event), callback)
+        self._handlers.pop(handle, None)
         try:
-            self._subs.get(str(event), []).remove(callback)
-        except ValueError:
+            native.call("plugin.off", {"event": str(event), "action": handle})
+        except native.NativeError:
             pass
 
     def emit(self, event: str, payload=None):
-        for cb in list(self._subs.get(str(event), [])):
+        try:
+            targets = native.call("plugin.emit",
+                                  {"event": str(event), "payload": _json_safe(payload)})
+        except native.NativeError as exc:
+            _log(f"派发事件 {event} 失败：{exc}")
+            return
+        for handle in targets or []:
+            cb = self._handlers.get(str(handle))
+            if cb is None:
+                continue
             try:
                 cb(payload)
             except Exception:
@@ -209,26 +209,37 @@ class EventBus:
 
 # ===================== 插件配置 =====================
 class PluginSettings:
+    """每插件设置（plugins_data/<id>.json），落盘由 C++ 的 settings_get / set 完成。"""
+
     def __init__(self, plugin_id: str):
-        self.plugin_id = plugin_id
-        self.path = PLUGIN_DATA_DIR / f"{plugin_id}.json"
+        self.plugin_id = str(plugin_id)
 
     def all(self) -> dict:
-        data = _load_json(self.path, {})
+        try:
+            data = native.call("plugin.settings_get", {"plugin_id": self.plugin_id})
+        except native.NativeError as exc:
+            _log(f"读取插件 {self.plugin_id} 设置失败：{exc}")
+            return {}
         return data if isinstance(data, dict) else {}
 
     def get(self, key: str, default=None):
-        return self.all().get(key, default)
+        try:
+            return native.call("plugin.settings_get", {
+                "plugin_id": self.plugin_id, "key": str(key), "default": default})
+        except native.NativeError as exc:
+            _log(f"读取插件 {self.plugin_id} 设置 {key} 失败：{exc}")
+            return default
 
     def set(self, key: str, value):
-        data = self.all()
-        data[key] = value
-        return _save_json(self.path, data)
+        ok, data = native.try_call("plugin.settings_set", {
+            "plugin_id": self.plugin_id, "key": str(key), "value": value})
+        return bool(ok and data)
 
     def update(self, patch: dict):
-        data = self.all()
-        data.update(patch or {})
-        return _save_json(self.path, data)
+        success = True
+        for key, value in (patch or {}).items():
+            success = self.set(key, value) and success
+        return success
 
 
 # ===================== 数据 API =====================
@@ -262,7 +273,8 @@ class DataAPI:
         score_records.save_groups(groups)
 
     def class_names(self) -> list:
-        data = _load_json(APP_DIR / "class_data.txt", [])
+        from store import score_records
+        data = score_records.load_classes()
         if not isinstance(data, list):
             return []
         return [str(c) for c in data if str(c).strip()]
@@ -601,15 +613,15 @@ class ScoreWindowAPI:
 
 # ===================== UI 注册桥 =====================
 class UIBridge:
+    """入口注册项由 C++ 持有（谁要什么入口、排序、按 owner 移除），回调留在宿主。
+
+    C++ 返回的句柄是 "owner|标题"，这里用 (类别, 句柄) 记回真正的可调用对象。
+    """
+
     def __init__(self, app=None, manager=None):
         self.app = app
         self.manager = manager
-        self._main_menus: list[dict] = []
-        self._score_menus: list[dict] = []
-        self._top_buttons: list[dict] = []
-
-    def _active(self, item: dict) -> bool:
-        return self.manager is None or self.manager.is_enabled(item.get("owner"))
+        self._handlers: dict[tuple[str, str], tuple[str, object]] = {}
 
     def _host(self):
         """宿主界面对象：优先 ScheduleUI 实例（可能是 root._schedule_ui），否则退回 app。"""
@@ -620,29 +632,53 @@ class UIBridge:
             return app
         return getattr(app, "_schedule_ui", app)
 
+    # ---- 登记（转发 C++，回调留在本地） ----
+    def _register(self, kind: str, action: str, label: str, callback,
+                  owner: str | None, extra: dict | None = None) -> str:
+        args = {"plugin_id": str(owner or ""), "label": label}
+        args.update(extra or {})
+        try:
+            handle = native.call(action, args)
+        except native.NativeError as exc:
+            _log(f"登记插件入口「{label}」失败：{exc}")
+            return ""
+        self._handlers[(kind, str(handle))] = (str(owner or ""), callback)
+        return str(handle)
+
+    def _items(self, action: str, args: dict | None = None) -> list:
+        try:
+            rows = native.call(action, args or {})
+        except native.NativeError as exc:
+            _log(f"读取插件入口失败：{exc}")
+            return []
+        out = []
+        for row in rows or []:
+            handle = str(row[1])
+            found = (self._handlers.get(("main", handle))
+                     or self._handlers.get(("score", handle))
+                     or self._handlers.get(("top", handle)))
+            if found is None:
+                continue
+            out.append((row[0], found[1]))
+        return out
+
     # ---- 主界面 ----
     def add_main_menu(self, label: str, callback, order: int = 100,
                       owner: str | None = None):
-        self._main_menus.append({"label": label, "callback": callback,
-                                 "order": order, "owner": owner})
-        self._sort(self._main_menus)
+        return self._register("main", "plugin.add_main_menu", label, callback,
+                              owner, {"order": order})
 
     def main_menu_items(self) -> list:
-        return [(i["label"], i["callback"]) for i in self._main_menus
-                if self._active(i)]
+        return self._items("plugin.main_menu_items")
 
     # ---- 学生积分窗口 ----
     def add_score_menu(self, label: str, callback, order: int = 100,
                        readonly_ok: bool = True, owner: str | None = None):
-        self._score_menus.append({"label": label, "callback": callback,
-                                  "order": order, "readonly_ok": readonly_ok,
-                                  "owner": owner})
-        self._sort(self._score_menus)
+        return self._register("score", "plugin.add_score_menu", label, callback,
+                              owner, {"order": order, "readonly_ok": readonly_ok})
 
     def score_menu_items(self, readonly: bool = False) -> list:
-        return [(i["label"], i["callback"]) for i in self._score_menus
-                if self._active(i) and
-                ((not readonly) or i.get("readonly_ok", True))]
+        return self._items("plugin.score_menu_items", {"readonly": bool(readonly)})
 
     def get_score_window_api(self):
         try:
@@ -662,23 +698,32 @@ class UIBridge:
     # ---- 顶部按钮 ----
     def add_top_button(self, text: str, callback, order: int = 100,
                        owner: str | None = None):
-        self._top_buttons.append({"text": text, "callback": callback,
-                                  "order": order, "owner": owner})
-        self._sort(self._top_buttons)
+        handle = self._register("top", "plugin.add_top_button", text, callback,
+                                owner, {"order": order})
         self._refresh_top_buttons()
+        return handle
 
     def top_button_items(self) -> list:
-        return [(i["text"], i["callback"]) for i in self._top_buttons
-                if self._active(i)]
+        return self._items("plugin.top_button_items")
+
+    def owner_entries(self, owner: str) -> list:
+        """某插件注册的功能入口 [(label, callback)]（主界面 + 积分窗口）。"""
+        return self._items("plugin.plugin_entries", {"plugin_id": str(owner)})
 
     def entry_count(self, owner: str) -> int:
         """该插件注册的可打开入口数量（主界面 / 积分窗口）。"""
-        return sum(1 for i in list(self._main_menus) + list(self._score_menus)
-                   if i.get("owner") == owner)
+        pid = str(owner)
+        return sum(1 for (kind, _handle), (own, _cb) in self._handlers.items()
+                   if kind != "top" and own == pid)
 
     def remove_owner(self, owner: str):
-        for items in (self._main_menus, self._score_menus, self._top_buttons):
-            items[:] = [i for i in items if i.get("owner") != owner]
+        pid = str(owner)
+        try:
+            native.call("plugin.remove_owner", {"plugin_id": pid})
+        except native.NativeError as exc:
+            _log(f"移除插件入口失败：{exc}")
+        for key in [k for k, (own, _cb) in self._handlers.items() if own == pid]:
+            self._handlers.pop(key, None)
         self._refresh_top_buttons()
 
     def _refresh_top_buttons(self):
@@ -705,11 +750,6 @@ class UIBridge:
         if host is not None and hasattr(host, "_open_hygiene"):
             return host._open_hygiene()
         return None
-
-    @staticmethod
-    def _sort(items: list):
-        items.sort(key=lambda i: (i.get("order", 100), i.get("label", "") or
-                                  i.get("text", "")))
 
 
 # ===================== 悬浮球注册桥 =====================
@@ -1041,29 +1081,34 @@ class PluginManager:
 
     # ---- 启用 / 禁用 ----
     def is_enabled(self, plugin_id) -> bool:
-        return bool(_load_enabled().get(str(plugin_id), True))
+        return is_plugin_enabled(plugin_id)
 
     def set_enabled(self, plugin_id, enabled: bool) -> bool:
-        record = next((r for r in self.records if r.id == str(plugin_id)), None)
+        pid = str(plugin_id)
+        enabled = bool(enabled)
+        ok, data = native.try_call("plugin.set_plugin_enabled",
+                                   {"plugin_id": pid, "enabled": enabled})
+        if not ok or not data:
+            _log(f"写入插件 {pid} 开关失败：{data}")
+            return False
+        record = next((r for r in self.records if r.id == pid), None)
         if record is None:
             # 市场刚下载、尚未 discovery 的插件也要记住开关
-            return _store_enabled(plugin_id, enabled)
-        enabled = bool(enabled)
-        if self.is_enabled(record.id) == enabled:
             return True
-        _store_enabled(record.id, enabled)
         if enabled:
             self._register(record)
         else:
-            self._unregister(record.id)
-        _log(f"插件 {record.id} 已{'启用' if enabled else '禁用'}")
+            self._unregister(pid)
         return True
 
     def sync_enabled_states(self):
         """跨进程共享开关：悬浮球进程定时调用，跟上主界面的启停操作。"""
-        states = _load_enabled()
+        try:
+            native.call("plugin.refresh_enabled_states")
+        except native.NativeError as exc:
+            _log(f"同步插件开关失败：{exc}")
         for record in list(self.records):
-            want = bool(states.get(record.id, True))
+            want = self.is_enabled(record.id)
             active = record.id in self.contexts
             if want and not active:
                 self._register(record)
@@ -1083,49 +1128,36 @@ class PluginManager:
             record.ok = False
             record.error = ""
 
-    # ---- 发现 ----
-    def plugin_dirs(self) -> list:
-        """插件目录列表：正式插件目录 + 本地闭源插件目录（若存在）。"""
-        dirs = [self.plugin_dir]
-        if (self.plugin_dir == PLUGIN_DIR and CLOSED_PLUGIN_DIR.is_dir()
-                and CLOSED_PLUGIN_DIR not in dirs):
-            dirs.append(CLOSED_PLUGIN_DIR)
-        return dirs
-
+    # ---- 发现（清单来自 C++，Python 只负责 import） ----
     def discover(self) -> list:
         self.records.clear()
-        dirs = [d for d in self.plugin_dirs() if d.exists()]
-        if not dirs:
-            _log(f"插件目录不存在：{self.plugin_dir}")
+        try:
+            infos = native.call("plugin.plugin_infos", {"app_version": APP_VERSION})
+        except native.NativeError as exc:
+            _log(f"读取插件清单失败：{exc}")
             return []
         seen = set()
-        candidates = []
-        for base in dirs:
-            # 单文件插件：plugins/xxx.py（也支持编译后的 .pyd / .pyc）
-            for pattern in ("*.py", "*.pyd", "*.pyc"):
-                candidates += [(p, None) for p in sorted(base.glob(pattern))
-                               if not p.name.startswith("_")]
-            # 目录插件：plugins/xxx/plugin.py（支持相对导入，兼容老式插件）
-            for child in sorted(base.iterdir()):
-                if child.is_dir() and not child.name.startswith((".", "_")):
-                    for name in ("plugin.py", "plugin.pyd", "plugin.pyc"):
-                        entry = child / name
-                        if entry.exists():
-                            candidates.append((entry, child))
-                            break
-        for path, package in candidates:
-            record = self._load_module(path, package)
+        for info in infos or []:
+            pid = str(info.get("id") or "").strip()
+            path = Path(str(info.get("path") or ""))
+            if not pid or pid in seen or not path.is_file():
+                continue
+            record = self._load_module(path)
             if record is None:
                 continue
-            if record.id in seen:
-                _log(f"跳过重复插件 id：{record.id}（{path.name}）")
-                continue
-            seen.add(record.id)
+            seen.add(pid)
+            record.id = pid
+            # 主程序版本不够 / 依赖缺失：原因由 C++ 给出，这里只负责不注册
+            record.blocked = record.blocked or bool(info.get("error"))
+            record.error = record.error or str(info.get("error") or "")
+            if record.error:
+                _log(f"插件 {pid} {record.error}，已跳过")
             self.records.append(record)
-        self.records.sort(key=lambda r: (int(r.manifest.get("priority", 100)), r.id))
         return self.records
 
-    def _load_module(self, path: Path, package: Path | None = None):
+    def _load_module(self, path: Path):
+        """按文件路径 import 插件模块（插件本体仍是 Python 文件）。"""
+        package = path.parent if path.stem == "plugin" else None
         module_name = f"trae_plugin_{package.name if package else path.stem}"
         try:
             if package is not None:
@@ -1146,34 +1178,16 @@ class PluginManager:
         if not isinstance(manifest, dict):
             _log(f"插件 {path.name} 缺少 PLUGIN 字典，已跳过")
             return None
-        pid = str(manifest.get("id") or (package.name if package else path.stem)).strip()
-        if not pid:
-            _log(f"插件 {path.name} 的 id 为空，已跳过")
-            return None
-        api_version = manifest.get("api_version", 1)
-        try:
-            api_version = int(api_version)
-        except (TypeError, ValueError):
-            api_version = 1
+        pid = str(manifest.get("id") or "").strip() or path.stem
         manifest.setdefault("name", pid)
         manifest.setdefault("version", "1.0.0")
         manifest.setdefault("priority", 100)
-        if api_version > API_VERSION:
-            _log(f"插件 {pid} 需要 API v{api_version}，当前框架 v{API_VERSION}，已跳过")
-            return None
         record = PluginRecord(pid, path, manifest)
         record.module = module
-        min_app = str(manifest.get("min_app_version") or "").strip()
-        if min_app and version_tuple(APP_VERSION) < version_tuple(min_app):
-            # 版本不够时明确提示，而不是让插件按旧数据结构运行后抛异常
-            record.blocked = True
-            record.error = (f"需要主程序 v{min_app} 以上，当前 v{APP_VERSION}，"
-                            f"请更新主程序")
-            _log(f"插件 {pid} {record.error}，已跳过")
-            return record
         if not callable(getattr(module, "register", None)):
-            _log(f"插件 {pid} 缺少 register(ctx) 函数，已跳过")
-            return None
+            record.blocked = True
+            record.error = "缺少 register(ctx) 函数"
+            _log(f"插件 {pid} {record.error}，已跳过")
         return record
 
     # ---- 加载（依赖排序 + 异常隔离） ----
@@ -1267,24 +1281,15 @@ class PluginManager:
 
     # ---- 诊断 ----
     def summary(self) -> str:
-        if not self.records:
-            return "未发现插件。"
-        lines = []
-        for record in self.records:
-            name = record.manifest.get("name", record.id)
-            version = record.manifest.get("version", "")
-            if not self.is_enabled(record.id):
-                state = "◌ 已禁用"
-            else:
-                state = "✓ 已启用" if record.ok else "✗ 未启用"
-            lines.append(f"{state}  {name}  v{version}  ({record.id})")
-            desc = record.manifest.get("description")
-            if desc:
-                lines.append(f"    {desc}")
-            if not record.ok and record.error:
-                first = record.error.strip().splitlines()[-1]
-                lines.append(f"    错误：{first}")
-        return "\n".join(lines)
+        try:
+            text = native.call("plugin.plugin_summary", {"app_version": APP_VERSION})
+        except native.NativeError as exc:
+            return f"读取插件清单失败：{exc}"
+        # C++ 只看到文件里的声明，注册期异常只有宿主知道，补在后面
+        failed = [r for r in self.records if r.error and not r.blocked]
+        for record in failed:
+            text += f"\n    {record.id} 注册失败：{record.error.strip().splitlines()[-1]}"
+        return text
 
     def shutdown(self):
         self.events.emit("app_shutdown", None)
@@ -1379,31 +1384,28 @@ def plugin_summary() -> str:
 
 
 def plugin_infos() -> list:
-    """给主界面插件菜单用：[{id, name, version, description, enabled, ok, has_entry}]。"""
-    if _manager is None:
+    """给主界面插件菜单用：[{id, name, version, description, enabled, ok, has_entry}]。
+
+    清单与开关状态全部来自 C++，这里只并入宿主才知道的注册失败原因。
+    """
+    try:
+        infos = list(native.call("plugin.plugin_infos", {"app_version": APP_VERSION}))
+    except native.NativeError as exc:
+        _log(f"读取插件清单失败：{exc}")
         return []
-    return [{
-        "id": r.id,
-        "name": r.manifest.get("name", r.id),
-        "version": r.manifest.get("version", ""),
-        "description": r.manifest.get("description", ""),
-        "enabled": _manager.is_enabled(r.id),
-        "ok": r.ok,
-        "error": r.error,
-        "path": str(r.path),
-        "has_entry": bool(r.id in _manager.contexts
-                          and _manager.ui.entry_count(r.id)),
-    } for r in _manager.records]
+    if _manager is not None:
+        by_id = {r.id: r for r in _manager.records}
+        for info in infos:
+            record = by_id.get(info.get("id"))
+            if record is not None and record.error and not record.blocked:
+                info["ok"] = False
+                info["error"] = record.error
+    return infos
 
 
 def plugin_entries(plugin_id: str) -> list:
     """某个插件注册的功能入口 [(label, callback)]（主界面 + 积分窗口）。"""
-    if _manager is None:
-        return []
-    pid = str(plugin_id)
-    items = list(_manager.ui._main_menus) + list(_manager.ui._score_menus)
-    return [(i["label"], i["callback"]) for i in items
-            if i.get("owner") == pid and _manager.ui._active(i)]
+    return _manager.ui.owner_entries(plugin_id) if _manager else []
 
 
 def open_plugin_entry(plugin_id: str, **kwargs) -> bool:
@@ -1423,10 +1425,9 @@ def open_plugin_entry(plugin_id: str, **kwargs) -> bool:
             return False
     if kwargs:
         return False
-    for item in list(_manager.ui._main_menus) + list(_manager.ui._score_menus):
-        if item.get("owner") == plugin_id:
-            item["callback"]()
-            return True
+    for _label, callback in _manager.ui.owner_entries(plugin_id):
+        callback()
+        return True
     return False
 
 
@@ -1436,18 +1437,28 @@ def call_plugin(plugin_id: str, action: str = "open", *args, **kwargs):
 
 
 def is_plugin_enabled(plugin_id: str) -> bool:
-    return bool(_load_enabled().get(str(plugin_id), True))
+    """开关在 plugins_data/enabled.json，读写由 C++ 负责（未记录时默认启用）。"""
+    try:
+        return bool(native.call("plugin.is_plugin_enabled",
+                                {"plugin_id": str(plugin_id)}))
+    except native.NativeError as exc:
+        _log(f"读取插件 {plugin_id} 开关失败：{exc}")
+        return True
 
 
 def set_plugin_enabled(plugin_id: str, enabled: bool) -> bool:
     if _manager is not None:
         return _manager.set_enabled(plugin_id, enabled)
-    return _store_enabled(plugin_id, enabled)
+    ok, data = native.try_call("plugin.set_plugin_enabled",
+                              {"plugin_id": str(plugin_id), "enabled": bool(enabled)})
+    return bool(ok and data)
 
 
 def refresh_enabled_states():
     if _manager is not None:
         _manager.sync_enabled_states()
+    else:
+        native.try_call("plugin.refresh_enabled_states")
 
 
 def reload_plugins():

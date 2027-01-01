@@ -10,6 +10,33 @@
 
 ---
 
+## 引擎 4.1.0 / 渲染 4.1.0.2 — 2027-01-01
+
+Windows 端发版（引擎版本不变，渲染版本 `4.1.0.1 → 4.1.0.2`）。其他端渲染版本与引擎版本均不变。
+
+### 一、自动更新同时检测引擎版本与渲染版本
+
+- `native/src/update.cpp`：新增 `update.compare_versions` / `update.local_versions`，本地版本优先读 `version.json` 的 `render_version`（编译期 `TT_RENDER_VERSION` 兜底），云端取 `latest.json` 的 `version`（引擎）与 `site.windows_version`（渲染）；`update.check`、`load_pending` 改为任一版本更高即触发更新，`pending.json` 记录渲染版本。引擎版本改由 `TT_APP_VERSION` 注入，不再硬编码。
+- `core/version.py`、`core_misc.cpp`、`build_exe.py`、`native/build_windows.ps1`：同步写入/读取 `render_version`，`version.json` 同时记录两级版本；`functions/download/win.js` 安装包文件名改用 Windows 渲染版本。
+- `update/update_checker.py`、`win/main.py`：新增 `compare_versions` / `local_versions` / `remote_render_version`，「发现新版本」弹窗明确区分引擎版本与界面/构建更新。
+- `update/latest.json`：新增 Windows 渲染版本 `4.1.0.2`，引擎版本仍为 `4.1.0`。
+
+### 二、自动更新界面优化（沿用上一版改动）
+
+- 更新全过程任务栏与标题栏图标统一使用官网总图标 `assets/app.ico`（不再显示四端身份图标）；`build_exe.py` / `setup.iss` 发布 `app.ico`，`win/main.py` 内嵌精简版兜底兼容 renew 更新，退出更新流程后恢复主界面身份图标。
+- 补丁解压与静默安装改为后台线程执行，界面持续显示动态「正在解压更新包…」「正在安装更新…」、滚动进度条与已用时，屏蔽关闭按钮避免误判卡死；下载窗口统一居中定位与总图标。
+
+---
+
+## 自动更新界面优化（不发版，引擎 4.1.0） — 2027-01-01
+
+仅改 Windows 端自动更新界面与打包资源，不涉及 `native/` 与业务流程；本次不递增版本号、不发发行版。
+
+- 自动更新全过程（确认/下载/解压/安装弹窗）的任务栏与标题栏图标统一使用官网总图标 `assets/app.ico`，不再显示 teacher/student/duty/viewer 四个身份图标；`build_exe.py` 与 `setup.iss` 将 `app.ico` 发布到安装目录，`win/main.py` 内嵌精简版兜底以兼容 renew 增量更新，退出更新流程后恢复主界面原有身份图标。
+- 补丁解压与静默安装改为后台线程执行，界面持续显示动态「正在解压更新包…」「正在安装更新…」、滚动进度条与已用时，屏蔽关闭按钮，避免长时间无变化被误认为卡死；下载窗口同步改用统一的居中定位与官网总图标。
+
+---
+
 ## 官网版本号展示修正（不发版，引擎 4.1.0） — 2027-01-01
 
 仅改官网展示代码，不涉及 `native/`、安装包与业务流程；`core/version.py` 与 `update/latest.json` 的版本号不变，本次不新增构建、不发发行版。

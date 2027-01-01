@@ -1,48 +1,33 @@
 """
 课程表后台常驻服务（进程独立运行，不靠 GUI 存活）
 - 启动方式：pythonw.exe backend_service.py   （无控制台窗口）
-- 职责：每秒刷新课节状态，在进入倒计时窗口时唤起 overlay 全屏窗口，离开时关闭
-- 同时负责拉起桌面悬浮球进程并保活（悬浮球由此进程常驻，不随主界面退出）
+- 职责：循环调度（刷新课节状态、判断该不该拉起 overlay）+ 信号处理
+实现已迁至 C++ 核心（native/src/win_service.cpp）：PID 文件、overlay / 作业窗口 / 悬浮球
+子进程的拉起与结束、后台更新检查线程都由 native.call("win.service.*") 完成，本文件只做转发。
 - 与设置面板 (main.py) 通过共享的 json 文件通信，零 IPC
 """
 
 import os
 import sys
 import time
-import json
 import signal
-import subprocess
-import threading
 from pathlib import Path
 from datetime import datetime
 
 if __package__ in (None, ""):  # 被当作脚本直接运行时，把代码根目录放进 sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from store import schedule_core as sch
 from core import auth
+from core import native
 from core import instance_guard
 from core import paths
-from store import score_records
+from store import schedule_core as sch
 from net import lan_server
 from net import cloud_api
-from store import homework
-from update import update_checker
+from store import score_records
 
 APP_DIR = paths.app_root()
-if getattr(sys, "frozen", False):
-    OVERLAY_SCRIPT = APP_DIR / "ClassSchedule_Overlay.exe"
-    BALL_SCRIPT = APP_DIR / "ClassSchedule_Ball.exe"
-    HOMEWORK_SCRIPT = APP_DIR / "ClassSchedule_Homework.exe"
-else:
-    OVERLAY_SCRIPT = paths.code_root() / "win" / "overlay_window.py"
-    BALL_SCRIPT = paths.code_root() / "win" / "floating_ball_service.py"
-    HOMEWORK_SCRIPT = paths.code_root() / "win" / "homework_overlay.py"
-PID_FILE = APP_DIR / ".backend.pid"    # 自己的 PID 文件（可选）
-LOG_FILE = APP_DIR / "backend.log"     # 简易日志
-HOMEWORK_SHOWN = APP_DIR / "homework_shown.json"   # 记录今天是否已弹过作业
-# 子进程一律隐藏控制台，避免启动/结束时闪黑窗
-_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LOG_FILE = APP_DIR / "backend.log"     # 简易日志（C++ 核心写同一个文件）
 
 
 # ---------- 日志 ----------
@@ -59,205 +44,56 @@ def log(msg: str):
 
 # ---------- PID 文件 ----------
 def write_pid():
-    try:
-        PID_FILE.write_text(str(os.getpid()), encoding="utf-8")
-    except Exception:
-        pass
+    """写 .backend.pid（C++ 侧负责内容与路径）。"""
+    native.try_call("win.service.write_pid")
 
 
 def clean_pid():
-    try:
-        if PID_FILE.exists() and PID_FILE.read_text().strip() == str(os.getpid()):
-            PID_FILE.unlink()
-    except Exception:
-        pass
+    """退出时删掉自己的 PID 文件（内容不是本进程则不动）。"""
+    native.try_call("win.service.clean_pid")
 
 
 def is_already_running() -> bool:
     """PID 文件存在且里面那个 PID 的进程还活着。"""
-    try:
-        if not PID_FILE.exists():
-            return False
-        from net.ball_bridge import pid_alive
-        return pid_alive(int(PID_FILE.read_text().strip()))
-    except (ValueError, OSError):
-        return False
-    except Exception:
-        return False
+    ok, value = native.try_call("win.service.is_already_running")
+    return bool(value) if ok else False
 
 
-# ---------- Overlay 进程管理 ----------
-# 策略：上课/预备铃期间常驻，每轮 poll 一次；窗口被误关后 5 秒内自动重新拉起
-overlay_proc: subprocess.Popen | None = None
-OVERLAY_RESTART_GAP = 5.0
-_overlay_last_try = 0.0
-
-
-def _child_cmd(script: Path) -> list:
-    """子进程启动命令：打包后直接跑 exe，开发模式用 pythonw 跑脚本。"""
-    if getattr(sys, "frozen", False):
-        return [str(script)]
-    import shutil
-    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-    if not os.path.exists(pyw):
-        pyw = shutil.which("pythonw.exe") or shutil.which("pythonw") or sys.executable
-    return [pyw, str(script)]
-
-
+# ---------- Overlay / 作业窗口 / 悬浮球进程管理 ----------
+# 拉起、探活、重启间隔（5 秒）、终止全在 C++ 核心，这里只是动作名字面转发
 def ensure_overlay():
     """倒计时窗口探活：进程不在就重新拉起（最短间隔 5 秒，避免反复闪窗）。"""
-    global overlay_proc, _overlay_last_try
-    if overlay_proc is not None and overlay_proc.poll() is None:
-        return
-    if overlay_proc is not None:
-        log(f"overlay 进程已退出（code={overlay_proc.returncode}），准备重启")
-        overlay_proc = None
-    if time.time() - _overlay_last_try < OVERLAY_RESTART_GAP:
-        return
-    _overlay_last_try = time.time()
-    try:
-        overlay_proc = subprocess.Popen(_child_cmd(OVERLAY_SCRIPT), cwd=str(APP_DIR),
-                                         creationflags=_NO_WINDOW)
-        log(f"overlay 已启动  PID={overlay_proc.pid}")
-    except Exception as e:
-        log(f"spawn overlay 失败: {e}")
-        overlay_proc = None
+    native.try_call("win.service.ensure_overlay")
 
 
 def kill_overlay():
-    """关掉 overlay 进程。用 taskkill /F（最可靠）。"""
-    global overlay_proc
-    if overlay_proc is None:
-        return
-    try:
-        subprocess.run(
-            ["taskkill", "/F", "/PID", str(overlay_proc.pid), "/T"],
-            capture_output=True, timeout=5, creationflags=_NO_WINDOW,
-        )
-        log(f"overlay 已终止  PID={overlay_proc.pid}")
-    except Exception as e:
-        log(f"kill overlay 异常: {e}")
-    overlay_proc = None
-
-
-# ---------- 作业弹窗 ----------
-# 晚辅开始时把当天作业全屏展示一次；同一天只弹一次（状态记在 homework_shown.json）
-homework_proc: subprocess.Popen | None = None
-
-
-def _homework_shown_today(day: str) -> bool:
-    try:
-        with open(HOMEWORK_SHOWN, "r", encoding="utf-8") as f:
-            return str(json.load(f).get("date") or "") == day
-    except (OSError, ValueError):
-        return False
-
-
-def _mark_homework_shown(day: str):
-    try:
-        with open(HOMEWORK_SHOWN, "w", encoding="utf-8") as f:
-            json.dump({"date": day}, f, ensure_ascii=False)
-    except OSError:
-        pass
+    """关掉 overlay 进程。"""
+    native.try_call("win.service.kill_overlay")
 
 
 def ensure_homework(info: dict):
     """晚辅开始时（当天）弹一次作业窗口；没有作业就不弹。"""
-    global homework_proc
-    now = datetime.now()
-    if info.get("day", -1) < 0 or info.get("disabled"):
-        return
-    if now.time() < getattr(sch, "EVENING_START", sch.SCHOOL_END):
-        return
-    day = now.strftime("%Y-%m-%d")
-    if _homework_shown_today(day):
-        return
-    if not homework.today_items():
-        return
-    if homework_proc is not None and homework_proc.poll() is None:
-        return
-    _mark_homework_shown(day)
-    try:
-        homework_proc = subprocess.Popen(_child_cmd(HOMEWORK_SCRIPT), cwd=str(APP_DIR),
-                                         creationflags=_NO_WINDOW)
-        log(f"作业窗口已启动  PID={homework_proc.pid}")
-    except Exception as e:
-        log(f"spawn 作业窗口失败: {e}")
-        homework_proc = None
+    native.try_call("win.service.ensure_homework", {"info": info or {}})
 
 
 def kill_homework():
-    global homework_proc
-    if homework_proc is None:
-        return
-    try:
-        subprocess.run(["taskkill", "/F", "/PID", str(homework_proc.pid), "/T"],
-                       capture_output=True, timeout=5, creationflags=_NO_WINDOW)
-    except Exception:
-        pass
-    homework_proc = None
-
-
-# ---------- 悬浮球进程管理 ----------
-# 与 overlay 不同：悬浮球要「保持常驻」，所以每轮 poll 一次，窗口被关掉几秒后自动拉起
-ball_proc: subprocess.Popen | None = None
-BALL_RESTART_GAP = 5.0
-_ball_last_try = 0.0
+    native.try_call("win.service.kill_homework")
 
 
 def ensure_ball():
     """悬浮球进程不在就拉起（最短间隔 5 秒，避免反复闪窗）。"""
-    global ball_proc, _ball_last_try
-    if ball_proc is not None and ball_proc.poll() is None:
-        return
-    if ball_proc is not None:
-        log(f"ball 进程已退出（code={ball_proc.returncode}），准备重启")
-        ball_proc = None
-    if time.time() - _ball_last_try < BALL_RESTART_GAP:
-        return
-    _ball_last_try = time.time()
-    try:
-        ball_proc = subprocess.Popen(_child_cmd(BALL_SCRIPT), cwd=str(APP_DIR),
-                                     creationflags=_NO_WINDOW)
-        log(f"ball 已启动  PID={ball_proc.pid}")
-    except Exception as e:
-        log(f"spawn ball 失败: {e}")
+    native.try_call("win.service.ensure_ball")
 
 
 def kill_ball():
     """backend 退出时一并关掉悬浮球（没人保活就没有存在的意义）。"""
-    global ball_proc
-    if ball_proc is None:
-        return
-    try:
-        subprocess.run(
-            ["taskkill", "/F", "/PID", str(ball_proc.pid), "/T"],
-            capture_output=True, timeout=5, creationflags=_NO_WINDOW,
-        )
-        log(f"ball 已终止  PID={ball_proc.pid}")
-    except Exception as e:
-        log(f"kill ball 异常: {e}")
-    ball_proc = None
+    native.try_call("win.service.kill_ball")
 
 
 # ---------- 自动更新（开机自启时检查） ----------
-def _update_worker():
-    """开机检查一次，之后每 6 小时检查；只检查不下载，下载由主界面显示进度。"""
-    first = True
-    while running:
-        try:
-            manifest = update_checker.check(force=first)
-            if manifest:
-                log(f"发现新版本 {manifest.get('version')}")
-        except Exception as e:
-            log(f"更新检查异常: {e}")
-        first = False
-        # 每 6 小时检查一次（update_checker 内部还有节流）
-        time.sleep(6 * 3600)
-
-
 def start_update_worker():
-    threading.Thread(target=_update_worker, name="update-check", daemon=True).start()
+    """开机检查一次，之后每 6 小时检查；只检查不下载，下载由主界面显示进度。"""
+    native.try_call("win.service.start_update_worker")
 
 
 # ---------- 主循环 ----------

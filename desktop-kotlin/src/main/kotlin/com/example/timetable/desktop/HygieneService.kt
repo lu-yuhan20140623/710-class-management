@@ -3,16 +3,20 @@ package com.example.timetable.desktop
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** 卫生扣分数据层：记录仍按人保存，字段与 Python 版一致。 */
+/**
+ * 卫生扣分数据层：记录文件由核心读写（store.score.load_hygiene / save_hygiene / hygiene_block），
+ * 这里保留记录拼装与图表统计——核心未提供“新增/撤销卫生记录”的动作。
+ */
 object HygieneService {
     private val defaultReasons = listOf(
         "地面有纸屑", "桌椅摆放不齐", "垃圾桶未倒", "讲台杂乱",
         "卫生角不整洁", "黑板未擦", "窗台有灰", "包干区未打扫",
     )
 
-    fun data(): MutableMap<String, Any?> = DataStore.loadMap("hygiene_data.txt")
+    fun data(): MutableMap<String, Any?> = NativeCore.call("store.score.load_hygiene").asMutableMap()
 
-    fun block(cls: String): MutableMap<String, Any?> = data()[cls].asMutableMap()
+    fun block(cls: String): MutableMap<String, Any?> =
+        NativeCore.call("store.score.hygiene_block", linkedMapOf("cls" to cls)).asMutableMap()
 
     fun reasons(cls: String): List<String> {
         val block = block(cls)
@@ -39,19 +43,21 @@ object HygieneService {
         sids.forEach { sid ->
             val info = stu[sid].asMap()
             if (info.isEmpty()) return@forEach
-            records.add(linkedMapOf<String, Any?>(
-                "id" to "$stamp-$sid",
-                "sid" to sid,
-                "name" to info.str("name"),
-                "group" to (groupOf[sid] ?: "未分组"),
-                "reason" to reason,
-                "score" to score,
-                "note" to note,
-                "time" to now.format(DATE_TIME),
-                "date" to now.toLocalDate().toString(),
-                "by" to by,
-                "by_sid" to "",
-            ))
+            records.add(
+                linkedMapOf<String, Any?>(
+                    "id" to "$stamp-$sid",
+                    "sid" to sid,
+                    "name" to info.str("name"),
+                    "group" to (groupOf[sid] ?: "未分组"),
+                    "reason" to reason,
+                    "score" to score,
+                    "note" to note,
+                    "time" to now.format(DATE_TIME),
+                    "date" to now.toLocalDate().toString(),
+                    "by" to by,
+                    "by_sid" to "",
+                ),
+            )
             count++
         }
         if (count == 0) return 0
@@ -62,7 +68,7 @@ object HygieneService {
         }
         block["records"] = records
         all[cls] = block
-        DataStore.save("hygiene_data.txt", all)
+        NativeCore.call("store.score.save_hygiene", linkedMapOf("data" to all))
         return count
     }
 
@@ -74,7 +80,7 @@ object HygieneService {
         records.removeAt(index)
         block["records"] = records
         all[cls] = block
-        DataStore.save("hygiene_data.txt", all)
+        NativeCore.call("store.score.save_hygiene", linkedMapOf("data" to all))
         return true
     }
 

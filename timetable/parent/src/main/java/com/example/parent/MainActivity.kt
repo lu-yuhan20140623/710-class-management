@@ -93,6 +93,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 核心加载失败只降级（加解密会抛错），不阻断界面启动
+        runCatching { NativeCore.init(applicationContext) }
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.setBackgroundColor(Color.parseColor("#F5F6FA"))

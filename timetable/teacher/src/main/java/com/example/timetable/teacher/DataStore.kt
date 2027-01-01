@@ -3,10 +3,24 @@ package com.example.timetable.teacher
 import android.content.Context
 import java.io.File
 
-/** Android 端数据目录：应用私有 files 目录，避免权限问题。 */
+/**
+ * 应用私有目录与设置读写的薄封装。
+ *
+ * 业务数据（课表、积分、卫生、作业、密钥）已全部交给 C++ 核心，这里只剩两类活：
+ * 1. 核心同样读写的那些文件需要定位到 Context 的 filesDir；
+ * 2. 核心没有对应动作的外设文件（设置、家长账号、设备授权、插件状态）的落盘。
+ * 设置与班级名优先走核心动作，核心未就绪时退回直接读文件，避免提前调用丢配置。
+ */
 object DataStore {
     @Volatile
     var context: Context? = null
+        set(value) {
+            field = value
+            if (value != null) {
+                // 核心缺失时只降级（各服务返回空数据），不阻断界面启动
+                runCatching { NativeCore.init(value) }
+            }
+        }
 
     private val directory: File
         get() = context?.filesDir ?: File(System.getProperty("java.io.tmpdir"), "timetable-teacher")
@@ -39,11 +53,17 @@ object DataStore {
         tmp.renameTo(target)
     }
 
-    fun settings(): MutableMap<String, Any?> = loadMap("settings.json")
+    fun settings(): MutableMap<String, Any?> {
+        val native = NativeCore.tryCall("store.roster.load_settings")
+        if (native is Map<*, *>) return native.asMutableMap()
+        return loadMap("settings.json")
+    }
 
     fun saveSettings(settings: Map<String, Any?>) = save("settings.json", settings)
 
     fun className(): String {
+        val native = NativeCore.tryCall("net.lan.class_name") as? String
+        if (!native.isNullOrBlank()) return native
         val classes = loadList("class_data.txt")
         return classes.firstOrNull { it is String && it.isNotBlank() }?.toString() ?: "七年级10班"
     }

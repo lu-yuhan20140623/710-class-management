@@ -95,16 +95,21 @@ object UpdateService {
         }, "update-check").apply { isDaemon = true }.start()
     }
 
+    /** 版本号拆分规则与比较交给 C++ 核心（update.version_tuple），避免两端口径不一致。 */
     fun isNewer(latest: String, current: String): Boolean {
-        val a = latest.split(".").map { it.toIntOrNull() ?: 0 }
-        val b = current.split(".").map { it.toIntOrNull() ?: 0 }
+        val a = versionTuple(latest)
+        val b = versionTuple(current)
         for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }
-            val y = b.getOrElse(i) { 0 }
+            val x = a.getOrElse(i) { 0L }
+            val y = b.getOrElse(i) { 0L }
             if (x != y) return x > y
         }
         return false
     }
+
+    private fun versionTuple(text: String): List<Long> =
+        NativeCore.tryCall("update.version_tuple", linkedMapOf("text" to text))
+            .asList().mapNotNull { it.toString().toLongOrNull() }
 
     private fun skippedAt(context: Context): Long {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

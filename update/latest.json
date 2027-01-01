@@ -1,11 +1,11 @@
 {
     "version": "4.1.0",
-    "published_at": "2026-12-30",
-    "previous_version": "4.0.5",
+    "published_at": "2027-01-01",
+    "previous_version": "4.1.0",
     "exe_changed": true,
-    "notes": "架构解耦与代码目录分层重构：数据层与插件框架不再依赖界面模块，模块循环依赖大幅减少；根目录 60 个模块整理为 core / store / view / net / plug / win / update 七个包，并新增路径统一入口与插件兼容层（插件无需改动）。本版为结构性更新，文件清单结构变化较大，请使用完整安装包更新，不支持 renew 增量补丁。",
+    "notes": "Windows 端渲染版本 4.1.0.2（引擎版本保持 4.1.0）：自动更新任务栏与标题栏图标统一使用官网总图标，解压与安装期间持续显示「正在解压更新包…」及进度条避免误判卡死；自动更新改为同时检测引擎版本与 Windows 渲染版本，以后仅界面/构建更新也能自动下发。本版运行文件有变化，请使用完整安装包更新。",
     "site": {
-        "windows_version": "4.1.0.1",
+        "windows_version": "4.1.0.2",
         "android_version": "3.2.1",
         "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.5/ClassSchedule_Android_3.2.1.apk",
         "android_pc_version": "1.2.1",
@@ -15,9 +15,10 @@
         "teacher_web": "app/",
         "parent_web": "parent/",
         "setup_size": "32 MB",
-        "hero_badge": "架构解耦重构，界面与数据完全兼容",
+        "hero_badge": "自动更新体验优化，引擎与渲染双版本检测",
         "term": "2026–2027 第一学期",
         "versions": [
+            "4.1.0.2",
             "4.1.0",
             "4.0.5",
             "4.0.4",
@@ -63,9 +64,9 @@
             "更早"
         ]
     },
-    "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.1.0",
+    "release_url": "https://gitee.com/lu-yuhan20140623/710/releases/tag/v4.1.0.2",
     "setup": {
-        "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.1.0/ClassSchedule_Setup_4.1.0.exe",
-        "sha256": "4fe6b71ece64fa73ac4c577b9e4aeef4036c47462bf8367df2d85168f3e40f3a"
+        "url": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.1.0.2/ClassSchedule_Setup_4.1.0.2.exe",
+        "sha256": "c915975ce46b7529ab16b9f3b2cbe7ee5b33cbf434787462c6bc6c3c31d2af34"
     }
 }
