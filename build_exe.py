@@ -1,25 +1,27 @@
 """PyInstaller 打包：生成解耦的多文件运行目录。
 
 产物结构（dist/）：
-    ClassSchedule.exe            启动器（加载 app/main.py，无控制台）
-    ClassSchedule_Backend.exe    启动器（加载 app/backend_service.py，无控制台）
-    ClassSchedule_Overlay.exe    启动器（加载 app/overlay_window.py，无控制台）
-    ClassSchedule_Ball.exe       启动器（加载 app/floating_ball_service.py，无控制台）
-    _internal/                   四个 exe 共享的 Python 运行时与第三方依赖
+    ClassSchedule.exe            教师端启动器（加载 app/main.py，无控制台）
+    ClassSchedule_Student.exe    学生端启动器
+    ClassSchedule_Duty.exe       值日生端启动器
+    ClassSchedule_Viewer.exe     查看信息启动器（免密只读）
+    ClassSchedule_Backend.exe    后台常驻服务启动器
+    ClassSchedule_Overlay.exe    倒计时窗口启动器
+    ClassSchedule_Homework.exe   作业展示启动器
+    ClassSchedule_Ball.exe       桌面悬浮球启动器
+    _internal/                   全部 exe 共享的 Python 运行时与第三方依赖
     app/*.py                     业务代码，补丁可按文件替换
     version.json                 版本号 + 每个文件 sha256 + 整包哈希
 
-四个启动器改用 onedir 模式：每个 exe 只携带自己的启动字节码，
-Python 运行时、标准库和依赖统一放进 _internal/ 共享，避免 4 份
-onefile 各自重复打包同一套运行时，显著降低安装包体积。
+所有启动器都用 onedir 模式：每个 exe 只携带自己的启动字节码，
+Python 运行时、标准库和依赖统一放进 _internal/ 共享，避免重复打包同一套运行时。
 
 业务代码不打进 exe，因此修改代码后只需替换 app/ 下对应文件即可。
-四个 exe 均为窗口模式（--noconsole），启动器把 print 重定向到 logs/*.log。
+所有 exe 均为窗口模式（--noconsole），启动器把 print 重定向到 logs/*.log。
 """
 import ast
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -33,50 +35,28 @@ RUNTIME_DIR = "_internal"
 
 CLEAN = "--clean" in sys.argv or "-c" in sys.argv
 
-# 需要随包发布的业务代码（顺序无关）
-APP_FILES = [
-    "main.py",
-    "ui.py",
-    "ui_theme.py",
-    "ui_dialogs.py",
-    "html_view.py",
-    "backend.py",
-    "backend_service.py",
-    "overlay_window.py",
-    "homework_overlay.py",
-    "homework.py",
-    "schedule_core.py",
-    "auth.py",
-    "autostart.py",
-    "time_debug.py",
-    "student_score.py",
-    "score_data.py",
-    "score_cards.py",
-    "score_students.py",
-    "score_scoring.py",
-    "score_reports.py",
-    "score_groups.py",
-    "score_menu.py",
-    "hygiene.py",
-    "score_records.py",
-    "charts.py",
-    "floating_ball.py",
-    "floating_ball_service.py",
-    "ball_bridge.py",
-    "plugin_events.py",
-    "plugin_api.py",
-    "plugin_market.py",
-    "lan_server.py",
-    "cloud_relay.py",
-    "cloud_api.py",
-    "instance_guard.py",
-    "roles.py",
-    "entry.py",
-    "version.py",
-    "version_manager.py",
-    "updater.py",
-    "update_checker.py",
-]
+# C++ 核心 DLL：与 exe 同目录发布，Python 侧（core/native.py）惰性加载
+CORE_DLL = ROOT / "timetable_core.dll"
+
+# 业务代码按分层包发布：app/ 下保持 core/ store/ view/ net/ plug/ win/ update/ 结构
+CODE_PACKAGES = ["core", "store", "view", "net", "plug", "win", "update"]
+CODE_ROOT_FILES = ["compat.py"]
+
+
+def iter_code_files():
+    """产出 (源文件, 相对 app 目录的 posix 路径)，供复制与清单使用。"""
+    for pkg in CODE_PACKAGES:
+        d = ROOT / pkg
+        if not d.is_dir():
+            continue
+        for p in sorted(d.rglob("*.py")):
+            if "__pycache__" in p.parts:
+                continue
+            yield p, p.relative_to(ROOT).as_posix()
+    for name in CODE_ROOT_FILES:
+        p = ROOT / name
+        if p.is_file():
+            yield p, name
 
 # 随包发布的默认名单（班级 / 学生 / 分组），安装后无需重新录入
 DATA_FILES = [
@@ -87,15 +67,18 @@ DATA_FILES = [
 
 # 已改为官网插件市场在线安装的插件，不随安装包发布
 PLUGIN_EXCLUDE = {"schedule_editor.py", "time_table_editor.py",
-                  "universe_geo.py", "universe_geo"}
+                  "universe_geo.py", "universe_geo", "qwen_agent"}
 
-# (exe 名, 启动器, 是否隐藏控制台) —— 全部窗口模式，不弹黑色控制台
+# (exe 名, 启动器, 是否隐藏控制台, 图标) —— 全部窗口模式，不弹黑色控制台
 SPECS = [
-    ("ClassSchedule", "launcher_main.py", True),
-    ("ClassSchedule_Backend", "launcher_backend.py", True),
-    ("ClassSchedule_Overlay", "launcher_overlay.py", True),
-    ("ClassSchedule_Homework", "launcher_homework.py", True),
-    ("ClassSchedule_Ball", "launcher_ball.py", True),
+    ("ClassSchedule", "launcher_main.py", True, "teacher.ico"),
+    ("ClassSchedule_Student", "launcher_student.py", True, "student.ico"),
+    ("ClassSchedule_Duty", "launcher_duty.py", True, "duty.ico"),
+    ("ClassSchedule_Viewer", "launcher_viewer.py", True, "viewer.ico"),
+    ("ClassSchedule_Backend", "launcher_backend.py", True, "app.ico"),
+    ("ClassSchedule_Overlay", "launcher_overlay.py", True, "app.ico"),
+    ("ClassSchedule_Homework", "launcher_homework.py", True, "app.ico"),
+    ("ClassSchedule_Ball", "launcher_ball.py", True, "app.ico"),
 ]
 
 LAUNCHERS = [s[1] for s in SPECS]
@@ -117,15 +100,15 @@ def bundle_hash(files: dict) -> str:
 
 
 def local_module_names() -> set:
-    return {Path(f).stem for f in APP_FILES + LAUNCHERS}
+    return set(CODE_PACKAGES) | {Path(f).stem for f in LAUNCHERS} | {"compat"}
 
 
 def collect_hidden_imports() -> list:
     """扫描业务代码的 import，补进 exe，避免启动时缺标准库/子模块。"""
     local = local_module_names()
     mods = set()
-    for name in APP_FILES:
-        tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
+    for path, _ in iter_code_files():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -145,12 +128,16 @@ def collect_hidden_imports() -> list:
         "openpyxl.styles", "openpyxl.utils", "et_xmlfile",
         # 悬浮球图片皮肤用（plugins/assets/*.png 裁圆）
         "PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageOps", "PIL.ImageTk",
+        # 插件在运行期动态导入，PyInstaller 静态分析看不到，必须显式声明
+        # 元旦晚会提词器用 win32com 导出 PPT 幻灯片
+        "win32com", "win32com.client", "win32com.client.dynamic",
+        "pythoncom", "pywintypes", "win32api", "win32con",
     }
     return sorted(mods)
 
 
-def build_exe(exe_name: str, entry: str, noconsole: bool, hidden: list,
-              stage: Path):
+def build_exe(exe_name: str, entry: str, noconsole: bool, icon_name: str,
+              hidden: list, stage: Path):
     print(f"\n{'=' * 60}")
     print(f"打包 {exe_name}  ←  {entry}")
     print(f"{'=' * 60}")
@@ -175,7 +162,7 @@ def build_exe(exe_name: str, entry: str, noconsole: bool, hidden: list,
     ]
     if noconsole:
         cmd.append("--noconsole")
-    icon = ROOT / "assets" / "app.ico"
+    icon = ROOT / "assets" / icon_name
     if icon.exists():
         cmd.append(f"--icon={icon}")
     for m in hidden:
@@ -218,16 +205,34 @@ def main():
         shutil.rmtree(runtime)
     hidden = collect_hidden_imports()
 
-    for exe_name, entry, noconsole in SPECS:
-        build_exe(exe_name, entry, noconsole, hidden, stage)
+    for exe_name, entry, noconsole, icon_name in SPECS:
+        build_exe(exe_name, entry, noconsole, icon_name, hidden, stage)
 
-    # 发布业务代码
+    # 发布业务代码（保持 core/ view/ 等分层目录结构）
     app_dir = DIST / "app"
     if app_dir.exists():
         shutil.rmtree(app_dir)
     app_dir.mkdir(parents=True)
-    for name in APP_FILES:
-        shutil.copy2(ROOT / name, app_dir / name)
+    published = 0
+    for src, rel in iter_code_files():
+        dst = app_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        published += 1
+    print(f"  发布业务代码：{published} 个文件（{', '.join(CODE_PACKAGES)}）")
+
+    # C++ 核心 DLL 与 exe 同目录（core/native.py 按 exe 所在目录查找）
+    if CORE_DLL.is_file():
+        shutil.copy2(CORE_DLL, DIST / CORE_DLL.name)
+        print(f"  发布 C++ 核心：{CORE_DLL.name}")
+    else:
+        print(f"  [警告] 未找到 {CORE_DLL.name}，产物将无法加载业务核心")
+
+    # 官网总图标：自动更新窗口任务栏图标统一用 app.ico，不用四端身份图标
+    app_icon = ROOT / "assets" / "app.ico"
+    if app_icon.is_file():
+        shutil.copy2(app_icon, DIST / app_icon.name)
+        print("  发布官网总图标：app.ico")
 
     # 插件目录：保持目录结构发布（运行期自动扫描，不进 version.json 补丁清单）
     plugin_src = ROOT / "plugins"
@@ -279,20 +284,23 @@ def main():
         print(f"  预置默认名单 {name}")
 
     sys.path.insert(0, str(ROOT))
-    from version import VERSION
+    from core.version import VERSION, RENDER_VERSION
 
     files = {}
-    for name in APP_FILES:
-        p = app_dir / name
-        files[name] = {"sha256": sha256_file(p), "size": p.stat().st_size}
+    for _, rel in iter_code_files():
+        p = app_dir / rel
+        files[rel] = {"sha256": sha256_file(p), "size": p.stat().st_size}
 
+    # 运行文件（各启动器 exe + 核心 DLL）哈希：补丁据此提示是否需要覆盖运行文件
     exe_hashes = {
-        p.name: sha256_file(p) for p in sorted(DIST.glob("*.exe"))
+        p.name: sha256_file(p)
+        for p in sorted(list(DIST.glob("*.exe")) + list(DIST.glob("*.dll")))
     }
     flat = {name: info["sha256"] for name, info in files.items()}
 
     manifest = {
-        "version": VERSION,
+        "version": VERSION,              # 引擎版本（3 位，全端一致）
+        "render_version": RENDER_VERSION, # Windows 渲染版本（4 位，本机自动更新比对用）
         "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "bundle_hash": bundle_hash(flat),
         "files": files,
@@ -310,7 +318,7 @@ def main():
         mb = f.stat().st_size / 1024 / 1024
         print(f"  {f.name:30s} {mb:7.1f} MB")
     runtime_size = sum(f.stat().st_size for f in runtime.rglob("*") if f.is_file())
-    print(f"  {RUNTIME_DIR + '/':30s} {runtime_size / 1024 / 1024:7.1f} MB (4 个 exe 共用)")
+    print(f"  {RUNTIME_DIR + '/':30s} {runtime_size / 1024 / 1024:7.1f} MB (全部 exe 共用)")
     print(f"  {'app/*.py':30s} {sum(i['size'] for i in files.values()) / 1024:7.1f} KB")
 
 

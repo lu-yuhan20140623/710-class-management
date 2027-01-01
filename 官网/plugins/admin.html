@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#fbfaf7">
+<title>插件审核台 · 课程表</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root{
+    --bg:#f6f5f1;--paper:#fff;--bg-2:#f0eee8;--ink:#141a26;--ink-2:#4b5567;--dim:#818a9c;
+    --line:#e3e0d8;--line-2:#d5d1c7;--blue:#2563eb;--blue-deep:#1d4ed8;--blue-soft:#eef3ff;
+    --green:#0f9d58;--green-soft:#eaf7ef;--red:#c94444;--red-soft:#fdeeee;
+    --orange:#b0730f;--orange-soft:#fdf4e3;--violet:#7c5cd6;--violet-soft:#f2eefe;
+    --mono:"Cascadia Code","SFMono-Regular",Consolas,monospace;
+    --shadow:0 12px 30px -14px rgba(20,26,38,.18);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Microsoft YaHei UI","PingFang SC","Segoe UI",system-ui,sans-serif;
+    font-size:14.5px;line-height:1.7;-webkit-font-smoothing:antialiased}
+  a{color:var(--blue);text-decoration:none}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  .wrap{max-width:1100px;margin:0 auto;padding:0 24px}
+  header{position:sticky;top:0;z-index:10;background:rgba(246,245,241,.95);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;gap:14px;height:62px}
+  .nav b{font-size:16px}
+  .nav .sub{font-size:11px;letter-spacing:.14em;color:var(--dim)}
+  .nav .spacer{flex:1}
+  main{padding:32px 0 64px}
+  h1{font-size:25px;margin:0 0 6px;letter-spacing:-.02em}
+  .lead{color:var(--ink-2);font-size:13.5px;margin:0 0 22px}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:22px}
+  .gate{max-width:460px;margin:40px auto}
+  .gate h2{margin:0 0 6px;font-size:18px}
+  .gate p{color:var(--dim);font-size:13px;margin:0 0 16px}
+  input,textarea,select{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:9px;
+    background:#fff;color:var(--ink);font:inherit;font-size:14px;outline:none}
+  input:focus,textarea:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+  .inline{display:flex;gap:10px;align-items:flex-start}
+  .btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:9px;
+    background:var(--blue);color:#fff;font-weight:600;font-size:13.5px;white-space:nowrap}
+  .btn:hover{background:var(--blue-deep)}
+  .btn[disabled]{opacity:.55;cursor:not-allowed}
+  .btn.ghost{background:#fff;border:1px solid var(--line);color:var(--ink-2);font-weight:500}
+  .btn.ghost:hover{border-color:var(--line-2);color:var(--ink)}
+  .btn.ok{background:var(--green)}
+  .btn.ok:hover{background:#0b7f47}
+  .btn.danger{background:#fff;border:1px solid #efcaca;color:var(--red);font-weight:500}
+  .btn.danger:hover{background:var(--red-soft)}
+  .btn.sm{padding:6px 12px;font-size:12.5px}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+  .tab{padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--paper);
+    color:var(--ink-2);font-size:13.5px;transition:.15s}
+  .tab:hover{border-color:var(--line-2);color:var(--ink)}
+  .tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  .tab .n{font-size:11px;margin-left:5px;opacity:.75}
+  .list-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .list-head h2{font-size:17px;margin:0;flex:1}
+  .muted{font-size:12.5px;color:var(--dim)}
+  .item{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:12px}
+  .item-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .item-top h3{flex:1;min-width:160px;margin:0;font-size:15.5px}
+  .badge{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+  .badge.ok{background:var(--green-soft);color:var(--green)}
+  .badge.pending{background:var(--violet-soft);color:var(--violet)}
+  .badge.warn{background:var(--orange-soft);color:var(--orange)}
+  .badge.err{background:var(--red-soft);color:var(--red)}
+  .badge.gray{background:#eeece6;color:var(--dim)}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 18px;margin:10px 0 0;font-size:13px;color:var(--ink-2)}
+  .kv span{color:var(--dim)}
+  .kv b{font-weight:600;color:var(--ink)}
+  .desc{margin:10px 0 0;font-size:13.5px;color:var(--ink-2);white-space:pre-wrap;word-break:break-word}
+  .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .tag{font-size:11.5px;background:var(--bg-2);border-radius:6px;padding:2px 8px;color:var(--ink-2)}
+  .mono{font-family:var(--mono);font-size:12px;word-break:break-all;color:var(--ink-2)}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+  .reply{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .reply input{flex:1;min-width:200px}
+  .reply select{width:140px;flex:none}
+  .empty{padding:26px;text-align:center;color:var(--dim);font-size:13.5px;
+    background:var(--paper);border:1px dashed var(--line);border-radius:12px}
+  .msg{font-size:13px;color:var(--red);display:none}
+  .msg.show{display:block}
+  .msg.ok{color:var(--green)}
+  .note{padding:12px 16px;border-radius:10px;background:var(--blue-soft);color:var(--blue-deep);font-size:13px;margin-bottom:18px}
+  @media(max-width:640px){.wrap{padding:0 16px}main{padding:24px 0 48px}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <b>插件审核台</b><span class="sub">REVIEW CONSOLE</span>
+    <span class="spacer"></span>
+    <a href="submit.html" style="font-size:13px;color:var(--ink-2)">开发者中心</a>
+    <a href="./" style="font-size:13px;color:var(--ink-2)">插件市场</a>
+    <button class="btn ghost sm" id="logoutBtn" hidden>退出</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="gate" class="card gate">
+    <h2>审核台登录</h2>
+    <p>请输入管理密钥（Cloudflare Pages 环境变量 <code>PLUGIN_ADMIN_TOKEN</code>，未配置时回退 <code>BUG_ADMIN_TOKEN</code>）。密钥只保存在本机浏览器中。</p>
+    <div class="field">
+      <div class="inline">
+        <input id="tokenInput" type="password" placeholder="管理密钥" autocomplete="off">
+        <button class="btn" id="enterBtn">进入</button>
+      </div>
+    </div>
+    <div class="msg" id="gateMsg"></div>
+  </section>
+
+  <section id="console" hidden>
+    <h1>审核台</h1>
+    <p class="lead">开发者实名审核、插件上架审核与产品建议处理。操作即时生效，请谨慎处理。</p>
+    <div class="note">审核要点：实名信息与手机号一致；安装包 SHA-256 可用；开源许可证与仓库地址匹配；名称、简介、关键词不夸大、不侵权。</div>
+
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-tab="accounts">开发者待审<span class="n" id="countAccounts"></span></button>
+      <button class="tab" data-tab="plugins">插件待审<span class="n" id="countPlugins"></span></button>
+      <button class="tab" data-tab="listed">已上架<span class="n" id="countListed"></span></button>
+      <button class="tab" data-tab="suggests">产品建议<span class="n" id="countSuggests"></span></button>
+    </div>
+
+    <div class="list-head"><h2 id="listTitle">开发者待审</h2><span class="muted" id="listHint"></span>
+      <select id="accountFilter" style="display:none;width:auto;padding:6px 10px;font-size:13px">
+        <option value="open">待审核</option>
+        <option value="verified">已认证</option>
+        <option value="rejected">已驳回</option>
+        <option value="suspended">已暂停</option>
+        <option value="all">全部账号</option>
+      </select>
+      <button class="btn ghost sm" id="refreshBtn">刷新</button></div>
+    <div class="msg" id="actionMsg"></div>
+    <div id="list"><div class="empty">加载中…</div></div>
+  </section>
+</main>
+
+<script>
+(function(){
+  "use strict";
+
+  var TOKEN_KEY = "plugin_admin_token";
+  var token = sessionStorage.getItem(TOKEN_KEY) || "";
+  var tab = "accounts";
+  var accountStatus = "open";
+  var counts = { accounts: 0, plugins: 0, listed: 0, suggests: 0 };
+  var gate = document.getElementById("gate");
+  var consoleEl = document.getElementById("console");
+  var listEl = document.getElementById("list");
+  var actionMsg = document.getElementById("actionMsg");
+
+  var ACCOUNT_STATUS = {
+    pending_phone: { label: "待手机号核验", cls: "warn" },
+    pending: { label: "待实名审核", cls: "pending" },
+    verified: { label: "已认证", cls: "ok" },
+    rejected: { label: "审核未通过", cls: "err" },
+    suspended: { label: "已暂停", cls: "gray" }
+  };
+  var PLUGIN_STATUS = {
+    pending: { label: "待审核", cls: "pending" },
+    approved: { label: "已上架", cls: "ok" },
+    rejected: { label: "需修改", cls: "err" },
+    offline: { label: "已下架", cls: "gray" },
+    withdrawn: { label: "已撤回", cls: "gray" },
+    superseded: { label: "已被替代", cls: "gray" }
+  };
+  var SUGGEST_STATUS = {
+    pending: { label: "待评估", cls: "pending" },
+    planned: { label: "计划中", cls: "warn" },
+    adopted: { label: "已采纳", cls: "ok" },
+    rejected: { label: "暂不采纳", cls: "gray" }
+  };
+  var PLATFORM_LABELS = {
+    windows: "电脑端", android: "安卓端", android_teacher: "安卓教师端",
+    android_parent: "安卓家长端", android_device: "安卓一体机", web: "网页端", all: "全平台"
+  };
+
+  function esc(text){
+    return String(text == null ? "" : text).replace(/[&<>"']/g, function(ch){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch];
+    });
+  }
+  function fmt(ts){
+    if (!ts) return "—";
+    var d = new Date(ts);
+    function p(n){ return String(n).padStart(2, "0"); }
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  function showMsg(text, ok){
+    actionMsg.textContent = text || "";
+    actionMsg.className = "msg" + (text ? " show" : "") + (ok ? " ok" : "");
+    if (text) setTimeout(function(){ actionMsg.className = "msg"; }, 5000);
+  }
+  function api(path, options){
+    options = options || {};
+    var init = { method: options.method || "GET", headers: { "x-admin-token": token } };
+    if (options.body !== undefined){
+      init.headers["content-type"] = "application/json";
+      init.body = JSON.stringify(options.body);
+    }
+    return fetch(path, init).then(function(res){
+      return res.json().catch(function(){ return {}; }).then(function(data){
+        if (!res.ok || !data.ok){
+          var err = new Error(data.error || ("请求失败（" + res.status + "）"));
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  // ---------- 登录 ----------
+  function enter(withToken){
+    if (!withToken){ showMsg("请输入管理密钥"); return; }
+    api("/api/dev/admin/accounts?status=open").then(function(){
+      sessionStorage.setItem(TOKEN_KEY, token);
+      gate.hidden = true;
+      consoleEl.hidden = false;
+      document.getElementById("logoutBtn").hidden = false;
+      loadAll();
+    }).catch(function(err){
+      gate.hidden = false;
+      consoleEl.hidden = true;
+      var msg = document.getElementById("gateMsg");
+      msg.textContent = err.message;
+      msg.className = "msg show";
+    });
+  }
+
+  document.getElementById("enterBtn").addEventListener("click", function(){
+    token = document.getElementById("tokenInput").value.trim();
+    enter(token);
+  });
+  document.getElementById("tokenInput").addEventListener("keydown", function(e){
+    if (e.key === "Enter"){ token = this.value.trim(); enter(token); }
+  });
+  document.getElementById("logoutBtn").addEventListener("click", function(){
+    sessionStorage.removeItem(TOKEN_KEY);
+    token = "";
+    gate.hidden = false;
+    consoleEl.hidden = true;
+    document.getElementById("logoutBtn").hidden = true;
+  });
+
+  // ---------- 列表加载 ----------
+  function loadAll(){
+    return Promise.all([
+      api("/api/dev/admin/accounts?status=" + accountStatus),
+      api("/api/dev/admin/plugins?status=pending"),
+      api("/api/dev/admin/plugins?status=approved"),
+      api("/api/suggest?all=1")
+    ]).then(function(res){
+      counts.accounts = res[0].accounts.length;
+      counts.plugins = res[1].plugins.length;
+      counts.listed = res[2].plugins.length;
+      counts.suggests = res[3].items.length;
+      document.getElementById("countAccounts").textContent = counts.accounts;
+      document.getElementById("countPlugins").textContent = counts.plugins;
+      document.getElementById("countListed").textContent = counts.listed;
+      document.getElementById("countSuggests").textContent = counts.suggests;
+      state.accounts = res[0].accounts;
+      state.pendingPlugins = res[1].plugins;
+      state.listedPlugins = res[2].plugins;
+      state.suggests = res[3].items;
+      render();
+    }).catch(function(err){
+      if (err.status === 401){
+        sessionStorage.removeItem(TOKEN_KEY);
+        gate.hidden = false;
+        consoleEl.hidden = true;
+        document.getElementById("logoutBtn").hidden = true;
+        var msg = document.getElementById("gateMsg");
+        msg.textContent = "密钥无效或已变更，请重新输入";
+        msg.className = "msg show";
+        return;
+      }
+      showMsg(err.message);
+    });
+  }
+
+  var state = { accounts: [], pendingPlugins: [], listedPlugins: [], suggests: [] };
+
+  var TITLES = {
+    accounts: ["开发者待审", "实名资料与手机号核验"],
+    plugins: ["插件待审", "核对元数据与安装包校验值"],
+    listed: ["已上架插件", "可随时下架"],
+    suggests: ["产品建议", "设置处理状态与公开回复"]
+  };
+
+  function render(){
+    document.getElementById("listTitle").textContent = TITLES[tab][0];
+    document.getElementById("listHint").textContent = TITLES[tab][1];
+    document.getElementById("accountFilter").style.display = tab === "accounts" ? "" : "none";
+    if (tab === "accounts") renderAccounts();
+    else if (tab === "plugins") renderPlugins(state.pendingPlugins, "pending");
+    else if (tab === "listed") renderPlugins(state.listedPlugins, "approved");
+    else renderSuggests();
+  }
+
+  function renderAccounts(){
+    if (!state.accounts.length){ listEl.innerHTML = '<div class="empty">没有符合条件的开发者账号</div>'; return; }
+    listEl.innerHTML = state.accounts.map(function(acc){
+      var st = ACCOUNT_STATUS[acc.status] || { label: acc.status, cls: "gray" };
+      var actions = [];
+      if (acc.status === "pending_phone"){
+        actions.push('<button class="btn ghost sm" data-act="verify_phone" data-id="' + esc(acc.id) + '">标记手机号已核验</button>');
+      }
+      if (acc.status === "suspended"){
+        actions.push('<button class="btn ok sm" data-act="restore" data-id="' + esc(acc.id) + '">恢复账号</button>');
+      } else if (acc.status !== "verified"){
+        actions.push('<button class="btn ok sm" data-act="approve" data-id="' + esc(acc.id) + '">通过（核验手机号 + 实名）</button>');
+      }
+      if (acc.status !== "suspended"){
+        actions.push('<button class="btn danger sm" data-act="reject" data-id="' + esc(acc.id) + '">驳回</button>');
+        actions.push('<button class="btn ghost sm" data-act="suspend" data-id="' + esc(acc.id) + '">暂停</button>');
+      }
+      return '<article class="item"><div class="item-top"><h3>' + esc(acc.nickname) +
+        '</h3><span class="badge ' + st.cls + '">' + st.label + "</span></div>" +
+        '<div class="kv">' +
+        "<div><span>真实姓名：</span><b>" + esc(acc.realName) + "</b></div>" +
+        "<div><span>手机号：</span><b>" + esc(acc.phone) + "</b></div>" +
+        "<div><span>身份证：</span><b>" + esc(acc.idNoMasked) + "</b></div>" +
+        "<div><span>注册时间：</span><b>" + fmt(acc.createdAt) + "</b></div>" +
+        (acc.verifiedAt ? "<div><span>认证时间：</span><b>" + fmt(acc.verifiedAt) + "</b></div>" : "") +
+        (acc.rejectReason ? "<div><span>上次意见：</span><b>" + esc(acc.rejectReason) + "</b></div>" : "") +
+        '</div><div class="actions">' + actions.join("") + "</div></article>";
+    }).join("");
+  }
+
+  function renderPlugins(items, mode){
+    if (!items.length){ listEl.innerHTML = '<div class="empty">' + (mode === "pending" ? "没有待审的插件" : "暂无已上架插件") + "</div>"; return; }
+    listEl.innerHTML = items.map(function(item){
+      var st = PLUGIN_STATUS[item.status] || { label: item.status, cls: "gray" };
+      var platforms = (item.platforms || []).map(function(p){ return PLATFORM_LABELS[p] || p; }).join(" / ");
+      var tags = (item.tags || []).map(function(t){ return '<span class="tag">' + esc(t) + "</span>"; }).join("");
+      var actions = [];
+      if (mode === "pending"){
+        actions.push('<button class="btn ok sm" data-act="approve" data-id="' + esc(item.id) + '">通过并上架</button>');
+        actions.push('<button class="btn danger sm" data-act="reject" data-id="' + esc(item.id) + '">驳回</button>');
+      } else {
+        actions.push('<button class="btn danger sm" data-act="offline" data-id="' + esc(item.id) + '">下架</button>');
+      }
+      return '<article class="item"><div class="item-top"><h3>' + esc(item.name) + " <span class=\"muted\">v" + esc(item.version) + "</span></h3>" +
+        '<span class="badge ' + st.cls + '">' + st.label + "</span></div>" +
+        '<div class="kv">' +
+        "<div><span>插件 ID：</span><b>" + esc(item.slug) + "</b></div>" +
+        "<div><span>开发者：</span><b>" + esc(item.ownerNickname || "—") + "</b></div>" +
+        "<div><span>应用端：</span><b>" + esc(platforms || "—") + "</b></div>" +
+        "<div><span>最低支持版本：</span><b>v" + esc(item.min_app_version) + "</b></div>" +
+        "<div><span>开源方式：</span><b>" + (item.open_source ? "开源 · " + esc(item.license) : "闭源") + "</b></div>" +
+        "<div><span>分类：</span><b>" + esc(item.category) + "</b></div>" +
+        "<div><span>提交时间：</span><b>" + fmt(item.createdAt) + "</b></div>" +
+        "<div><span>大小：</span><b>" + (item.size ? (item.size / 1024 / 1024).toFixed(2) + " MB" : "未填写") + "</b></div>" +
+        (item.repo_url ? '<div><span>源码仓库：</span><b><a href="' + esc(item.repo_url) + '" target="_blank" rel="noreferrer">打开</a></b></div>' : "") +
+        (item.homepage ? '<div><span>项目主页：</span><b><a href="' + esc(item.homepage) + '" target="_blank" rel="noreferrer">打开</a></b></div>' : "") +
+        '</div><p class="desc">' + esc(item.summary) + (item.description ? "\n" + esc(item.description) : "") + "</p>" +
+        '<div class="tags">' + tags + "</div>" +
+        '<div class="kv" style="margin-top:10px">' +
+        '<div style="grid-column:1/-1"><span>安装包：</span><a class="mono" href="' + esc(item.download_url) + '" target="_blank" rel="noreferrer">' + esc(item.download_url) + "</a></div>" +
+        '<div style="grid-column:1/-1"><span>SHA-256：</span><span class="mono">' + esc(item.sha256) + "</span></div>" +
+        (item.changelog ? '<div style="grid-column:1/-1"><span>更新说明：</span><b>' + esc(item.changelog) + "</b></div>" : "") +
+        (item.reviewNote ? '<div style="grid-column:1/-1"><span>上次意见：</span><b>' + esc(item.reviewNote) + "</b></div>" : "") +
+        '</div><div class="actions">' + actions.join("") + "</div></article>";
+    }).join("");
+  }
+
+  function renderSuggests(){
+    if (!state.suggests.length){ listEl.innerHTML = '<div class="empty">还没有产品建议</div>'; return; }
+    listEl.innerHTML = state.suggests.map(function(item){
+      var st = SUGGEST_STATUS[item.status] || { label: item.status, cls: "gray" };
+      var sides = (item.sides || []).join(" / ");
+      var options = Object.keys(SUGGEST_STATUS).map(function(key){
+        return '<option value="' + key + '"' + (key === item.status ? " selected" : "") + ">" + SUGGEST_STATUS[key].label + "</option>";
+      }).join("");
+      return '<article class="item"><div class="item-top"><h3>' + esc(item.title) +
+        '</h3><span class="badge ' + st.cls + '">' + st.label + "</span></div>" +
+        '<div class="kv"><div><span>类别：</span><b>' + esc(item.category) + "</b></div>" +
+        "<div><span>产品端：</span><b>" + esc(sides || "—") + "</b></div>" +
+        "<div><span>称呼：</span><b>" + esc(item.author) + "</b></div>" +
+        "<div><span>联系方式：</span><b>" + esc(item.contact || "未留") + "</b></div>" +
+        "<div><span>提交时间：</span><b>" + fmt(item.createdAt) + "</b></div></div>" +
+        '<p class="desc">' + esc(item.content) + "</p>" +
+        '<div class="reply"><select data-role="status" data-id="' + esc(item.id) + '">' + options + "</select>" +
+        '<input data-role="reply" data-id="' + esc(item.id) + '" maxlength="300" placeholder="公开回复（选填）" value="' + esc(item.reply || "") + '">' +
+        '<button class="btn sm" data-act="saveSuggest" data-id="' + esc(item.id) + '">保存</button>' +
+        '<button class="btn danger sm" data-act="deleteSuggest" data-id="' + esc(item.id) + '">删除</button></div></article>';
+    }).join("");
+  }
+
+  // ---------- 操作 ----------
+  listEl.addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    var id = btn.dataset.id;
+    var act = btn.dataset.act;
+
+    if (act === "saveSuggest"){
+      var statusEl = listEl.querySelector('select[data-role="status"][data-id="' + id + '"]');
+      var replyEl = listEl.querySelector('input[data-role="reply"][data-id="' + id + '"]');
+      api("/api/suggest/" + encodeURIComponent(id) + "/status", {
+        method: "POST",
+        body: { status: statusEl.value, reply: replyEl.value }
+      }).then(function(){ showMsg("已保存建议处理状态", true); return loadAll(); })
+        .catch(function(err){ showMsg(err.message); });
+      return;
+    }
+    if (act === "deleteSuggest"){
+      if (!window.confirm("确定删除这条建议？")) return;
+      api("/api/suggest/" + encodeURIComponent(id), { method: "DELETE" })
+        .then(function(){ showMsg("已删除", true); return loadAll(); })
+        .catch(function(err){ showMsg(err.message); });
+      return;
+    }
+
+    var reason = "";
+    if (act === "reject" || act === "offline" || act === "suspend"){
+      reason = window.prompt(act === "reject" ? "请输入驳回原因（会展示给开发者）" : "请输入下架 / 暂停原因（选填）", "") || "";
+      if (act === "reject" && !reason){ showMsg("驳回需要填写原因"); return; }
+    }
+    if (act === "approve" && !window.confirm("确认通过审核？")) return;
+
+    if (tab === "accounts"){
+      api("/api/dev/admin/accounts/" + encodeURIComponent(id), { method: "POST", body: { action: act, reason: reason } })
+        .then(function(){ showMsg("账号状态已更新", true); return loadAll(); })
+        .catch(function(err){ showMsg(err.message); });
+    } else {
+      api("/api/dev/admin/plugins/" + encodeURIComponent(id), { method: "POST", body: { action: act, reason: reason } })
+        .then(function(){ showMsg("插件状态已更新", true); return loadAll(); })
+        .catch(function(err){ showMsg(err.message); });
+    }
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function(btn){
+    btn.addEventListener("click", function(){
+      tab = btn.dataset.tab;
+      Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function(b){
+        b.classList.toggle("on", b === btn);
+      });
+      render();
+    });
+  });
+  document.getElementById("refreshBtn").addEventListener("click", function(){ loadAll(); });
+  document.getElementById("accountFilter").addEventListener("change", function(){
+    accountStatus = this.value;
+    loadAll();
+  });
+
+  // ---------- 启动 ----------
+  if (token) enter(token);
+})();
+</script>
+</body>
+</html>

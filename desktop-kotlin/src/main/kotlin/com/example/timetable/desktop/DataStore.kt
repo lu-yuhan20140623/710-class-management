@@ -7,7 +7,11 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.exists
 
-/** 直接使用原 Python 版的数据文件，保证手机端 / 旧版数据无缝衔接。 */
+/**
+ * 数据目录定位与数据文件读写。
+ * 业务数据统一由核心读写（store.score.* / store.roster.* / store.schedule.*）；
+ * 只有 settings.json 仍需本地落盘——核心未提供整份设置的写入动作。
+ */
 object DataStore {
     val dataDir: Path = locateDataDir()
 
@@ -23,18 +27,19 @@ object DataStore {
 
     fun path(name: String): Path = dataDir.resolve(name)
 
-    fun loadMap(name: String): MutableMap<String, Any?> {
-        val path = path(name)
-        if (!path.exists()) return linkedMapOf()
-        val parsed = runCatching { Json.parse(Files.readString(path, StandardCharsets.UTF_8)) }.getOrNull()
-        return parsed.asMutableMap()
+    fun loadMap(name: String): MutableMap<String, Any?> = when (name) {
+        "student_data.txt" -> NativeCore.call("store.score.load_students").asMutableMap()
+        "group_data.txt" -> NativeCore.call("store.score.load_groups").asMutableMap()
+        "hygiene_data.txt" -> NativeCore.call("store.score.load_hygiene").asMutableMap()
+        "settings.json" -> NativeCore.call("store.roster.load_settings").asMutableMap()
+        "overrides.json" -> NativeCore.call("store.schedule.get_all_overrides").asMutableMap()
+        else -> linkedMapOf()
     }
 
-    fun loadList(name: String): MutableList<Any?> {
-        val path = path(name)
-        if (!path.exists()) return mutableListOf()
-        val parsed = runCatching { Json.parse(Files.readString(path, StandardCharsets.UTF_8)) }.getOrNull()
-        return parsed.asMutableList()
+    fun loadList(name: String): MutableList<Any?> = when (name) {
+        "class_data.txt" -> NativeCore.call("store.score.load_classes").asMutableList()
+        "disabled_ranges.json" -> NativeCore.call("store.schedule.get_all_disabled_ranges").asMutableList()
+        else -> mutableListOf()
     }
 
     fun save(name: String, value: Any?) {
@@ -53,8 +58,6 @@ object DataStore {
 
     fun saveSettings(settings: Map<String, Any?>) = save("settings.json", settings)
 
-    fun className(): String {
-        val classes = loadList("class_data.txt")
-        return classes.firstOrNull { it is String && it.isNotBlank() }?.toString() ?: "七年级10班"
-    }
+    fun className(): String =
+        NativeCore.call("store.score.default_class")?.toString().orEmpty().ifBlank { "七年级10班" }
 }

@@ -14,19 +14,51 @@ data class BoundPc(val id: String, val name: String, val pub: String)
 
 /** 官网后端的本地存储：设备身份、服务器地址、已绑定电脑列表。 */
 object ApiStore {
-    const val DEFAULT_BASE = "https://710-class-management.pages.dev"
-    // 旧默认站点：已换成 Cloudflare Pages，老配置自动沿用新默认
-    private const val LEGACY_BASE = "https://classmanagement.de5.net"
+    const val DEFAULT_BASE = "https://20261120-class-management.top"
+    /** 主域不可达或 5xx 时自动切到兜底域。 */
+    const val BASE_FALLBACK = "https://710-class-management.pages.dev"
+    // 旧默认站点：老配置自动迁到新主域（710 域保留为兜底）
+    private val LEGACY_BASES = setOf(
+        "https://classmanagement.de5.net",
+        "https://710-class-management.pages.dev",
+    )
     private const val PREFS = "lan_config"
+
+    /** 当前实际生效的域名；空表示用设置里的主域。 */
+    @Volatile
+    private var activeBase = ""
+    private var primaryRetryAt = 0L
 
     private fun prefs(ctx: Context) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun base(ctx: Context): String {
         val stored = (prefs(ctx).getString("api_base", "") ?: "").trim().trimEnd('/')
-        if (stored.isBlank() || stored == LEGACY_BASE) return DEFAULT_BASE
+        if (stored.isBlank() || stored in LEGACY_BASES) return DEFAULT_BASE
         return stored
     }
+
+    /** 请求地址：已降级时优先兜底域，5 分钟后再回头试主域。 */
+    fun bases(ctx: Context): List<String> {
+        val primary = base(ctx)
+        if (activeBase.isNotBlank() && activeBase != primary &&
+            System.currentTimeMillis() >= primaryRetryAt
+        ) {
+            activeBase = ""
+        }
+        val first = activeBase.ifBlank { primary }
+        if (first != primary) return listOf(first)
+        return listOf(primary, BASE_FALLBACK).distinct()
+    }
+
+    fun markBase(value: String) {
+        activeBase = value.trimEnd('/')
+        primaryRetryAt = if (activeBase == DEFAULT_BASE) 0L
+        else System.currentTimeMillis() + 300_000L
+    }
+
+    /** 当前可用的云端地址（事件流、更新检查用）。 */
+    fun effective(ctx: Context): String = activeBase.ifBlank { base(ctx) }
 
     fun setBase(ctx: Context, value: String) {
         prefs(ctx).edit().putString("api_base", value.trim().trimEnd('/')).apply()
@@ -113,6 +145,47 @@ object ApiStore {
     fun setHomeworkTarget(ctx: Context, id: String) {
         prefs(ctx).edit().putString("api_homework_target", id).apply()
     }
+
+    /** 本机在这台电脑上的角色：confirm=确认设备（可确认密钥重置），sub=订阅（只读）。 */
+    fun role(ctx: Context, pcId: String): String =
+        if (pcId.isBlank()) "" else prefs(ctx).getString("api_role_$pcId", "") ?: ""
+
+    fun savePcInfo(ctx: Context, pcId: String, role: String, isResetDevice: Boolean) {
+        if (pcId.isBlank()) return
+        prefs(ctx).edit()
+            .putString("api_role_$pcId", role)
+            .putBoolean("api_reset_$pcId", isResetDevice)
+            .apply()
+    }
+
+    // ---- 3.0.0 班级身份（班主任 / 老师 / 科目） ----
+    fun classId(ctx: Context): String =
+        prefs(ctx).getString("api_class_id", "") ?: ""
+
+    fun classRole(ctx: Context): String =
+        prefs(ctx).getString("api_class_role", "") ?: ""
+
+    fun classSubject(ctx: Context): String =
+        prefs(ctx).getString("api_class_subject", "") ?: ""
+
+    fun classPcId(ctx: Context): String =
+        prefs(ctx).getString("api_class_pc", "") ?: ""
+
+    fun setClassInfo(ctx: Context, classId: String, role: String, subject: String, pcId: String) {
+        prefs(ctx).edit()
+            .putString("api_class_id", classId)
+            .putString("api_class_role", role)
+            .putString("api_class_subject", subject)
+            .putString("api_class_pc", pcId)
+            .apply()
+    }
+
+    fun clearClassInfo(ctx: Context) {
+        prefs(ctx).edit()
+            .remove("api_class_id").remove("api_class_role")
+            .remove("api_class_subject").remove("api_class_pc")
+            .apply()
+    }
 }
 
 /**
@@ -124,6 +197,7 @@ class ApiClient(
     private val onSnapshot: (JSONObject) -> Unit,
     private val onStatus: (String, Boolean) -> Unit,
     private val onBindRequest: (JSONObject) -> Unit,
+    private val onTeacherRequest: (JSONObject) -> Unit = {},
 ) {
     companion object {
         // RFC 3526 group 14，与电脑端 cloud_relay.py 的 P 完全一致
@@ -138,9 +212,13 @@ class ApiClient(
                     "CBF6955817183995497CEA956AE515D2261898FA051015728E5A8AACAA68FF" +
                     "FFFFFFFFFFFFFF", 16)
 
-        // 上一次请求一结束就发下一次，只留极小间隔；失败才退避
-        private const val IDLE_GAP_MS = 600L
+        // 快照未变化时服务端只回一个小包；5 秒一轮足够及时，退到后台时 onStop 会停掉
+        private const val IDLE_GAP_MS = 5000L
+        // 推送长连接在线时只保留 30 秒兜底轮询（变化由服务端即时推来）
+        private const val STREAM_GAP_MS = 30_000L
         private const val ERROR_GAP_MS = 5000L
+        private const val MAX_ERROR_GAP_MS = 60_000L
+        private const val ROLE_REFRESH_GAP = 60_000L
 
         class HttpError(val code: Int, message: String) : Exception(message)
 
@@ -148,7 +226,28 @@ class ApiClient(
             ctx: Context, method: String, path: String,
             body: JSONObject? = null, auth: Boolean = true,
         ): JSONObject {
-            val conn = (URL(ApiStore.base(ctx) + path).openConnection() as HttpURLConnection)
+            var lastError: Exception? = null
+            for (base in ApiStore.bases(ctx)) {
+                try {
+                    val json = requestOnce(ctx, base, method, path, body, auth)
+                    ApiStore.markBase(base)
+                    return json
+                } catch (e: HttpError) {
+                    // 4xx 是业务错误，换域名也没用；5xx 才继续兜底
+                    if (e.code < 500) throw e
+                    lastError = e
+                } catch (e: java.io.IOException) {
+                    lastError = e
+                }
+            }
+            throw lastError ?: HttpError(0, "官网后端不可达")
+        }
+
+        private fun requestOnce(
+            ctx: Context, base: String, method: String, path: String,
+            body: JSONObject?, auth: Boolean,
+        ): JSONObject {
+            val conn = (URL(base + path).openConnection() as HttpURLConnection)
             try {
                 conn.requestMethod = method
                 conn.connectTimeout = 6000
@@ -221,6 +320,105 @@ class ApiClient(
         }
 
         /**
+         * 电脑信息：返回里带 role（confirm=确认设备，sub=订阅只读）与 isResetDevice，
+         * 换绑后旧手机在后端会被降级成 sub。
+         */
+        fun pcInfo(ctx: Context, pcIdInput: String): JSONObject {
+            val pcId = pcIdInput.trim()
+            if (pcId.isBlank()) throw IllegalArgumentException("电脑 ID 不能为空")
+            ensureDevice(ctx)
+            return request(ctx, "GET", "/api/pc/$pcId")
+        }
+
+        // ---- 3.0.0 班级 / 审批 / 家长账号 ----
+        private fun enc(value: String): String =
+            java.net.URLEncoder.encode(value, "UTF-8")
+
+        /** 公开查询：班级名与学生名单（家长选人、老师确认班级用）。 */
+        fun classLookup(ctx: Context, classId: String): JSONObject =
+            request(ctx, "GET", "/api/class/" + enc(classId.trim()), auth = false)
+
+        /** 老师申请加入班级：申请会出现在班主任手机上，1 小时内有效。 */
+        fun classJoin(ctx: Context, classId: String): JSONObject {
+            ensureDevice(ctx)
+            val body = JSONObject()
+                .put("pub", RelayCrypto.publicValue(ApiStore.priv(ctx), P).toString(16))
+                .put("name", android.os.Build.MODEL)
+            return request(ctx, "POST", "/api/class/" + enc(classId.trim()) + "/join", body)
+        }
+
+        fun classMe(ctx: Context, classId: String): JSONObject {
+            ensureDevice(ctx)
+            return request(ctx, "GET", "/api/class/" + enc(classId.trim()) + "/me")
+        }
+
+        /** 班主任直接生效；其他老师会生成一条改科目申请。 */
+        fun setClassSubject(ctx: Context, classId: String, subject: String): JSONObject {
+            ensureDevice(ctx)
+            return request(
+                ctx, "POST", "/api/class/" + enc(classId.trim()) + "/subject",
+                JSONObject().put("subject", subject),
+            )
+        }
+
+        fun teacherInbox(ctx: Context): JSONArray {
+            ensureDevice(ctx)
+            return request(ctx, "GET", "/api/teacher/inbox").optJSONArray("requests") ?: JSONArray()
+        }
+
+        fun decideTeacher(
+            ctx: Context, requestId: String, approve: Boolean, subject: String,
+        ): JSONObject {
+            ensureDevice(ctx)
+            return request(
+                ctx, "POST", "/api/teacher/inbox/" + enc(requestId) + "/decide",
+                JSONObject().put("approve", approve).put("subject", subject),
+            )
+        }
+
+        fun parents(ctx: Context, classId: String): JSONArray {
+            ensureDevice(ctx)
+            return request(ctx, "GET", "/api/class/" + enc(classId.trim()) + "/parents")
+                .optJSONArray("accounts") ?: JSONArray()
+        }
+
+        fun createParents(ctx: Context, classId: String, accounts: JSONArray): JSONArray {
+            ensureDevice(ctx)
+            return request(
+                ctx, "POST", "/api/class/" + enc(classId.trim()) + "/parents",
+                JSONObject().put("accounts", accounts),
+            ).optJSONArray("accounts") ?: JSONArray()
+        }
+
+        fun deleteParent(ctx: Context, classId: String, accountId: String) {
+            ensureDevice(ctx)
+            request(ctx, "DELETE", "/api/class/" + enc(classId.trim()) + "/parents/" + enc(accountId))
+        }
+
+        fun unbindParent(ctx: Context, classId: String, accountId: String) {
+            ensureDevice(ctx)
+            request(
+                ctx, "POST",
+                "/api/class/" + enc(classId.trim()) + "/parents/" + enc(accountId) + "/unbind",
+                JSONObject(),
+            )
+        }
+
+        fun setTeacherSubject(ctx: Context, classId: String, phoneId: String, subject: String) {
+            ensureDevice(ctx)
+            request(
+                ctx, "POST",
+                "/api/class/" + enc(classId.trim()) + "/teachers/" + enc(phoneId) + "/subject",
+                JSONObject().put("subject", subject),
+            )
+        }
+
+        fun removeTeacher(ctx: Context, classId: String, phoneId: String) {
+            ensureDevice(ctx)
+            request(ctx, "DELETE", "/api/class/" + enc(classId.trim()) + "/teachers/" + enc(phoneId))
+        }
+
+        /**
          * 布置作业：把作业加密后发到已绑定的电脑（与确认消息同一条通道）。
          * 未绑定电脑时直接报错，符合“任何同步都必须绑定”的规则。
          */
@@ -244,16 +442,32 @@ class ApiClient(
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
     private var thread: Thread? = null
+    // 快照推送长连接：收到事件只是唤醒轮询线程立即拉一次
+    private var streamThread: Thread? = null
+    private var streamConn: HttpURLConnection? = null
+    @Volatile private var streamGen = 0
+    @Volatile private var streamOnline = false
     private var lastStatus = ""
     private val pendingDecisions = ArrayList<JSONObject>()
+    private var lastRolePc = ""
+    private var lastRoleAt = 0L
+    private var lastTeacherPoll = 0L
+    // 上一次拿到的快照版本：带 since/etag 请求，服务端未变化时不再下发整份密文
+    @Volatile private var lastSnapAt = 0L
+    private var lastSnapEtag = ""
+    private var errorStreak = 0
     // 已经弹过窗的绑定申请：手机没点之前不重复弹
     private val shownRequests = HashSet<String>()
 
     fun start() {
         if (running) return
         running = true
-        RelayLog.log("官网云端启动：${ApiStore.base(ctx)} / ${ApiStore.activeId(ctx).take(8)}")
+        RelayLog.log("官网云端启动：${ApiStore.effective(ctx)} / ${ApiStore.activeId(ctx).take(8)}")
         thread = Thread({ loop() }, "api-cloud").apply {
+            isDaemon = true
+            start()
+        }
+        streamThread = Thread({ streamLoop(++streamGen) }, "api-cloud-stream").apply {
             isDaemon = true
             start()
         }
@@ -261,7 +475,13 @@ class ApiClient(
 
     fun stop() {
         running = false
+        streamGen++
+        thread?.interrupt()
         thread = null
+        streamThread?.interrupt()
+        streamThread = null
+        try { streamConn?.disconnect() } catch (_: Exception) {}
+        streamConn = null
     }
 
     fun enqueueDecision(id: String, approve: Boolean) {
@@ -269,6 +489,93 @@ class ApiClient(
             pendingDecisions.add(JSONObject().put("id", id).put("approve", approve))
         }
         thread?.interrupt()
+    }
+
+    /**
+     * 长连接：电脑端一上传，服务端立刻推一条事件，这里把轮询线程叫醒立即拉取，
+     * 变化 1 秒内就能看到。断线（服务端重启、网络切换）按 1s→2s→…→15s 退避重连，
+     * 重连时带 since 补拉，断线期间的变化不会丢。
+     */
+    private fun streamLoop(gen: Int) {
+        var backoff = 1000L
+        while (alive(gen)) {
+            val pcId = ApiStore.activeId(ctx)
+            if (pcId.isBlank() || ApiStore.deviceId(ctx).isBlank()) {
+                if (!sleepQuiet(3000, gen)) return
+                continue
+            }
+            var conn: HttpURLConnection? = null
+            var online = false
+            try {
+                val query = if (lastSnapAt > 0L) "?since=$lastSnapAt" else ""
+                conn = URL(ApiStore.effective(ctx) + "/api/pc/$pcId/stream$query")
+                    .openConnection() as HttpURLConnection
+                streamConn = conn
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 6000
+                // 服务端 20 秒一次心跳，120 秒都没数据说明连接已死
+                conn.readTimeout = 120_000
+                conn.setRequestProperty("X-Device-Id", ApiStore.deviceId(ctx))
+                conn.setRequestProperty("Authorization", "Bearer " + ApiStore.secret(ctx))
+                conn.setRequestProperty("Accept", "text/event-stream")
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    // 未授权/被解绑：交给轮询线程提示，过一会儿再试
+                    if (!sleepQuiet(15_000, gen)) return
+                    continue
+                }
+                online = true
+                streamOnline = true
+                backoff = 1000L
+                val reader = conn.inputStream.bufferedReader()
+                val data = StringBuilder()
+                while (alive(gen)) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) {
+                        if (data.isNotEmpty()) {
+                            onStreamEvent(data.toString())
+                            data.setLength(0)
+                        }
+                    } else if (line.startsWith("data:")) {
+                        data.append(line.substring(5).trim())
+                    }
+                    // 冒号开头的是心跳注释，忽略即可
+                }
+            } catch (_: Exception) {
+                // 断线：下面统一退避重连
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
+                streamConn = null
+                streamOnline = false
+            }
+            if (!alive(gen)) return
+            val wait = if (online) 500L else backoff
+            if (!sleepQuiet(wait + (0..800).random(), gen)) return
+            if (!online) backoff = (backoff * 2).coerceAtMost(15_000L)
+        }
+    }
+
+    private fun onStreamEvent(text: String) {
+        val msg = try { JSONObject(text) } catch (_: Exception) { return }
+        if (msg.optBoolean("hello")) return
+        val phoneId = msg.optString("phoneId")
+        if (phoneId.isNotEmpty() && phoneId != ApiStore.deviceId(ctx)) return
+        val at = msg.optLong("updatedAt", 0L)
+        // 版本号不比本地新就不用跑一轮
+        if (at > 0L && at <= lastSnapAt) return
+        thread?.interrupt()
+    }
+
+    private fun alive(gen: Int): Boolean = running && gen == streamGen
+
+    /** 可被 stop() 打断的等待；返回 false 表示已经停止。 */
+    private fun sleepQuiet(ms: Long, gen: Int): Boolean {
+        return try {
+            Thread.sleep(ms)
+            alive(gen)
+        } catch (_: InterruptedException) {
+            alive(gen)
+        }
     }
 
     private fun status(text: String, ok: Boolean) {
@@ -304,11 +611,20 @@ class ApiClient(
                 ok = false
                 status("官网云端不可达：${e.message ?: e.javaClass.simpleName}", false)
             }
-            // 请求完成即进入下一轮，不再固定等 8 秒
+            // 成功：5 秒一轮；连续失败：5s→10s→20s→40s→60s 指数退避
             val spent = System.currentTimeMillis() - started
-            val gap = if (ok) IDLE_GAP_MS else ERROR_GAP_MS
+            if (ok) {
+                errorStreak = 0
+            } else {
+                errorStreak = (errorStreak + 1).coerceAtMost(4)
+            }
+            val gap = when {
+                !ok -> (ERROR_GAP_MS shl errorStreak).coerceAtMost(MAX_ERROR_GAP_MS)
+                streamOnline -> STREAM_GAP_MS
+                else -> IDLE_GAP_MS
+            }
             try {
-                Thread.sleep((gap - spent).coerceAtLeast(0))
+                Thread.sleep((gap - spent).coerceAtLeast(1000L))
             } catch (_: InterruptedException) {
             }
         }
@@ -339,25 +655,73 @@ class ApiClient(
             return
         }
         ensureDevice(ctx)
+        refreshRole(pcId)
 
         val k = RelayCrypto.deriveKey(
             BigInteger(pc.pub, 16), ApiStore.priv(ctx), P
         )
 
-        val res = request(ctx, "GET", "/api/pc/$pcId/snapshot")
-        if (res.optBoolean("exists")) {
+        val query = if (lastSnapAt > 0L) {
+            "?since=$lastSnapAt&etag=" +
+                java.net.URLEncoder.encode(lastSnapEtag, "UTF-8")
+        } else {
+            ""
+        }
+        val res = request(ctx, "GET", "/api/pc/$pcId/snapshot$query")
+        if (!res.optBoolean("exists")) {
+            status("官网云端 · 等待电脑上传…", false)
+        } else if (!res.optBoolean("changed", true)) {
+            // 未变化：服务端只回了 updatedAt/etag，不下载、不解密
+            lastSnapAt = res.optLong("updatedAt", lastSnapAt)
+            status("官网云端 · 已连接", true)
+        } else {
             try {
                 val json = JSONObject(RelayCrypto.decrypt(k, res.getString("cipher")))
+                lastSnapAt = res.optLong("updatedAt", System.currentTimeMillis())
+                lastSnapEtag = res.optString("etag")
                 if (running) handler.post { onSnapshot(json) }
                 status("官网云端 · 已连接", true)
             } catch (_: Exception) {
                 status("官网云端 · 等待电脑端刷新…", false)
             }
-        } else {
-            status("官网云端 · 等待电脑上传…", false)
         }
 
         flushDecisions(pcId, k)
+    }
+
+    /** 角色（confirm/sub）只用于展示与拦截确认操作，60 秒刷新一次即可，取不到不影响同步。 */
+    private fun refreshRole(pcId: String) {
+        val now = System.currentTimeMillis()
+        if (pcId != lastRolePc || now - lastRoleAt >= ROLE_REFRESH_GAP) {
+            lastRolePc = pcId
+            lastRoleAt = now
+            try {
+                val info = pcInfo(ctx, pcId)
+                ApiStore.savePcInfo(ctx, pcId, info.optString("role"), info.optBoolean("isResetDevice"))
+                val cls = info.optString("classId")
+                if (cls.isNotBlank()) {
+                    // 3.0.0：班主任 / 任课老师身份与学科，作业页据此限制科目
+                    ApiStore.setClassInfo(
+                        ctx, cls,
+                        if (info.optBoolean("isHead")) "head" else info.optString("memberRole"),
+                        info.optString("subject"), pcId,
+                    )
+                }
+                // 班主任：拉一次待审批的加入 / 改科目申请
+                if (info.optBoolean("isHead") && now - lastTeacherPoll >= ROLE_REFRESH_GAP) {
+                    lastTeacherPoll = now
+                    val arr = teacherInbox(ctx)
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val rid = item.optString("requestId")
+                        if (rid.isEmpty()) continue
+                        val fresh = synchronized(shownRequests) { shownRequests.add(rid) }
+                        if (fresh) handler.post { if (running) onTeacherRequest(item) }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun flushDecisions(pcId: String, k: javax.crypto.spec.SecretKeySpec) {

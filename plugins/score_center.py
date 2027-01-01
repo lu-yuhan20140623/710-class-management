@@ -22,8 +22,9 @@ from tkinter import ttk, messagebox
 import charts
 from score_records import fmt_delta
 from ui import (
-    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS,
-    FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK,
+    BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BTN_PRIMARY_HOVER,
+    BORDER,
+    FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK, FG_ON_PRIMARY,
     center_window, dpi_scale, make_free_window,
 )
 
@@ -175,9 +176,11 @@ class ScoreCenterWindow:
 
     def _btn(self, parent, text, command, primary=False):
         bg = BG_IN_CLASS if primary else BG_CELL
-        active = "#4b7b4b" if primary else BG_CELL_ALT
-        return tk.Button(parent, text=text, command=command, bg=bg, fg=FG_TEXT,
-                         activebackground=active, activeforeground=FG_TEXT,
+        active = BTN_PRIMARY_HOVER if primary else BG_CELL_ALT
+        return tk.Button(parent, text=text, command=command, bg=bg,
+                         fg=FG_ON_PRIMARY if primary else FG_TEXT,
+                         activebackground=active,
+                         activeforeground=FG_ON_PRIMARY if primary else FG_TEXT,
                          relief=tk.FLAT, font=(FONT, 10, "bold" if primary else "normal"),
                          padx=14, pady=6, cursor="hand2")
 
@@ -346,12 +349,12 @@ class ScoreCenterWindow:
         for i in range(5):
             val = vmax - span * i / 4
             y = y_of(val)
-            canvas.create_line(pad_l, y, w - pad_r, y, fill="#3a3a4a", width=1)
+            canvas.create_line(pad_l, y, w - pad_r, y, fill=BORDER, width=1)
             canvas.create_text(pad_l - int(8 * k), y, text=f"{val:+.0f}",
                                anchor="e", font=(FONT, 8), fill=FG_DIM)
         zero_y = y_of(0)
         canvas.create_line(pad_l, zero_y, w - pad_r, zero_y,
-                           fill="#6a6a80", width=1, dash=(4, 4))
+                           fill=FG_DIM, width=1, dash=(4, 4))
 
         # 面积
         coords = [pad_l, zero_y]
@@ -359,7 +362,7 @@ class ScoreCenterWindow:
             coords.extend((x_of(i), y_of(val)))
         coords.extend((x_of(len(values) - 1), zero_y))
         if len(values) > 1:
-            canvas.create_polygon(coords, fill="#27405c", outline="")
+            canvas.create_polygon(coords, fill=BG_ACTIVE, outline="")
 
         # 折线
         line = []
@@ -508,7 +511,7 @@ class ScoreCenterWindow:
             tk.Label(row, text=str(extra), font=(FONT, 9), bg=BG_CELL,
                      fg=FG_DIM, width=10).pack(side=tk.LEFT)
             bar_w = int(220 * max(0.02, abs(value) / max_val))
-            track = tk.Frame(row, bg="#2f2f3f", height=12)
+            track = tk.Frame(row, bg=BG_CELL, height=12)
             track.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
             fill = tk.Frame(track, bg=FG_ACCENT if value >= 0 else FG_DANGER,
                             height=12, width=max(2, bar_w))
@@ -606,7 +609,7 @@ class ScoreCenterWindow:
                       fg=FG_WARN, relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                       command=self._undo_recent).pack(side=tk.RIGHT)
             tk.Button(bar, text="撤销选中", font=(FONT, 9), bg=BG_IN_CLASS,
-                      fg=FG_TEXT, relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
+                      fg=FG_ON_PRIMARY, relief=tk.FLAT, padx=10, pady=3, cursor="hand2",
                       command=self._undo_selected).pack(side=tk.RIGHT, padx=6)
 
         body = tk.Frame(parent, bg=BG_PANEL)
@@ -619,7 +622,8 @@ class ScoreCenterWindow:
         style.configure("Center.Treeview.Heading", background=BG_PANEL,
                         foreground=FG_ACCENT, relief=tk.FLAT,
                         font=(FONT, 9, "bold"))
-        style.map("Center.Treeview", background=[("selected", "#2f5f8f")])
+        style.map("Center.Treeview", background=[("selected", BG_IN_CLASS)],
+                  foreground=[("selected", FG_ON_PRIMARY)])
         self._hist_tree = ttk.Treeview(
             body, columns=("time", "student", "group", "delta", "reason", "week"),
             show="headings", style="Center.Treeview",

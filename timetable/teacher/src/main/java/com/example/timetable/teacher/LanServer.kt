@@ -1,201 +1,151 @@
 package com.example.timetable.teacher
 
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.Inet4Address
-import java.net.InetAddress
-import java.net.NetworkInterface
-import java.net.ServerSocket
-import java.net.Socket
-import java.nio.charset.StandardCharsets
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.UUID
 
-/** Android 版局域网只读服务，接口与 Python 电脑端一致。 */
+/**
+ * 局域网只读服务：HTTP 服务端、SSE 推送、配对授权、家长账号登录都由 C++ 核心
+ * （net.lan.*）实现，这里只做转发，不再自己起 ServerSocket。
+ */
 object LanServer {
-    private const val DEFAULT_PORT = 8765
-    private var server: ServerSocket? = null
-    private val executor = Executors.newCachedThreadPool { r ->
-        Thread(r, "lan-teacher").apply { isDaemon = true }
-    }
-    private val subscribers = Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
-    private var lastFingerprint: Any? = null
-    private var lastPushAt = 0L
+    private const val STATUS_TTL = 500L
 
     @Volatile
-    var running: Boolean = false
-        private set
+    private var cachedStatus: Map<String, Any?> = emptyMap()
 
     @Volatile
-    var port: Int = DEFAULT_PORT
-        private set
+    private var cachedAt = 0L
 
-    fun start(port: Int = configuredPort()): String? = synchronized(this) {
-        if (running) return "服务已经在运行"
-        val socket = runCatching { ServerSocket(port) }
-            .getOrElse { return "端口 $port 启动失败：${it.message}" }
-        server = socket
-        this.port = port
-        running = true
-        lastFingerprint = null
-        executor.execute {
-            while (running) {
-                try {
-                    val client = socket.accept() ?: break
-                    executor.execute { handle(client) }
-                } catch (_: Exception) {
-                    break
-                }
-            }
+    private fun status(): Map<String, Any?> {
+        val now = System.currentTimeMillis()
+        if (now - cachedAt > STATUS_TTL) {
+            cachedAt = now
+            cachedStatus = NativeCore.tryCall("net.lan.status").asMap()
         }
-        null
+        return cachedStatus
     }
 
-    fun stop() = synchronized(this) {
-        running = false
-        runCatching { server?.close() }
-        server = null
-        subscribers.forEach { runCatching { it.close() } }
-        subscribers.clear()
+    val running: Boolean
+        get() = status()["running"] == true
+
+    val port: Int
+        get() = status()["port"].asInt()
+
+    fun start(port: Int = configuredPort()): String? {
+        val result = NativeCore.tryCall("net.lan.start", linkedMapOf("port" to port)).asList()
+        cachedAt = 0L
+        if (result.getOrNull(0) == true) return null
+        return result.getOrNull(1)?.toString().orEmpty().ifBlank { "局域网服务启动失败" }
     }
 
-    fun configuredPort(): Int {
-        val value = DataStore.settings()["lan_port"]?.toString()?.toIntOrNull() ?: return DEFAULT_PORT
-        return if (value in 1024..65535) value else DEFAULT_PORT
+    fun stop() {
+        NativeCore.tryCall("net.lan.stop")
+        cachedAt = 0L
     }
 
-    fun url(): String = "http://${lanIp()}:$port"
+    fun configuredPort(): Int = NativeCore.tryCall("net.lan.configured_port").asInt(8765)
 
-    private fun lanIp(): String {
-        runCatching {
-            NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
-                .firstOrNull { it is Inet4Address && !it.isLoopbackAddress && it.isSiteLocalAddress }
-                ?.hostAddress
-                ?.let { return it }
-        }
-        return runCatching { InetAddress.getByName("127.0.0.1").hostAddress }.getOrDefault("127.0.0.1")
+    fun url(): String = NativeCore.tryCall("net.lan.base_url")?.toString().orEmpty()
+
+    fun lanPcId(): String = NativeCore.tryCall("net.lan.lan_pc_id")?.toString().orEmpty()
+
+    // ---------------- 家长端（局域网只读） ----------------
+
+    fun parentClassId(): String {
+        val info = NativeCore.tryCall("net.lan.parent_class_info").asMap()
+        val saved = info.str("classId")
+        if (saved.isNotBlank()) return saved
+        val generated = lanPcId().uppercase()
+        saveParentContext(generated, parentAccounts())
+        return generated
     }
 
-    private fun handle(socket: Socket) {
-        try {
-            socket.soTimeout = 5000
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-            val request = reader.readLine() ?: return
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isEmpty()) break
-            }
-            val path = request.split(" ").getOrNull(1) ?: "/"
-            when {
-                path == "/" -> sendText(socket, "课程表教师端（Android）\n/api/snapshot /api/state /api/schedule /api/scores /api/hygiene /api/events\n")
-                path == "/api/ping" -> sendJson(socket, linkedMapOf(
-                    "ok" to true, "app" to "class-schedule", "device" to "android-teacher", "time" to System.currentTimeMillis(),
-                ))
-                path == "/api/snapshot" -> sendJson(socket, SnapshotBuilder.build())
-                path == "/api/state" -> sendJson(socket, SnapshotBuilder.build()["state"] ?: emptyMap<String, Any?>())
-                path == "/api/schedule" -> {
-                    val snap = SnapshotBuilder.build()
-                    sendJson(socket, linkedMapOf(
-                        "periods" to snap["periods"], "extra_slots" to snap["extra_slots"],
-                        "schedule" to snap["schedule"], "extra_schedule" to snap["extra_schedule"],
-                    ))
-                }
-                path == "/api/scores" -> {
-                    val snap = SnapshotBuilder.build()
-                    sendJson(socket, linkedMapOf("students" to snap["students"], "groups" to snap["groups"]))
-                }
-                path == "/api/hygiene" -> sendJson(socket, SnapshotBuilder.build()["hygiene"] ?: emptyMap<String, Any?>())
-                path == "/api/events" -> sse(socket)
-                else -> sendJson(socket, linkedMapOf("error" to "not found"))
-            }
-        } catch (_: Exception) {
-            runCatching { socket.close() }
-        }
+    fun setParentClassId(value: String) {
+        saveParentContext(value.trim().uppercase(), parentAccounts())
     }
 
-    private fun sendJson(socket: Socket, value: Any?) {
-        val body = Json.stringify(value).toByteArray(StandardCharsets.UTF_8)
-        val header = "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n" +
-            "Access-Control-Allow-Origin: *\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-        socket.getOutputStream().write(header.toByteArray(StandardCharsets.UTF_8) + body)
-        socket.getOutputStream().flush()
-        socket.close()
+    /** 核心没有「读家长账号」的动作，只能读它写下的同一份文件。 */
+    fun parentAccounts(): MutableList<Any?> =
+        DataStore.loadMap("parent_accounts.json")["accounts"].asMutableList()
+
+    fun addParentAccount(sid: String, studentName: String, key: String): String {
+        val studentId = sid.trim()
+        val normalized = key.uppercase().filter { it.isLetterOrDigit() }
+        if (studentId.isBlank() || normalized.isBlank()) return "学号和密钥不能为空"
+        val accounts = parentAccounts()
+        accounts.removeAll { it.asMap().str("sid") == studentId }
+        accounts.add(linkedMapOf<String, Any?>(
+            "accountId" to UUID.randomUUID().toString(),
+            "sid" to studentId,
+            "studentName" to studentName.trim(),
+            // 核心用 SHA-256(归一化后的密钥) 比对，等价于 hash(密钥, 空盐)
+            "keyHash" to AuthService.hash(normalized, ""),
+        ))
+        saveParentContext(parentClassId(), accounts)
+        return "家长账号已保存"
     }
 
-    private fun sendText(socket: Socket, text: String) {
-        val body = text.toByteArray(StandardCharsets.UTF_8)
-        val header = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n" +
-            "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-        socket.getOutputStream().write(header.toByteArray(StandardCharsets.UTF_8) + body)
-        socket.getOutputStream().flush()
-        socket.close()
+    fun removeParentAccount(index: Int): Boolean {
+        val accounts = parentAccounts()
+        if (index !in accounts.indices) return false
+        accounts.removeAt(index)
+        saveParentContext(parentClassId(), accounts)
+        return true
     }
 
-    private fun sse(socket: Socket) {
-        val out = socket.getOutputStream()
-        val header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n" +
-            "Cache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
-        out.write(header.toByteArray(StandardCharsets.UTF_8))
-        out.write(": connected\n\n".toByteArray(StandardCharsets.UTF_8))
-        out.flush()
-        subscribers.add(socket)
-        var last = System.currentTimeMillis()
-        try {
-            while (running && socket in subscribers) {
-                Thread.sleep(500)
-                if (System.currentTimeMillis() - last > 12_000) {
-                    out.write(": heartbeat\n\n".toByteArray(StandardCharsets.UTF_8))
-                    out.flush()
-                    last = System.currentTimeMillis()
-                }
-            }
-        } catch (_: Exception) {
-        } finally {
-            subscribers.remove(socket)
-            runCatching { socket.close() }
-        }
+    private fun saveParentContext(classId: String, accounts: List<Any?>) {
+        NativeCore.tryCall(
+            "net.lan.set_parent_context",
+            linkedMapOf(
+                "class_id" to classId,
+                "class_name" to DataStore.className(),
+                "accounts" to accounts,
+            ),
+        )
     }
 
-    fun publish(event: String, payload: Any?) {
-        if (!running) return
-        val message = "event: $event\ndata: ${Json.stringify(payload)}\n\n".toByteArray(StandardCharsets.UTF_8)
-        subscribers.toList().forEach { socket ->
-            try {
-                synchronized(socket) {
-                    socket.getOutputStream().write(message)
-                    socket.getOutputStream().flush()
-                }
-            } catch (_: Exception) {
-                subscribers.remove(socket)
-            }
-        }
+    fun parentStudents(classId: String): List<Map<String, Any?>> =
+        NativeCore.tryCall("net.lan.parent_students", linkedMapOf("class_id" to classId))
+            .asList().map { it.asMap() }
+
+    fun parentLogin(classId: String, sid: String, key: String): Map<String, Any?> =
+        NativeCore.tryCall(
+            "net.lan.parent_login",
+            linkedMapOf("class_id" to classId, "sid" to sid, "key" to key),
+        ).asMap()
+
+    fun parentTokenInfo(token: String): Map<String, Any?>? {
+        val info = NativeCore.tryCall("net.lan.parent_token_info", linkedMapOf("token" to token))
+        val map = info.asMap()
+        return if (map.isEmpty()) null else map
     }
+
+    fun parentSnapshot(sid: String): Map<String, Any?> =
+        NativeCore.tryCall("net.lan.parent_snapshot", linkedMapOf("sid" to sid)).asMap()
+
+    // ---------------- 设备授权与配对 ----------------
+
+    fun authorizedDevices(): List<Map<String, Any?>> =
+        NativeCore.tryCall("net.lan.authorized_devices").asList().map { it.asMap() }
+
+    fun isAuthorized(deviceId: String): Boolean =
+        NativeCore.tryCall("net.lan.is_authorized", linkedMapOf("device_id" to deviceId)) == true
+
+    fun removeDevice(deviceId: String): Boolean =
+        NativeCore.tryCall("net.lan.remove_device", linkedMapOf("device_id" to deviceId)) == true
+
+    fun pendingPairs(): List<Map<String, Any?>> =
+        NativeCore.tryCall("net.lan.pending_pairs").asList().map { it.asMap() }
+
+    fun pairStatus(id: String): Map<String, Any?> =
+        NativeCore.tryCall("net.lan.pair_status", linkedMapOf("id" to id)).asMap()
+
+    fun decidePair(id: String, approve: Boolean): Boolean =
+        NativeCore.tryCall("net.lan.decide_pair", linkedMapOf("id" to id, "approve" to approve)) == true
+
+    /** SSE 推送由核心的看护线程负责，宿主无需再广播。 */
+    fun publish(event: String, payload: Any?) = Unit
 
     fun checkAndPublish() {
-        if (!running) return
-        val key = fingerprint()
-        val now = System.currentTimeMillis()
-        if (key != lastFingerprint || now - lastPushAt >= 60_000) {
-            lastFingerprint = key
-            lastPushAt = now
-            publish("snapshot", SnapshotBuilder.build())
-        }
-    }
-
-    private fun fingerprint(): Any {
-        val info = ScheduleService.state()
-        val stateKey = listOf(
-            info.str("state"), info["current_period"], info["next_period"],
-            info.flag("is_counting"), info.flag("is_prebell"), info.flag("disabled"),
-        )
-        val stamps = listOf(
-            "class_data.txt", "student_data.txt", "group_data.txt", "hygiene_data.txt",
-            "overrides.json", "disabled_ranges.json", "settings.json",
-        ).map { name ->
-            val file = DataStore.path(name)
-            if (file.exists()) listOf(name, file.lastModified(), file.length()) else listOf(name, 0L, 0L)
-        }
-        return stateKey to stamps
+        cachedAt = 0L
     }
 }

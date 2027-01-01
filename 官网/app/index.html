@@ -122,6 +122,13 @@
   .chk input{width:16px;height:16px;accent-color:var(--blue);margin:0}
   .fld{display:block;margin:12px 0 0;font-size:12px;color:var(--muted)}
   .fld input{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-family:inherit;color:var(--ink)}
+  .fld select{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-family:inherit;color:var(--ink);background:#fff}
+  .fld textarea{display:block;width:100%;margin-top:5px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;font-family:inherit;color:var(--ink);min-height:86px;resize:vertical}
+  #hwImages{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  #hwImages img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+  .hw-sent{border-top:1px solid var(--line);padding:8px 0}
+  .hw-sent:first-child{border-top:0}
+  .hw-sent .meta{color:var(--muted);font-size:11px;margin-top:3px}
   .idbox{background:#F5F7FB;border:1px dashed #C9D6E8;border-radius:9px;padding:9px 10px;margin-top:5px;word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--ink)}
   .steps{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:12px}
   .steps li{display:flex;gap:10px;font-size:13px;line-height:1.65}
@@ -152,6 +159,7 @@
     <button class="tab active" data-tab="0" type="button">📅 课表</button>
     <button class="tab" data-tab="1" type="button">⭐ 积分</button>
     <button class="tab" data-tab="2" type="button">🧹 卫生</button>
+    <button class="tab" data-tab="3" type="button">📝 作业</button>
   </nav>
 </header>
 
@@ -159,6 +167,26 @@
   <section class="page active" id="pageSchedule"></section>
   <section class="page" id="pageScore"></section>
   <section class="page" id="pageHygiene"></section>
+  <section class="page" id="pageHomework">
+    <div class="card">
+      <h2>布置作业</h2>
+      <div class="hint">作业会加密同步到已绑定的电脑，晚辅结束后在电脑上自动弹出展示。</div>
+      <label class="fld">布置到<div class="idbox" id="hwTarget">未绑定电脑</div></label>
+      <div class="btnrow"><button class="btn" id="hwSwitch" type="button">切换电脑</button></div>
+      <label class="fld">日期<input id="hwDate" type="date"></label>
+      <label class="fld">科目<input id="hwSubject" type="text" placeholder="如：数学" maxlength="20"></label>
+      <div class="hint" id="hwSubjectHint"></div>
+      <label class="fld">作业内容<textarea id="hwContent" maxlength="2000" placeholder="最多 2000 字，也可以只发图片"></textarea></label>
+      <div class="btnrow"><button class="btn" id="hwPick" type="button">选择图片（最多 4 张）</button><input id="hwFile" type="file" accept="image/*" multiple hidden></div>
+      <div id="hwImages"></div>
+      <div class="btnrow"><button class="btn primary" id="hwSubmit" type="button">布置作业</button></div>
+      <div class="hint" id="hwStatus">请先在设置里绑定或订阅电脑。</div>
+    </div>
+    <div class="card">
+      <h3>本机布置记录</h3>
+      <div id="hwSent"></div>
+    </div>
+  </section>
 </main>
 
 <div id="modalRoot"></div>
@@ -204,14 +232,34 @@
     base: ls("base"),
     pcs: readJson("pcs", []),
     active: ls("active"),
+    hwTarget: ls("hwTarget"),
+    homeworkSent: readJson("homeworkSent", []),
     answered: new Set(readJson("answeredApprovals", [])),
     answeredBind: new Set(readJson("answeredBind", [])),
     shownApprovals: new Set(),
     shownBind: new Set(),
+    shownTeacher: new Set(),
+    classId: ls("classId"),
+    classPcId: ls("classPcId"),
+    membership: null,
     queue: [],
     keyCache: { pub: "", key: null },
-    busy: false
+    busy: false,
+    // 条件拉取：带上次版本号，服务端未变化时只回一个小包
+    snapAt: 0,
+    snapEtag: "",
+    inboxAt: 0,
+    memberAt: 0,
+    errorStreak: 0,
+    nextAt: 0
   };
+
+  // 3.0.0：初中预设科目，班主任也可以自己输入
+  var PRESET_SUBJECTS = [
+    "语文", "数学", "英语", "物理", "化学", "生物",
+    "道德与法治", "历史", "地理", "体育", "音乐", "美术",
+    "信息技术", "劳动", "心理健康", "班会", "综合实践"
+  ];
 
   function persistDevice() { setLs("deviceId", S.deviceId); setLs("secret", S.secret); }
   function persistPcs() { setLs("pcs", JSON.stringify(S.pcs)); }
@@ -337,16 +385,34 @@
     if (S.busy) return;
     S.busy = true;
     var currentPc = null;
+    var failed = false;
     Promise.resolve()
       .then(ensureDevice)
-      .then(function () { return api("GET", "/api/pair/inbox"); })
-      .then(function (inbox) {
-        (inbox.requests || []).forEach(function (item) {
-          if (!item || !item.requestId) return;
-          if (S.shownBind.has(item.requestId) || S.answeredBind.has(item.requestId)) return;
-          S.shownBind.add(item.requestId);
-          askBind(item);
+      .then(function () {
+        // 绑定收件箱：已绑定后 30 秒看一次就够，避免每轮都发请求
+        if (S.active && Date.now() - S.inboxAt < 30000) return null;
+        S.inboxAt = Date.now();
+        return api("GET", "/api/pair/inbox").then(function (inbox) {
+          (inbox.requests || []).forEach(function (item) {
+            if (!item || !item.requestId) return;
+            if (S.shownBind.has(item.requestId) || S.answeredBind.has(item.requestId)) return;
+            S.shownBind.add(item.requestId);
+            askBind(item);
+          });
+          return null;
         });
+      })
+      .then(function () {
+        // 班级/身份信息 60 秒刷新一次即可
+        if (S.active && Date.now() - S.memberAt < 60000) return null;
+        S.memberAt = Date.now();
+        return refreshMembership();
+      })
+      .then(function () {
+        if (!S.active && S.classPcId) {
+          S.active = S.classPcId;
+          setLs("active", S.active);
+        }
         if (!S.active) {
           setStatus("云端在线 · 等待电脑端绑定", true);
           return null;
@@ -358,37 +424,73 @@
         }
         currentPc = pc;
         return keyFor(pc).then(function (key) {
-          return api("GET", "/api/pc/" + encodeURIComponent(pc.id) + "/snapshot")
+          var snapPath = "/api/pc/" + encodeURIComponent(pc.id) + "/snapshot";
+          if (S.snapAt) {
+            snapPath += "?since=" + S.snapAt +
+              "&etag=" + encodeURIComponent(S.snapEtag || "");
+          }
+          return api("GET", snapPath)
             .then(function (snap) {
               if (!snap.exists) {
                 setStatus("云端 · 等待电脑上传…", false);
                 return null;
               }
+              if (snap.changed === false) {
+                // 未变化：服务端只回了版本号，不下载、不解密
+                S.snapAt = snap.updatedAt || S.snapAt;
+                S.snapEtag = snap.etag || S.snapEtag;
+                setStatus("已连接 · " + D.className + " · 云端", true);
+                return null;
+              }
               return C.decryptText(key, snap.cipher).then(function (plain) {
+                S.snapAt = snap.updatedAt || Date.now();
+                S.snapEtag = snap.etag || "";
                 applySnapshot(JSON.parse(plain));
                 setStatus("已连接 · " + D.className + " · 云端", true);
               }).catch(function () {
                 setStatus("云端 · 等待电脑端刷新…", false);
               });
             })
-            .then(function () { return flushDecisions(pc.id, key); });
+            .then(function () { return flushDecisions(pc.id, key); })
+            .then(function () { ensureStream(); });
         });
       })
       .catch(function (err) {
+        failed = true;
+        S.errorStreak = (S.errorStreak || 0) + 1;
+        S.nextAt = Date.now() + Math.min(60000, 8000 * Math.pow(2, S.errorStreak - 1));
         if (err && err.code === 401) {
           S.deviceId = "";
           S.secret = "";
           persistDevice();
           setStatus("云端身份失效，正在重新注册…", false);
         } else if (err && err.code === 403) {
-          S.active = "";
-          setLs("active", "");
-          setStatus("已被电脑端解绑，等待重新绑定", true);
+          stopStream();
+          var joined = S.membership &&
+            (S.membership.isHead || S.membership.memberRole === "teacher" || S.membership.memberRole === "legacy");
+          if (joined) {
+            S.active = "";
+            setLs("active", "");
+            setStatus("已被电脑端解绑，等待重新绑定", true);
+          } else {
+            setStatus("等待班主任批准…（申请 1 小时内有效）", false);
+          }
         } else {
           setStatus("云端不可达：" + ((err && err.message) || "网络错误"), false);
         }
       })
-      .then(function () { S.busy = false; });
+      .then(function () {
+        if (!failed) {
+          S.errorStreak = 0;
+          S.nextAt = 0;
+        }
+        S.busy = false;
+        // 拉取过程中有推送到达：补跑一次，避免漏掉这次变化
+        if (stream.pending) {
+          stream.pending = false;
+          tick();
+        }
+      });
   }
 
   function flushDecisions(pcId, key) {
@@ -401,6 +503,111 @@
       S.queue = S.queue.filter(function (d) { return list.indexOf(d) < 0; });
       return null;
     });
+  }
+
+  // ---------------- 快照推送（SSE） ----------------
+  // EventSource 不能自定义鉴权头，这里用 fetch + ReadableStream 自己解析事件。
+  // 事件里只有版本号，收到后本地落后才条件拉取一次：省流量，又能 1 秒内看到变化。
+  var stream = { ctrl: null, key: "", live: false, retry: 0, timer: 0, pending: false };
+
+  function stopStream() {
+    if (stream.timer) { clearTimeout(stream.timer); stream.timer = 0; }
+    if (stream.ctrl) { try { stream.ctrl.abort(); } catch (e) {} stream.ctrl = null; }
+    stream.key = "";
+    stream.live = false;
+  }
+
+  function ensureStream() {
+    var pc = S.pcs.filter(function (p) { return p.id === S.active; })[0];
+    if (document.hidden || !S.active || !pc || !pc.pub || !S.deviceId || !S.secret) {
+      stopStream();
+      return;
+    }
+    var key = pc.id + "|" + S.deviceId;
+    if (stream.ctrl && stream.key === key) return;
+    stopStream();
+    connectStream(pc.id, key);
+  }
+
+  function connectStream(pcId, key) {
+    var ctrl = window.AbortController ? new AbortController() : null;
+    stream.ctrl = ctrl;
+    stream.key = key;
+    var url = baseUrl() + "/api/pc/" + encodeURIComponent(pcId) + "/stream";
+    if (S.snapAt) url += "?since=" + S.snapAt;
+    fetch(url, {
+      headers: {
+        "X-Device-Id": S.deviceId,
+        "Authorization": "Bearer " + S.secret,
+        Accept: "text/event-stream"
+      },
+      cache: "no-store",
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (res) {
+      if (!res.ok || !res.body || !res.body.getReader) {
+        // 未授权/被解绑交给常规轮询提示，不再重连
+        if (res.status === 401 || res.status === 403) { stopStream(); return null; }
+        retryStream();
+        return null;
+      }
+      stream.live = true;
+      stream.retry = 0;
+      return pumpStream(res.body.getReader());
+    }).catch(function () {
+      retryStream();
+    });
+  }
+
+  function pumpStream(reader) {
+    var decoder = new TextDecoder();
+    var buffer = "";
+    function step() {
+      return reader.read().then(function (chunk) {
+        if (chunk.done) { retryStream(); return null; }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        var idx;
+        // 事件之间以空行分隔
+        while ((idx = buffer.indexOf("\n\n")) >= 0) {
+          var frame = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          handleStreamFrame(frame);
+        }
+        return step();
+      }).catch(function () {
+        retryStream();
+      });
+    }
+    return step();
+  }
+
+  function handleStreamFrame(frame) {
+    var data = "";
+    frame.split(/\r?\n/).forEach(function (line) {
+      if (line.indexOf("data:") === 0) data += line.slice(5).trim();
+    });
+    if (!data) return;
+    var msg;
+    try { msg = JSON.parse(data); } catch (e) { return; }
+    if (!msg || msg.hello) return;
+    if (msg.phoneId && msg.phoneId !== S.deviceId) return;
+    if (msg.updatedAt && S.snapAt && Number(msg.updatedAt) <= Number(S.snapAt)) return;
+    if (S.busy) { stream.pending = true; return; }
+    S.nextAt = 0;
+    tick();
+  }
+
+  function retryStream() {
+    stream.live = false;
+    stream.ctrl = null;
+    stream.key = "";
+    if (document.hidden || stream.timer) return;
+    stream.retry = Math.min((stream.retry || 0) + 1, 5);
+    var delay = Math.min(15000, 1000 * Math.pow(2, stream.retry - 1));
+    delay += Math.floor(Math.random() * 800);
+    stream.timer = setTimeout(function () {
+      stream.timer = 0;
+      ensureStream();
+    }, delay);
   }
 
   // ---------------- 绑定与确认 ----------------
@@ -449,7 +656,10 @@
           upsertPc({ id: res.pcId, name: res.pcName || "", pub: res.pcPub || "" });
           S.active = res.pcId;
           setLs("active", S.active);
+          S.hwTarget = res.pcId;
+          setLs("hwTarget", S.hwTarget);
           S.keyCache = { pub: "", key: null };
+          refreshHomeworkTarget();
           toast("已绑定，开始同步");
           tick();
         } else {
@@ -511,6 +721,365 @@
     tick();
   }
 
+  // ---------------- 3.0.0 班级 / 教师 / 家长 ----------------
+  function subjectOptions(selected) {
+    var list = PRESET_SUBJECTS.slice();
+    if (selected && list.indexOf(selected) < 0) list.unshift(selected);
+    return list.map(function (name) {
+      return '<option value="' + esc(name) + '"' + (name === selected ? " selected" : "") + ">" + esc(name) + "</option>";
+    }).join("");
+  }
+
+  function roleHint() {
+    var m = S.membership || {};
+    if (!S.classId) return "还没有班级 ID：先在电脑端打开程序，让它把班级注册到云端。";
+    if (m.isHead) return "你是班主任（" + (m.className || D.className) + "）· 学科：" + (m.subject || "尚未设置，请尽快设置");
+    if (m.memberRole === "teacher") return "你是任课老师 · 学科：" + (m.subject || "尚未设置");
+    return "班级 ID：" + S.classId + " · 还不是班级成员，点「加入班级」提交申请";
+  }
+
+  function refreshMembership() {
+    var pcId = S.classPcId || S.active;
+    if (!pcId) return Promise.resolve();
+    return api("GET", "/api/pc/" + encodeURIComponent(pcId) + "/pub")
+      .then(function (info) {
+        if (!info || !info.ok) return null;
+        S.membership = info;
+        S.classPcId = pcId;
+        setLs("classPcId", pcId);
+        if (info.classId) {
+          S.classId = info.classId;
+          setLs("classId", info.classId);
+        }
+        if (info.pcPub) {
+          upsertPc({ id: pcId, name: info.className || info.pcName || "", pub: info.pcPub });
+        }
+        if (!S.active) {
+          S.active = pcId;
+          setLs("active", pcId);
+          S.hwTarget = pcId;
+          setLs("hwTarget", pcId);
+          refreshHomeworkTarget();
+        }
+        applyMemberToHomework();
+        if (!info.isHead) return null;
+        return api("GET", "/api/teacher/inbox").then(function (res) {
+          handleTeacherInbox((res && res.requests) || []);
+          return null;
+        }).catch(function () { return null; });
+      })
+      .catch(function () { return null; });
+  }
+
+  function applyMemberToHomework() {
+    var m = S.membership || {};
+    var input = document.getElementById("hwSubject");
+    var hint = document.getElementById("hwSubjectHint");
+    var limited = m.memberRole === "teacher" && m.subject;
+    if (input) {
+      if (limited) { input.value = m.subject; input.readOnly = true; }
+      else { input.readOnly = false; }
+    }
+    if (hint) {
+      if (limited) hint.textContent = "本账号只能布置「" + m.subject + "」作业，要调整请向班主任申请。";
+      else if (m.isHead) hint.textContent = "班主任可以布置任意学科。";
+      else hint.textContent = "";
+    }
+  }
+
+  function handleTeacherInbox(list) {
+    if (!Array.isArray(list)) return;
+    var pending = new Set();
+    list.forEach(function (item) {
+      if (!item || !item.requestId) return;
+      pending.add(item.requestId);
+      if (S.shownTeacher.has(item.requestId)) return;
+      S.shownTeacher.add(item.requestId);
+      askTeacherRequest(item);
+    });
+    Array.from(S.shownTeacher).forEach(function (id) {
+      if (!pending.has(id)) S.shownTeacher.delete(id);
+    });
+  }
+
+  function askTeacherRequest(item) {
+    var join = item.kind !== "subject";
+    var html = "<h3>" + (join ? "老师申请加入班级" : "老师申请更换学科") + "</h3>" +
+      "<p>" + esc(item.phoneName || "一台设备") +
+      (join ? " 申请加入「" + esc(item.className || S.membership && S.membership.className || "") + "」</p>"
+        : " 申请把学科改为「" + esc(item.subject || "") + "」</p>") +
+      '<p class="hint">申请 1 小时内有效。' + (join ? "同意后请为这位老师选择学科。" : "") + "</p>";
+    if (join) {
+      html += '<label class="fld">学科<select id="joinSubject">' + subjectOptions(item.subject) + "</select></label>" +
+        '<label class="fld">自定义学科（可选）<input id="joinSubjectCustom" maxlength="20" placeholder="不在列表里就写在这里"></label>';
+    }
+    html += '<div class="btnrow">' +
+      '<button class="btn" data-act="deny" type="button">拒绝</button>' +
+      '<button class="btn primary" data-act="allow" type="button">同意</button></div>';
+
+    openModal(html, false, function (sheet) {
+      sheet.querySelector('[data-act="deny"]').addEventListener("click", function () {
+        decideTeacher(item.requestId, false, "");
+      });
+      sheet.querySelector('[data-act="allow"]').addEventListener("click", function () {
+        var custom = join ? (sheet.querySelector("#joinSubjectCustom").value || "").trim() : "";
+        var subject = custom || (join ? sheet.querySelector("#joinSubject").value : item.subject);
+        if (join && !subject) { toast("请先选择学科"); return; }
+        decideTeacher(item.requestId, true, subject);
+      });
+    });
+  }
+
+  function decideTeacher(requestId, approve, subject) {
+    closeModal();
+    api("POST", "/api/teacher/inbox/" + encodeURIComponent(requestId) + "/decide",
+      { approve: approve, subject: subject })
+      .then(function () {
+        toast(approve ? "已同意" : "已拒绝");
+        refreshMembership();
+        tick();
+      })
+      .catch(function (err) { toast("审批失败：" + (err && err.message ? err.message : "网络异常")); });
+  }
+
+  function openJoinClass() {
+    var sheet = openModal(
+      "<h3>加入班级</h3>" +
+      '<p class="hint">输入电脑端显示的班级 ID，申请会发到班主任手机上，1 小时内有效。</p>' +
+      '<label class="fld">班级 ID<input id="joinClassId" maxlength="40" placeholder="例如 7K2M9Q" value="' + esc(S.classId || "") + '"></label>' +
+      '<div class="btnrow"><button class="btn" id="joinCancel" type="button">取消</button>' +
+      '<button class="btn primary" id="joinSubmit" type="button">提交申请</button></div>',
+      true
+    );
+    sheet.querySelector("#joinCancel").addEventListener("click", closeModal);
+    sheet.querySelector("#joinSubmit").addEventListener("click", function () {
+      var classId = sheet.querySelector("#joinClassId").value.trim();
+      if (!classId) { toast("请输入班级 ID"); return; }
+      var body = { pub: C.publicHex(privateKey()), name: deviceName() };
+      api("POST", "/api/class/" + encodeURIComponent(classId) + "/join", body)
+        .then(function (res) {
+          closeModal();
+          if (res.classId) { S.classId = res.classId; setLs("classId", res.classId); }
+          if (res.pcId) {
+            S.classPcId = res.pcId;
+            setLs("classPcId", res.pcId);
+            if (res.pcPub) upsertPc({ id: res.pcId, name: res.className || "", pub: res.pcPub });
+          }
+          if (res.status === "pending") toast("已提交，等待班主任批准（1 小时内）");
+          else toast("已加入班级");
+          refreshMembership();
+          tick();
+        })
+        .catch(function (err) { toast("申请失败：" + (err && err.message ? err.message : "网络异常")); });
+    });
+  }
+
+  function openSetSubject() {
+    var m = S.membership || {};
+    if (!S.classId) { toast("还没有班级 ID，请先加入班级"); return; }
+    var sheet = openModal(
+      "<h3>" + (m.isHead ? "设置我的学科" : "申请更换学科") + "</h3>" +
+      '<p class="hint">' + (m.isHead
+        ? "班主任必须设置自己的学科；班主任布置作业不受学科限制。"
+        : "申请会发到班主任手机上，同意后生效。") + "</p>" +
+      '<label class="fld">学科<select id="mySubject">' + subjectOptions(m.subject) + "</select></label>" +
+      '<label class="fld">自定义学科（可选）<input id="mySubjectCustom" maxlength="20" placeholder="不在列表里就写在这里"></label>' +
+      '<div class="btnrow"><button class="btn" id="subCancel" type="button">取消</button>' +
+      '<button class="btn primary" id="subSubmit" type="button">保存</button></div>',
+      true
+    );
+    sheet.querySelector("#subCancel").addEventListener("click", closeModal);
+    sheet.querySelector("#subSubmit").addEventListener("click", function () {
+      var subject = (sheet.querySelector("#mySubjectCustom").value || "").trim() ||
+        sheet.querySelector("#mySubject").value;
+      if (!subject) { toast("请选择学科"); return; }
+      api("POST", "/api/class/" + encodeURIComponent(S.classId) + "/subject", { subject: subject })
+        .then(function (res) {
+          closeModal();
+          toast(res.status === "pending" ? "已提交申请，等待班主任同意" : "学科已保存");
+          refreshMembership();
+        })
+        .catch(function (err) { toast("保存失败：" + (err && err.message ? err.message : "网络异常")); });
+    });
+  }
+
+  function openClassManage() {
+    var m = S.membership || {};
+    if (!m.isHead) { toast("只有班主任可以管理班级"); return; }
+    if (!S.classId) { toast("班级 ID 还没生成，请稍后再试"); return; }
+    var sheet = openModal(
+      "<h3>班主任管理</h3>" +
+      '<div id="manageBody"><div class="hint">正在加载…</div></div>' +
+      '<div class="btnrow"><button class="btn" id="manageClose" type="button">关闭</button></div>',
+      true
+    );
+    sheet.querySelector("#manageClose").addEventListener("click", closeModal);
+    renderManage(sheet);
+  }
+
+  function renderManage(sheet) {
+    var cls = S.classId;
+    var body = sheet.querySelector("#manageBody");
+    if (!body) return;
+    Promise.all([
+      api("GET", "/api/class/" + encodeURIComponent(cls) + "/me"),
+      api("GET", "/api/teacher/inbox"),
+      api("GET", "/api/class/" + encodeURIComponent(cls) + "/parents"),
+      api("GET", "/api/class/" + encodeURIComponent(cls))
+    ]).then(function (res) {
+      var me = res[0] || {};
+      var inbox = (res[1] || {}).requests || [];
+      var parents = (res[2] || {}).accounts || [];
+      var lookup = res[3] || {};
+      var students = lookup.students || [];
+      var html = "";
+
+      html += '<div class="hint">班级 ID：<b>' + esc(cls) + "</b> · 我的学科：" +
+        esc(me.subject || "尚未设置") + "</div>";
+
+      html += "<h3 style='margin-top:14px'>待审批（" + inbox.length + "）</h3>";
+      if (!inbox.length) {
+        html += '<div class="hint">暂无待审批申请</div>';
+      } else {
+        inbox.forEach(function (item) {
+          html += '<div class="rec" style="padding:6px 0"><span class="r">' +
+            esc(item.phoneName || "老师") + " · " +
+            (item.kind === "subject" ? "改学科为 " + esc(item.subject || "") : "申请加入") +
+            '</span><button class="btn" style="min-width:0;padding:4px 10px" data-review="' +
+            esc(item.requestId) + '" type="button">审批</button></div>';
+        });
+      }
+
+      html += "<h3 style='margin-top:14px'>老师（" + (me.teachers || []).length + "）</h3>";
+      if (!(me.teachers || []).length) {
+        html += '<div class="hint">还没有其他老师</div>';
+      } else {
+        me.teachers.forEach(function (t) {
+          html += '<div class="rec" style="padding:6px 0"><span class="r">' + esc(t.name || "老师") +
+            " · " + esc(t.subject || "未设学科") + "</span>" +
+            '<button class="btn" style="min-width:0;padding:4px 8px" data-tsub="' + esc(t.phoneId || "") +
+            '" type="button">改学科</button>' +
+            '<button class="btn danger" style="min-width:0;padding:4px 8px" data-tdel="' + esc(t.phoneId || "") +
+            '" type="button">移除</button></div>';
+        });
+      }
+
+      html += "<h3 style='margin-top:14px'>家长账号（" + parents.length + "）</h3>";
+      if (!parents.length) {
+        html += '<div class="hint">还没有家长账号，先在下面选择学生注册。</div>';
+      } else {
+        parents.forEach(function (a) {
+          html += '<div class="rec" style="padding:6px 0;align-items:flex-start"><span class="r">' +
+            esc(a.studentName || a.sid) + " · " + esc(a.name || "家长") + "<br>" +
+            '<span class="hint">密钥：<b>' + esc(a.key || "") + "</b>" +
+            (a.bound ? " · 已绑定设备" : " · 未登录") + "</span></span>" +
+            (a.bound ? '<button class="btn" style="min-width:0;padding:4px 8px" data-punbind="' +
+              esc(a.accountId) + '" type="button">解绑</button>' : "") +
+            '<button class="btn danger" style="min-width:0;padding:4px 8px" data-pdel="' +
+            esc(a.accountId) + '" type="button">删除</button></div>';
+        });
+      }
+
+      html += "<h3 style='margin-top:14px'>新增家长账号</h3>";
+      html += '<label class="fld">学生<select id="pStudent">' +
+        (students.length ? students.map(function (s) {
+          return '<option value="' + esc(s.sid) + '">' + esc((s.name || "") + "（" + s.sid + "）") + "</option>";
+        }).join("") : '<option value="">暂无学生名单</option>') + "</select></label>" +
+        '<label class="fld">账号备注<input id="pName" maxlength="20" placeholder="如：爸爸 / 妈妈"></label>' +
+        '<div class="btnrow"><button class="btn primary" id="pAdd" type="button">生成密钥</button></div>' +
+        '<div class="hint">一个学生可以注册多个账号；每个密钥只能登录一台设备。</div>';
+
+      body.innerHTML = html;
+
+      body.querySelectorAll("[data-review]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var rid = btn.getAttribute("data-review");
+          var item = inbox.filter(function (x) { return x.requestId === rid; })[0];
+          if (item) askTeacherRequest(item);
+        });
+      });
+      body.querySelectorAll("[data-tsub]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var phoneId = btn.getAttribute("data-tsub");
+          openTeacherSubject(phoneId);
+        });
+      });
+      body.querySelectorAll("[data-tdel]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var phoneId = btn.getAttribute("data-tdel");
+          api("DELETE", "/api/class/" + encodeURIComponent(cls) + "/teachers/" + encodeURIComponent(phoneId))
+            .then(function () { toast("已移除该老师"); renderManage(sheet); })
+            .catch(function (err) { toast("移除失败：" + (err && err.message ? err.message : "网络异常")); });
+        });
+      });
+      body.querySelectorAll("[data-punbind]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var accountId = btn.getAttribute("data-punbind");
+          api("POST", "/api/class/" + encodeURIComponent(cls) + "/parents/" +
+            encodeURIComponent(accountId) + "/unbind", {})
+            .then(function () { toast("已解绑，密钥可重新登录"); renderManage(sheet); })
+            .catch(function (err) { toast("解绑失败：" + (err && err.message ? err.message : "网络异常")); });
+        });
+      });
+      body.querySelectorAll("[data-pdel]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var accountId = btn.getAttribute("data-pdel");
+          api("DELETE", "/api/class/" + encodeURIComponent(cls) + "/parents/" + encodeURIComponent(accountId))
+            .then(function () { toast("已删除家长账号"); renderManage(sheet); })
+            .catch(function (err) { toast("删除失败：" + (err && err.message ? err.message : "网络异常")); });
+        });
+      });
+      var addBtn = body.querySelector("#pAdd");
+      if (addBtn) {
+        addBtn.addEventListener("click", function () {
+          var sid = body.querySelector("#pStudent").value;
+          if (!sid) { toast("还没有学生名单，请先在电脑端维护学生"); return; }
+          var name = (body.querySelector("#pName").value || "").trim();
+          var student = students.filter(function (s) { return String(s.sid) === String(sid); })[0] || {};
+          api("POST", "/api/class/" + encodeURIComponent(cls) + "/parents", {
+            accounts: [{ sid: sid, name: name, studentName: student.name || "" }]
+          }).then(function (res) {
+            var created = (res.accounts || [])[0] || {};
+            openModal("<h3>家长密钥已生成</h3>" +
+              "<p>学生：<b>" + esc(created.studentName || student.name || sid) + "</b><br>" +
+              "密钥：<b>" + esc(created.key || "") + "</b></p>" +
+              '<p class="hint">把密钥发给家长：家长端输入班级 ID、选择这个学生、再输入密钥即可登录。每个密钥只能登录一台设备。</p>' +
+              '<div class="btnrow"><button class="btn primary" id="keyOk" type="button">知道了</button></div>',
+              false, function (s2) {
+                s2.querySelector("#keyOk").addEventListener("click", function () {
+                  closeModal();
+                  openClassManage();
+                });
+              });
+          }).catch(function (err) { toast("生成失败：" + (err && err.message ? err.message : "网络异常")); });
+        });
+      }
+    }).catch(function (err) {
+      body.innerHTML = '<div class="hint">加载失败：' + esc(err && err.message ? err.message : "网络异常") + "</div>";
+    });
+  }
+
+  function openTeacherSubject(phoneId) {
+    var sheet = openModal(
+      "<h3>修改老师学科</h3>" +
+      '<label class="fld">学科<select id="tsSubject">' + subjectOptions("") + "</select></label>" +
+      '<label class="fld">自定义学科（可选）<input id="tsCustom" maxlength="20"></label>' +
+      '<div class="btnrow"><button class="btn" id="tsCancel" type="button">取消</button>' +
+      '<button class="btn primary" id="tsSave" type="button">保存</button></div>',
+      true
+    );
+    sheet.querySelector("#tsCancel").addEventListener("click", closeModal);
+    sheet.querySelector("#tsSave").addEventListener("click", function () {
+      var subject = (sheet.querySelector("#tsCustom").value || "").trim() ||
+        sheet.querySelector("#tsSubject").value;
+      if (!subject) { toast("请选择学科"); return; }
+      api("POST", "/api/class/" + encodeURIComponent(S.classId) + "/teachers/" +
+        encodeURIComponent(phoneId) + "/subject", { subject: subject })
+        .then(function () { closeModal(); toast("学科已修改"); openClassManage(); })
+        .catch(function (err) { toast("修改失败：" + (err && err.message ? err.message : "网络异常")); });
+    });
+  }
+
   // ---------------- 快照解析（对应 AppData.applySnapshot） ----------------
   function applySnapshot(root) {
     if (!root || typeof root !== "object") return;
@@ -522,10 +1091,13 @@
       D.currentPeriodId = typeof st.current_period === "number" ? st.current_period : -1;
       D.currentName = st.current_name || "";
       D.isInClass = st.state === "in_class";
-      var next = st.next_subject || "";
+      var next = st.next_subject || st.next_name || "";
+      var beforeLine = st.is_prebell ? "预备铃中 · 下一节 " + next
+        : st.is_counting ? "倒计时 " + Math.max(0, num(st.seconds_to_prebell, 0)) + " 秒 · 下一节 " + next
+        : "上课前 · 下一节 " + next;
       if (st.state === "in_class") D.stateLine = "正在上课 · " + (st.current_name || "") + " " + (st.current_subject || "");
-      else if (st.state === "before_class") D.stateLine = "上课前 · 下一节 " + next;
-      else if (st.state === "between_class") D.stateLine = "课间 · 下一节 " + next;
+      else if (st.state === "before_class") D.stateLine = beforeLine;
+      else if (st.state === "between_class") D.stateLine = (st.is_prebell || st.is_counting) ? beforeLine : "课间 · 下一节 " + next;
       else if (st.state === "after_school") D.stateLine = "已放学";
       else if (st.state === "weekend") D.stateLine = "周末";
       else if (st.state === "disabled") D.stateLine = "暂停提醒 · " + (st.disabled_note || "");
@@ -582,11 +1154,10 @@
   }
 
   function parsePeriods(arr, fallback) {
-    if (!Array.isArray(arr) || !arr.length) return fallback;
-    var list = arr.map(function (o) {
+    if (!Array.isArray(arr)) return fallback;
+    return arr.map(function (o) {
       return { id: num(o.id, 0), name: o.name || "", start: o.start || "", end: o.end || "" };
     });
-    return list.length ? list : fallback;
   }
 
   function parsePairs(arr) {
@@ -609,20 +1180,35 @@
     renderTimer = setTimeout(render, 150);
   }
 
+  // 轮询刷新时内容未变化就不重建 DOM；变化时保留当前标签页的滚动位置，
+  // 避免手机端下拉浏览积分页时被强制弹回顶部。
+  var lastPageHTML = {};
+  function setPageHTML(id, html) {
+    var el = document.getElementById(id);
+    if (!el || lastPageHTML[id] === html) return;
+    var active = el.classList.contains("active");
+    var top = active ? (window.pageYOffset || document.documentElement.scrollTop || 0) : 0;
+    el.innerHTML = html;
+    lastPageHTML[id] = html;
+    if (active && top) {
+      window.requestAnimationFrame(function () {
+        if (el.classList.contains("active")) window.scrollTo(0, top);
+      });
+    }
+  }
+
   function render() {
     document.getElementById("classLabel").textContent = "· " + D.className;
-    document.getElementById("pageSchedule").innerHTML = scheduleHTML();
-    document.getElementById("pageScore").innerHTML = scoreHTML();
-    document.getElementById("pageHygiene").innerHTML = hygieneHTML();
+    setPageHTML("pageSchedule", scheduleHTML());
+    setPageHTML("pageScore", scoreHTML());
+    setPageHTML("pageHygiene", hygieneHTML());
   }
 
   function scheduleHTML() {
     var html = '<div class="card">' +
       "<h2>本周课程表</h2>" +
       '<div class="state-line">' + esc(D.stateLine) + "</div>" +
-      '<div class="sub-line">共 5 天 · 每天 ' + D.periods.length + " 节正课" +
-      (D.extraSlots.length ? " + " + D.extraSlots.map(function (s) { return s.name; }).join(" + ") : "") +
-      "</div></div>";
+      '<div class="sub-line">共 5 天 · 每天 ' + (D.periods.length + D.extraSlots.length) + " 个时间块</div></div>";
 
     html += '<div class="gridwrap"><table class="grid"><thead><tr><th class="lbl">节次</th>';
     DAYS.forEach(function (day) { html += '<th class="day">' + day + "</th>"; });
@@ -642,12 +1228,7 @@
       html += '<tr><th class="lbl"><b>' + esc(slot.name) + "</b><span>" + esc(slot.start) + "-" + esc(slot.end) + "</span></th>";
       for (var day = 0; day < 5; day += 1) {
         var cell = findCell(day, slot.id);
-        var subject = cell ? cell.subject : "";
-        if (!subject) {
-          subject = slot.name === "午间小练" ? (day === 2 ? "英语小练" : "数学小练") : slot.name;
-        } else if (slot.name === "午间小练" && subject.indexOf("小练") < 0) {
-          subject += "小练";
-        }
+        var subject = cell ? cell.subject : slot.name;
         var isNow = D.isInClass && D.currentName === slot.name;
         html += cellHTML(subject, "", isNow, true);
       }
@@ -658,7 +1239,7 @@
     html += '<div class="card"><div class="legend">' +
       legendRow("#E3F2FD", "正课（语文 / 数学 / 英语 …）") +
       legendRow("#E8F5E9", "体育课 / 信息课 / 音乐 / 美术") +
-      legendRow("#FFF3E0", "午间小练 / 晚辅（非正课）") +
+      legendRow("#FFF3E0", "自定义时间块（午间 / 晚辅 / 早读等）") +
       "</div></div>";
     return html;
   }
@@ -862,6 +1443,139 @@
     });
   }
 
+  // ---------------- 作业布置（对应手机端 PagesHomework.kt） ----------------
+  var hwPicked = [];
+
+  function hwToday() {
+    var d = new Date();
+    var m = String(d.getMonth() + 1).padStart(2, "0");
+    var day = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "-" + m + "-" + day;
+  }
+
+  function hwPc() {
+    var id = S.hwTarget || S.active;
+    var pc = S.pcs.filter(function (p) { return p.id === id; })[0];
+    if (!pc && S.pcs.length) pc = S.pcs[0];
+    return pc || null;
+  }
+
+  function refreshHomeworkTarget() {
+    var pc = hwPc();
+    var el = document.getElementById("hwTarget");
+    if (el) el.textContent = pc ? "布置到：" + (pc.name || String(pc.id).slice(0, 8)) : "未绑定电脑";
+  }
+
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      if (file.size > 12 * 1024 * 1024) { reject(new Error("图片过大")); return; }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("读取图片失败")); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error("图片格式不支持")); };
+        img.onload = function () {
+          var scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.6).split(",")[1]);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderHomeworkSent() {
+    var box = document.getElementById("hwSent");
+    if (!box) return;
+    if (!S.homeworkSent.length) {
+      box.innerHTML = '<div class="empty">还没有布置过作业</div>';
+      return;
+    }
+    box.innerHTML = S.homeworkSent.slice(0, 20).map(function (it) {
+      return '<div class="hw-sent"><b>' + esc(it.subject || "其他") + "</b> " +
+        esc(it.date || "") +
+        (it.content ? '<div>' + esc(it.content) + "</div>" : "") +
+        '<div class="meta">' + esc(it.pcName || "电脑") + " · " + esc(it.author || "网页版") +
+        (it.imageCount ? " · " + it.imageCount + " 张图片" : "") + "</div></div>";
+    }).join("");
+  }
+
+  function sendHomework() {
+    var pc = hwPc();
+    if (!pc) { toast("请先在设置里绑定或订阅电脑"); return; }
+    if (!pc.pub) { toast("电脑公钥缺失，请重新绑定"); return; }
+    var content = document.getElementById("hwContent").value.trim();
+    if (!content && !hwPicked.length) { toast("请填写作业内容或选择图片"); return; }
+    var status = document.getElementById("hwStatus");
+    var submit = document.getElementById("hwSubmit");
+    status.textContent = "正在提交…";
+    submit.disabled = true;
+    var day = document.getElementById("hwDate").value.trim() || hwToday();
+    var member = S.membership || {};
+    var limited = member.memberRole === "teacher" && member.subject;
+    var subject = limited ? member.subject : (document.getElementById("hwSubject").value.trim() || "其他");
+    var item = { date: day, subject: subject, content: content, images: [], author: "网页版" };
+    var totalChars = 0;
+    var jobs = [];
+    hwPicked.forEach(function (file) {
+      jobs.push(compressImage(file).then(function (token) {
+        if (totalChars + token.length <= 700000) {
+          item.images.push(token);
+          totalChars += token.length;
+        }
+      }).catch(function () {}));
+    });
+    Promise.all(jobs).then(function () {
+      var payload = { ts: Math.floor(Date.now() / 1000), homework: [item] };
+      return keyFor(pc).then(function (key) {
+        return C.encryptText(key, JSON.stringify(payload));
+      }).then(function (cipher) {
+        return api("POST", "/api/pc/" + encodeURIComponent(pc.id) + "/actions", { cipher: cipher });
+      });
+    }).then(function () {
+      S.homeworkSent.unshift({
+        date: day, subject: subject, content: content,
+        pcName: pc.name || String(pc.id).slice(0, 8), author: "网页版",
+        imageCount: item.images.length,
+      });
+      S.homeworkSent = S.homeworkSent.slice(0, 20);
+      setLs("homeworkSent", JSON.stringify(S.homeworkSent));
+      renderHomeworkSent();
+      document.getElementById("hwContent").value = "";
+      document.getElementById("hwFile").value = "";
+      hwPicked = [];
+      document.getElementById("hwImages").innerHTML = "";
+      status.textContent = "✓ 已布置，稍后会同步到电脑";
+    }).catch(function (err) {
+      status.textContent = "✗ 布置失败：" + (err && err.message ? err.message : "网络异常");
+    }).then(function () { submit.disabled = false; });
+  }
+
+  document.getElementById("hwDate").value = hwToday();
+  document.getElementById("hwSubmit").addEventListener("click", sendHomework);
+  document.getElementById("hwSwitch").addEventListener("click", function () {
+    if (!S.pcs.length) { toast("还没有绑定电脑"); return; }
+    var current = hwPc();
+    var index = S.pcs.indexOf(current);
+    var next = S.pcs[(index + 1) % S.pcs.length];
+    S.hwTarget = next.id;
+    setLs("hwTarget", S.hwTarget);
+    refreshHomeworkTarget();
+  });
+  document.getElementById("hwPick").addEventListener("click", function () {
+    document.getElementById("hwFile").click();
+  });
+  document.getElementById("hwFile").addEventListener("change", function () {
+    hwPicked = Array.from(this.files || []).slice(0, 4);
+    document.getElementById("hwImages").innerHTML = hwPicked.map(function (file) {
+      return '<img src="' + URL.createObjectURL(file) + '" alt="作业图片">';
+    }).join("");
+  });
+
   // ---------------- 设置 / 绑定 ----------------
   function openSettings() {
     var pcs = S.pcs;
@@ -883,8 +1597,21 @@
       '<button class="btn" id="copyId" type="button">复制设备 ID</button>' +
       '<button class="btn" id="saveBase" type="button">保存地址</button>' +
       "</div>" +
+      '<div class="fld">班级 ID<div class="idbox" id="classIdText">' + esc(S.classId || "尚未生成") + "</div></div>" +
+      '<div class="hint" id="roleHint">' + esc(roleHint()) + "</div>" +
+      '<div class="btnrow">' +
+      '<button class="btn" id="copyClass" type="button">复制班级 ID</button>' +
+      '<button class="btn" id="joinClass" type="button">加入班级</button>' +
+      "</div>" +
+      '<div class="btnrow">' +
+      '<button class="btn" id="setSubject" type="button">设置我的学科</button>' +
+      '<button class="btn" id="manageClass" type="button">班主任管理</button>' +
+      "</div>" +
+      '<label class="fld">输入电脑 ID 订阅（接收数据并布置作业）<input id="inPcId" type="text" placeholder="电脑端「设置」里显示的电脑 ID"></label>' +
+      '<div class="btnrow"><button class="btn primary" id="subscribePc" type="button">添加这台电脑</button></div>' +
       '<div class="pcs"><div class="hint">已绑定电脑（点一下切换）</div>' + pcList + "</div>" +
       '<div class="btnrow"><button class="btn" id="guideBtn" type="button">添加到桌面（教程）</button></div>' +
+      '<div class="btnrow"><a class="btn" href="../parent/" style="display:block;text-align:center;text-decoration:none" type="button">家长端入口（只读）</a></div>' +
       '<div class="btnrow">' +
       '<button class="btn" id="resetDevice" type="button">重置本机身份</button>' +
       '<button class="btn danger" id="unbind" type="button">解绑当前电脑</button>' +
@@ -913,6 +1640,46 @@
       });
     });
 
+    sheet.querySelector("#copyClass").addEventListener("click", function () {
+      if (!S.classId) { toast("班级 ID 还没生成，请等电脑端上线"); return; }
+      copyText(S.classId).then(function () {
+        toast("班级 ID 已复制，发给老师和家长即可");
+      }).catch(function () { toast("复制失败，请长按上面的班级 ID 手动复制"); });
+    });
+    sheet.querySelector("#joinClass").addEventListener("click", function () {
+      closeModal();
+      openJoinClass();
+    });
+    sheet.querySelector("#setSubject").addEventListener("click", function () {
+      closeModal();
+      openSetSubject();
+    });
+    sheet.querySelector("#manageClass").addEventListener("click", function () {
+      closeModal();
+      openClassManage();
+    });
+
+    sheet.querySelector("#subscribePc").addEventListener("click", function () {
+      var pcId = sheet.querySelector("#inPcId").value.trim();
+      if (!pcId) { toast("请先输入电脑 ID"); return; }
+      var body = { pub: C.publicHex(privateKey()), name: deviceName() };
+      api("POST", "/api/pc/" + encodeURIComponent(pcId) + "/subscribe", body)
+        .then(function (res) {
+          var realId = res.pcId || pcId;
+          upsertPc({ id: realId, name: res.pcName || "", pub: res.pcPub || "" });
+          S.active = realId;
+          setLs("active", realId);
+          S.keyCache = { pub: "", key: null };
+          S.hwTarget = realId;
+          setLs("hwTarget", realId);
+          refreshHomeworkTarget();
+          closeModal();
+          toast("已订阅，开始同步数据");
+          tick();
+        })
+        .catch(function (err) { toast("订阅失败：" + (err && err.message ? err.message : "网络异常")); });
+    });
+
     sheet.querySelector("#guideBtn").addEventListener("click", function () {
       closeModal();
       openGuide();
@@ -922,7 +1689,10 @@
       btn.addEventListener("click", function () {
         S.active = btn.getAttribute("data-pc");
         setLs("active", S.active);
+        S.hwTarget = S.active;
+        setLs("hwTarget", S.hwTarget);
         S.keyCache = { pub: "", key: null };
+        refreshHomeworkTarget();
         closeModal();
         toast("已切换电脑");
         tick();
@@ -933,8 +1703,11 @@
       if (!S.active) { toast("当前没有绑定电脑"); return; }
       S.pcs = S.pcs.filter(function (p) { return p.id !== S.active; });
       S.active = "";
+      S.hwTarget = "";
       persistPcs();
       setLs("active", "");
+      setLs("hwTarget", "");
+      refreshHomeworkTarget();
       closeModal();
       toast("已解绑");
       tick();
@@ -945,6 +1718,7 @@
       S.secret = "";
       S.pcs = [];
       S.active = "";
+      S.hwTarget = "";
       S.answered.clear();
       S.answeredBind.clear();
       S.keyCache = { pub: "", key: null };
@@ -952,6 +1726,8 @@
       persistPcs();
       persistAnswered();
       setLs("active", "");
+      setLs("hwTarget", "");
+      refreshHomeworkTarget();
       closeModal();
       toast("已重置，正在重新注册");
       tick();
@@ -1430,7 +2206,7 @@
       var index = Number(btn.getAttribute("data-tab"));
       document.querySelectorAll(".tab").forEach(function (b) { b.classList.remove("active"); });
       btn.classList.add("active");
-      ["pageSchedule", "pageScore", "pageHygiene"].forEach(function (id, i) {
+      ["pageSchedule", "pageScore", "pageHygiene", "pageHomework"].forEach(function (id, i) {
         document.getElementById(id).classList.toggle("active", i === index);
       });
       window.scrollTo({ top: 0 });
@@ -1443,15 +2219,21 @@
 
   // ---------------- 启动 ----------------
   render();
+  refreshHomeworkTarget();
+  renderHomeworkSent();
   tick();
   setTimeout(maybeShowGuide, 1400);
   setTimeout(maybeShowGuide, 6000);
   setInterval(function () {
     if (document.hidden) return;
+    if (S.nextAt && Date.now() < S.nextAt) return;
+    // 推送长连接在线时：变化由事件即时触发，这里只做 30 秒兜底与绑定收件箱刷新
+    if (stream.live && Date.now() - S.inboxAt < 30000) return;
     tick();
-  }, 4000);
+  }, 8000);
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) tick();
+    if (!document.hidden) { tick(); ensureStream(); }
+    else stopStream();
   });
 })();
 </script>

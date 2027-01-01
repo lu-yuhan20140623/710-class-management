@@ -20,7 +20,7 @@ def main():
         os.chdir(base)
     except OSError:
         pass
-    importlib.import_module("floating_ball_service").main()
+    importlib.import_module("win.floating_ball_service").main()
 
 
 def _redirect_stdio(base: str):

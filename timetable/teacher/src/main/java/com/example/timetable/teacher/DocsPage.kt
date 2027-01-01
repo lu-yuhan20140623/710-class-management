@@ -39,9 +39,10 @@ class DocsPage(context: Context) : ParityPage(context) {
         })
         body.addView(context.wSection("插件 API v1").apply {
             addView(context.wText(
-                "插件 APK 放在应用私有目录 plugins/，入口类固定为 com.example.timetable.plugin.Entry，实现 TeacherPlugin。\n" +
+                "插件 APK / DEX 放在应用私有目录 plugins/，入口类固定为 com.example.timetable.plugin.Entry，实现 TeacherPlugin。\n" +
+                    "插件页支持从文件、网址或官网插件市场安装；.zip 内需含 .apk / .dex，Windows Python 插件不能在 Android 运行。\n" +
                     "ctx.ui.addMainMenu / addScoreMenu、ctx.ball.addMenu、ctx.events.on/emit、ctx.data、ctx.settings。\n" +
-                    "示例插件源码：timetable/sample-plugin，已作为内置插件安装。",
+                    "示例插件源码：timetable/sample-plugin，已作为内置插件安装，也可从官网插件市场下载。",
                 13, W_TEXT,
             ))
         })

@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "timetable"
-include(":app", ":teacher", ":plugin-api", ":sample-plugin")
+include(":app", ":teacher", ":parent", ":plugin-api", ":sample-plugin")

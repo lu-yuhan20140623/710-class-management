@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#fbfaf7">
+<title>开发者中心 · 课程表插件市场</title>
+<meta name="description" content="注册开发者账号（手机号绑定 + 实名认证），投稿第三方插件，审核通过后上架课程表插件市场。">
+<link rel="icon" type="image/png" href="../assets/app.png">
+<style>
+  :root{
+    --bg:#fbfaf7;--paper:#fff;--bg-2:#f4f2ec;--ink:#141a26;--ink-2:#4b5567;--dim:#818a9c;
+    --line:#e6e3dc;--line-2:#d9d5cc;--blue:#2563eb;--blue-deep:#1d4ed8;--blue-soft:#eef3ff;
+    --green:#0f9d58;--green-soft:#eaf7ef;--red:#c94444;--red-soft:#fdeeee;
+    --orange:#b0730f;--orange-soft:#fdf4e3;--violet:#7c5cd6;--violet-soft:#f2eefe;
+    --mono:"Cascadia Code","SFMono-Regular",Consolas,monospace;
+    --shadow:0 12px 30px -12px rgba(20,26,38,.16),0 2px 8px rgba(20,26,38,.04);
+    --radius:16px;--max:980px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Microsoft YaHei UI","PingFang SC","Segoe UI",system-ui,sans-serif;
+    font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased}
+  body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:radial-gradient(900px 520px at 85% -10%,rgba(37,99,235,.10),transparent 65%)}
+  a{color:var(--blue);text-decoration:none}
+  a:hover{text-decoration:underline}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  .wrap{max-width:var(--max);margin:0 auto;padding:0 24px}
+  .nav{position:sticky;top:0;z-index:10;background:rgba(251,250,247,.92);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .nav-inner{display:flex;align-items:center;gap:16px;height:64px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--ink)}
+  .brand img{width:30px;height:30px;border-radius:8px}
+  .brand small{display:block;font-size:9px;letter-spacing:.14em;color:var(--dim);font-weight:600}
+  .nav-links{margin-left:auto;display:flex;gap:20px;font-size:14px;color:var(--ink-2)}
+  .nav-links a{color:inherit}
+  main{padding:44px 0 72px}
+  h1{font-size:30px;margin:0 0 8px;letter-spacing:-.02em}
+  .lead{color:var(--ink-2);margin:0 0 8px;max-width:760px}
+  .lead-sub{font-size:13.5px;color:var(--dim);margin:0 0 26px}
+  .flow{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 26px}
+  .step{display:flex;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);
+    border-radius:999px;padding:7px 14px;font-size:13px;color:var(--ink-2)}
+  .step b{display:inline-flex;width:20px;height:20px;border-radius:50%;background:var(--blue-soft);
+    color:var(--blue-deep);font-size:12px;align-items:center;justify-content:center}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:26px;margin-bottom:20px}
+  .card h2{font-size:18px;margin:0 0 6px}
+  .card h3{font-size:16px;margin:0 0 4px}
+  .card-sub{font-size:13px;color:var(--dim);margin:0 0 18px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .field{margin-bottom:16px}
+  label{display:block;font-size:13.5px;font-weight:600;margin-bottom:6px;color:var(--ink)}
+  .hint{font-size:12px;color:var(--dim);font-weight:400;margin-left:6px}
+  input,textarea,select{
+    width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+    background:#fff;color:var(--ink);font:inherit;font-size:14.5px;outline:none;
+    transition:border-color .15s,box-shadow .15s;font-family:inherit;
+  }
+  input:focus,textarea:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+  textarea{min-height:110px;resize:vertical}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+  .inline{display:flex;gap:10px;align-items:flex-start}
+  .inline input{flex:1}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 20px;
+    border-radius:999px;background:var(--blue);color:#fff;font-weight:600;font-size:14.5px;
+    box-shadow:0 8px 20px -10px rgba(37,99,235,.7);transition:background .15s}
+  .btn:hover{background:var(--blue-deep);text-decoration:none}
+  .btn[disabled]{opacity:.6;cursor:not-allowed}
+  .btn.sm{padding:7px 14px;font-size:13px;box-shadow:none}
+  .btn.ghost{background:#fff;border:1px solid var(--line);color:var(--ink-2);box-shadow:none;font-weight:500}
+  .btn.ghost:hover{border-color:var(--line-2);color:var(--ink)}
+  .btn.danger{background:#fff;border:1px solid #efcaca;color:var(--red);box-shadow:none;font-weight:500}
+  .btn.danger:hover{background:var(--red-soft)}
+  .btn.wide{width:100%}
+  .opts{display:flex;flex-wrap:wrap;gap:9px}
+  .opt{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid var(--line);
+    border-radius:999px;font-size:13.5px;font-weight:400;margin:0;cursor:pointer;background:#fff;
+    transition:border-color .15s,background .15s;color:var(--ink-2)}
+  .opt:hover{border-color:#c9d3e4}
+  .opt input{width:auto;margin:0;accent-color:var(--blue)}
+  .opt:has(input:checked){border-color:var(--blue);background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+  .agree{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--ink-2);font-weight:400;line-height:1.6}
+  .agree input{width:auto;margin-top:4px;accent-color:var(--blue)}
+  .msg{font-size:13.5px;display:none}
+  .msg.show{display:block}
+  .msg.error{color:var(--red)}
+  .msg.ok{color:var(--green)}
+  .alert{display:none;padding:12px 16px;border-radius:12px;font-size:13.5px;margin:0 0 18px}
+  .alert.show{display:block}
+  .alert.info{background:var(--blue-soft);color:var(--blue-deep)}
+  .alert.warn{background:var(--orange-soft);color:#7d5206}
+  .alert.err{background:var(--red-soft);color:#a12f2f}
+  .alert.ok{background:var(--green-soft);color:#1f6b41}
+  .badge{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+  .badge.ok{background:var(--green-soft);color:var(--green)}
+  .badge.pending{background:var(--violet-soft);color:var(--violet)}
+  .badge.warn{background:var(--orange-soft);color:var(--orange)}
+  .badge.err{background:var(--red-soft);color:var(--red)}
+  .badge.gray{background:#f1f0ed;color:var(--dim)}
+  .account-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .account-top h2{margin:0;flex:1;min-width:150px}
+  .account-meta{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--dim);margin:10px 0 16px}
+  .account-meta b{color:var(--ink-2);font-weight:600}
+  .account-actions{display:flex;gap:10px;flex-wrap:wrap}
+  .subpanel{display:none;border-top:1px dashed var(--line);margin-top:18px;padding-top:18px}
+  .subpanel.show{display:block}
+  .plugin-item{border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:12px}
+  .plugin-item:last-child{margin-bottom:0}
+  .plugin-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .plugin-top h3{margin:0;flex:1;min-width:150px;font-size:15.5px}
+  .plugin-meta{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--dim);margin-top:6px}
+  .plugin-meta .tag{background:var(--bg-2);border-radius:6px;padding:1px 7px;color:var(--ink-2)}
+  .plugin-note{margin-top:10px;padding:9px 12px;border-radius:9px;background:var(--orange-soft);
+    color:#7d5206;font-size:13px;word-break:break-word}
+  .plugin-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .empty{padding:22px;text-align:center;color:var(--dim);font-size:13.5px;border:1px dashed var(--line);border-radius:12px}
+  .form-note{font-size:12.5px;color:var(--dim);margin:-4px 0 14px;line-height:1.7}
+  .split{border-top:1px dashed var(--line);margin:22px 0;padding-top:20px}
+  .form-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px}
+  code{font-family:var(--mono);font-size:12.5px;background:var(--bg-2);border-radius:5px;padding:1px 5px}
+  footer{border-top:1px solid var(--line);padding:22px 0;color:var(--dim);font-size:13px}
+  footer .wrap{display:flex;gap:14px;justify-content:space-between;flex-wrap:wrap}
+  @media(max-width:720px){
+    .nav-links{display:none}
+    .grid2{grid-template-columns:1fr}
+    .row,.row3{grid-template-columns:1fr}
+    .card{padding:20px}
+    main{padding:30px 0 56px}
+    h1{font-size:24px}
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="../index.html"><img src="../assets/app.png" alt="课程表图标"><span>课程表<small>PLUGIN DEVELOPER</small></span></a>
+    <nav class="nav-links">
+      <a href="./">插件市场</a>
+      <a href="../suggest.html">产品建议</a>
+      <a href="../bug.html">Bug 反馈</a>
+      <a href="agreement.html">投放协议</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <h1>开发者中心</h1>
+    <p class="lead">注册开发者账号后投稿第三方插件。投稿必须通过实名认证与平台审核，才会在插件市场公开展示。</p>
+    <p class="lead-sub">上架信息需填写：应用端、最低支持版本、开源（含许可证）/闭源、当前版本、关键词、安装包地址与 SHA-256。</p>
+
+    <div class="flow">
+      <span class="step"><b>1</b>手机号绑定</span>
+      <span class="step"><b>2</b>实名认证</span>
+      <span class="step"><b>3</b>提交插件</span>
+      <span class="step"><b>4</b>平台审核上架</span>
+    </div>
+
+    <div class="alert" id="globalAlert"></div>
+
+    <section id="guest">
+      <div class="grid2">
+        <div class="card">
+          <h2>登录</h2>
+          <p class="card-sub">使用注册时的手机号登录。</p>
+          <form id="loginForm" novalidate>
+            <div class="field">
+              <label for="loginPhone">手机号</label>
+              <input id="loginPhone" inputmode="numeric" maxlength="11" placeholder="11 位手机号">
+            </div>
+            <div class="field">
+              <label for="loginPassword">密码</label>
+              <input id="loginPassword" type="password" maxlength="64" placeholder="登录密码">
+            </div>
+            <div class="form-actions">
+              <button class="btn" type="submit" id="loginBtn">登录</button>
+              <span class="msg" id="loginMsg" role="status"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>注册开发者账号</h2>
+          <p class="card-sub">手机号 + 实名信息，合规要求不可跳过。</p>
+          <form id="registerForm" novalidate>
+            <div class="field">
+              <label for="regPhone">手机号 <span class="hint">用于绑定账号</span></label>
+              <div class="inline">
+                <input id="regPhone" inputmode="numeric" maxlength="11" placeholder="11 位手机号">
+                <button class="btn ghost sm" type="button" id="codeBtn">获取验证码</button>
+              </div>
+              <div class="form-note" id="smsModeNote" style="margin-top:6px"></div>
+            </div>
+            <div class="field" id="codeField">
+              <label for="regCode">短信验证码 <span class="hint">6 位数字，10 分钟内有效</span></label>
+              <input id="regCode" inputmode="numeric" maxlength="6" placeholder="请输入验证码">
+            </div>
+            <div class="field">
+              <label for="regNickname">开发者昵称 <span class="hint">对外展示，不显示真实姓名</span></label>
+              <input id="regNickname" maxlength="20" placeholder="2–20 个字，例如：小明工作室">
+            </div>
+            <div class="row">
+              <div class="field">
+                <label for="regRealName">真实姓名 <span class="hint">实名核验</span></label>
+                <input id="regRealName" maxlength="30" placeholder="本人姓名">
+              </div>
+              <div class="field">
+                <label for="regIdNo">身份证号 <span class="hint">仅存掩码与哈希</span></label>
+                <input id="regIdNo" maxlength="18" placeholder="18 位身份证号">
+              </div>
+            </div>
+            <div class="row">
+              <div class="field">
+                <label for="regPassword">密码 <span class="hint">8–64 位，含字母与数字</span></label>
+                <input id="regPassword" type="password" maxlength="64" placeholder="设置登录密码">
+              </div>
+              <div class="field">
+                <label for="regPassword2">确认密码</label>
+                <input id="regPassword2" type="password" maxlength="64" placeholder="再输入一次">
+              </div>
+            </div>
+            <div class="field">
+              <label class="agree">
+                <input type="checkbox" id="regAgree">
+                <span>我已阅读并同意 <a href="agreement.html" target="_blank" rel="noreferrer">《开发者入驻与插件投放协议》</a>，并保证实名信息真实、插件内容合法合规。</span>
+              </label>
+            </div>
+            <div class="form-actions">
+              <button class="btn" type="submit" id="registerBtn">注册并登录</button>
+              <span class="msg" id="registerMsg" role="status"></span>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel" hidden>
+      <div class="card">
+        <div class="account-top">
+          <h2 id="accName">开发者</h2>
+          <span class="badge gray" id="accStatus">状态</span>
+        </div>
+        <div class="account-meta">
+          <span>手机号 <b id="accPhone">—</b></span>
+          <span>手机号核验 <b id="accPhoneVerified">—</b></span>
+          <span>实名信息 <b id="accRealName">—</b></span>
+          <span>身份证 <b id="accIdNo">—</b></span>
+          <span>注册时间 <b id="accCreated">—</b></span>
+        </div>
+        <div class="alert" id="accountAlert"></div>
+        <div class="account-actions">
+          <button class="btn ghost sm" type="button" id="toggleProfile">修改实名资料</button>
+          <button class="btn ghost sm" type="button" id="togglePwd">修改密码</button>
+          <button class="btn ghost sm" type="button" id="logoutBtn">退出登录</button>
+          <button class="btn danger sm" type="button" id="toggleDelete">注销账号</button>
+        </div>
+
+        <div class="subpanel" id="profileBox">
+          <form id="profileForm" novalidate>
+            <div class="row3">
+              <div class="field"><label for="pfNickname">开发者昵称</label><input id="pfNickname" maxlength="20"></div>
+              <div class="field"><label for="pfRealName">真实姓名</label><input id="pfRealName" maxlength="30"></div>
+              <div class="field"><label for="pfIdNo">身份证号</label><input id="pfIdNo" maxlength="18" placeholder="重新填写 18 位身份证号"></div>
+            </div>
+            <div class="form-actions">
+              <button class="btn sm" type="submit">保存并重新提交审核</button>
+              <span class="msg" id="profileMsg" role="status"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="subpanel" id="pwdBox">
+          <form id="pwdForm" novalidate>
+            <div class="row3">
+              <div class="field"><label for="oldPwd">原密码</label><input id="oldPwd" type="password" maxlength="64"></div>
+              <div class="field"><label for="newPwd">新密码</label><input id="newPwd" type="password" maxlength="64"></div>
+              <div class="field"><label for="newPwd2">确认新密码</label><input id="newPwd2" type="password" maxlength="64"></div>
+            </div>
+            <div class="form-actions">
+              <button class="btn sm" type="submit">修改密码</button>
+              <span class="msg" id="pwdMsg" role="status"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="subpanel" id="deleteBox">
+          <p class="form-note">注销后账号资料、实名信息与全部投稿（含已上架插件）都会被删除，且不可恢复。</p>
+          <div class="inline" style="max-width:420px">
+            <input id="deletePwd" type="password" maxlength="64" placeholder="输入登录密码确认注销">
+            <button class="btn danger sm" type="button" id="deleteBtn">确认注销</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>我的投稿</h2>
+        <p class="card-sub">待审核 / 需修改的投稿可以编辑后重新提交；已上架插件可提交新版本，旧版本在新版本通过审核后被替代。</p>
+        <div id="myPlugins"><div class="empty">暂无投稿</div></div>
+      </div>
+
+      <div class="card" id="submitCard">
+        <h2 id="formTitle">投稿新插件</h2>
+        <p class="card-sub">所有字段都会展示在插件市场，请如实填写。投稿后进入平台审核。</p>
+        <div class="alert" id="pluginAlert"></div>
+        <form id="pluginForm" novalidate>
+          <div class="row3">
+            <div class="field">
+              <label for="pSlug">插件 ID <span class="hint">英文唯一标识</span></label>
+              <input id="pSlug" maxlength="32" placeholder="例如：my_helper">
+            </div>
+            <div class="field">
+              <label for="pName">插件名称</label>
+              <input id="pName" maxlength="40" placeholder="2–40 个字">
+            </div>
+            <div class="field">
+              <label for="pCategory">分类</label>
+              <select id="pCategory"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="pSummary">一句话简介 <span class="hint">5–120 字，展示在卡片上</span></label>
+            <input id="pSummary" maxlength="120" placeholder="例如：一键统计本周课堂表现并生成周报">
+          </div>
+          <div class="field">
+            <label for="pDescription">详细说明 <span class="hint">选填，最多 2000 字</span></label>
+            <textarea id="pDescription" maxlength="2000" placeholder="插件功能、使用方式、需要的权限、注意事项"></textarea>
+          </div>
+          <div class="field">
+            <label>应用端 <span class="hint">必选，可多选；安卓端与电脑端请分开投稿</span></label>
+            <div class="opts" id="pPlatforms"></div>
+          </div>
+          <div class="row3">
+            <div class="field">
+              <label for="pVersion">当前版本 <span class="hint">x.y.z</span></label>
+              <input id="pVersion" maxlength="12" placeholder="1.0.0">
+            </div>
+            <div class="field">
+              <label for="pMinVersion">最低支持版本 <span class="hint">主程序版本</span></label>
+              <input id="pMinVersion" maxlength="12" placeholder="3.2.0">
+            </div>
+            <div class="field">
+              <label for="pTags">关键词 <span class="hint">逗号分隔，最多 8 个</span></label>
+              <input id="pTags" maxlength="120" placeholder="课堂, 统计, 周报">
+            </div>
+          </div>
+          <div class="field">
+            <label>开源方式 <span class="hint">必选</span></label>
+            <div class="opts">
+              <label class="opt"><input type="radio" name="pOpen" value="open" checked>开源（需选择许可证）</label>
+              <label class="opt"><input type="radio" name="pOpen" value="closed">闭源</label>
+            </div>
+          </div>
+          <div class="row" id="openFields">
+            <div class="field">
+              <label for="pLicense">开源许可证</label>
+              <select id="pLicense"></select>
+            </div>
+            <div class="field">
+              <label for="pRepo">源码仓库地址 <span class="hint">https</span></label>
+              <input id="pRepo" maxlength="200" placeholder="https://gitee.com/you/repo">
+            </div>
+          </div>
+          <div class="field">
+            <label for="pHomepage">项目主页 <span class="hint">选填</span></label>
+            <input id="pHomepage" maxlength="200" placeholder="https://example.com">
+          </div>
+          <div class="split"></div>
+          <div class="row">
+            <div class="field">
+              <label for="pDownload">安装包下载地址 <span class="hint">https，.zip 或 .apk</span></label>
+              <input id="pDownload" maxlength="300" placeholder="https://example.com/plugin-1.0.0.zip">
+            </div>
+            <div class="field">
+              <label for="pSha">SHA-256 <span class="hint">安装前校验，64 位十六进制</span></label>
+              <input id="pSha" maxlength="64" placeholder="安装包 sha256" style="font-family:var(--mono);font-size:13px">
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="pSize">安装包大小 <span class="hint">选填，单位 MB</span></label>
+              <input id="pSize" inputmode="decimal" maxlength="10" placeholder="例如：1.5">
+            </div>
+            <div class="field">
+              <label for="pChangelog">更新说明 <span class="hint">选填</span></label>
+              <input id="pChangelog" maxlength="1000" placeholder="本版本新增 / 修复了什么">
+            </div>
+          </div>
+          <p class="form-note">SHA-256 可在本地用 <code>certutil -hashfile 文件 SHA256</code>（Windows）或 <code>sha256sum 文件</code>（Linux/macOS）计算。安装包必须是公开可下载的直链，审核通过后由客户端校验并安装。</p>
+          <div class="form-actions">
+            <button class="btn" type="submit" id="pluginBtn">提交审核</button>
+            <button class="btn ghost" type="button" id="cancelEdit" hidden>取消编辑</button>
+            <span class="msg" id="pluginMsg" role="status"></span>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 课程表 · 第三方插件由开发者独立提供</span>
+  <span><a href="./">返回插件市场</a></span>
+</div></footer>
+
+<script>
+(function(){
+  "use strict";
+
+  var PLATFORM_FALLBACK = [
+    { id: "windows", label: "电脑端（Windows）" },
+    { id: "android_teacher", label: "安卓教师端" },
+    { id: "android_parent", label: "安卓家长端" },
+    { id: "android_device", label: "安卓一体机" },
+    { id: "web", label: "网页端" }
+  ];
+  var LICENSE_FALLBACK = ["MIT", "Apache-2.0", "GPL-3.0", "LGPL-3.0", "AGPL-3.0", "MPL-2.0", "BSD-3-Clause", "BSD-2-Clause", "Unlicense", "CC0-1.0"];
+  var CATEGORY_FALLBACK = ["课堂", "课表", "工具", "数据", "其他"];
+  var ACCOUNT_STATUS = {
+    pending_phone: { label: "待手机号核验", cls: "warn" },
+    pending: { label: "待实名审核", cls: "pending" },
+    verified: { label: "已认证", cls: "ok" },
+    rejected: { label: "审核未通过", cls: "err" },
+    suspended: { label: "已暂停", cls: "gray" }
+  };
+  var PLUGIN_STATUS = {
+    pending: { label: "待审核", cls: "pending" },
+    approved: { label: "已上架", cls: "ok" },
+    rejected: { label: "需修改", cls: "err" },
+    offline: { label: "已下架", cls: "gray" },
+    withdrawn: { label: "已撤回", cls: "gray" },
+    superseded: { label: "已被新版本替代", cls: "gray" }
+  };
+
+  var state = { account: null, plugins: [], config: null, editingId: null };
+  var guest = document.getElementById("guest");
+  var panel = document.getElementById("panel");
+  var globalAlert = document.getElementById("globalAlert");
+
+  function esc(text){
+    return String(text == null ? "" : text).replace(/[&<>"']/g, function(ch){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch];
+    });
+  }
+
+  function platformLabel(id){
+    var list = (state.config && state.config.platforms) || PLATFORM_FALLBACK;
+    for (var i = 0; i < list.length; i += 1) if (list[i].id === id) return list[i].label;
+    return id;
+  }
+
+  function fmtDate(ts){
+    if (!ts) return "—";
+    var d = new Date(ts);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function showMsg(el, text, ok){
+    el.textContent = text;
+    el.className = "msg show " + (ok ? "ok" : "error");
+    if (!text) el.className = "msg";
+  }
+
+  function setAlert(el, text, kind){
+    if (!text){ el.className = "alert"; el.textContent = ""; return; }
+    el.textContent = text;
+    el.className = "alert show " + (kind || "info");
+  }
+
+  function api(path, options){
+    options = options || {};
+    var init = { method: options.method || "GET", headers: {}, credentials: "same-origin" };
+    if (options.body !== undefined){
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(options.body);
+    }
+    return fetch(path, init).then(function(res){
+      return res.json().catch(function(){ return {}; }).then(function(data){
+        if (!res.ok || !data.ok){
+          var err = new Error(data.error || (res.status === 401 ? "请先登录" : "请求失败（" + res.status + "）"));
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  // ---------- 初始化 ----------
+  function loadConfig(){
+    return fetch("/api/dev/config", { cache: "no-store" })
+      .then(function(res){ return res.ok ? res.json() : null; })
+      .then(function(data){
+        if (data && data.ok) state.config = data;
+        renderConfig();
+      })
+      .catch(function(){ renderConfig(); });
+  }
+
+  function renderConfig(){
+    var cfg = state.config || {};
+    var platforms = cfg.platforms || PLATFORM_FALLBACK;
+    var licenses = cfg.licenses || LICENSE_FALLBACK;
+    var categories = cfg.categories || CATEGORY_FALLBACK;
+
+    document.getElementById("pPlatforms").innerHTML = platforms.map(function(p){
+      return '<label class="opt"><input type="checkbox" name="pPlatform" value="' + esc(p.id) + '">' + esc(p.label) + "</label>";
+    }).join("");
+    document.getElementById("pLicense").innerHTML = licenses.map(function(name){
+      return '<option value="' + esc(name) + '">' + esc(name) + "</option>";
+    }).join("");
+    document.getElementById("pCategory").innerHTML = categories.map(function(name){
+      return '<option value="' + esc(name) + '">' + esc(name) + "</option>";
+    }).join("");
+
+    var sms = !!cfg.sms;
+    document.getElementById("codeField").hidden = !sms;
+    document.getElementById("codeBtn").hidden = !sms;
+    document.getElementById("smsModeNote").innerHTML = sms
+      ? "验证码 10 分钟内有效，60 秒后可重新获取。"
+      : '本站暂未接入短信网关：注册后请通过 <a href="../bug.html" target="_blank" rel="noreferrer">Bug 反馈</a> 留下手机号与开发者昵称，站长核验后进入实名审核。';
+  }
+
+  function loadSession(){
+    return api("/api/dev/me").then(function(data){
+      state.account = data.account;
+      state.plugins = data.plugins || [];
+      if (data.config) state.config = data.config;
+      renderConfig();
+      renderAccount();
+      renderPlugins();
+      guest.hidden = true;
+      panel.hidden = false;
+      return true;
+    }).catch(function(err){
+      if (err.status === 401){
+        state.account = null;
+        guest.hidden = false;
+        panel.hidden = true;
+        return false;
+      }
+      setAlert(globalAlert, err.message, "err");
+      return false;
+    });
+  }
+
+  // ---------- 账号面板 ----------
+  function renderAccount(){
+    var acc = state.account;
+    if (!acc) return;
+    document.getElementById("accName").textContent = acc.nickname || "开发者";
+    var st = ACCOUNT_STATUS[acc.status] || { label: acc.status, cls: "gray" };
+    var badge = document.getElementById("accStatus");
+    badge.textContent = st.label;
+    badge.className = "badge " + st.cls;
+    document.getElementById("accPhone").textContent = acc.phone || "—";
+    document.getElementById("accPhoneVerified").textContent = acc.phoneVerified ? "已核验" : "未核验";
+    document.getElementById("accRealName").textContent = acc.realName || "—";
+    document.getElementById("accIdNo").textContent = acc.idNoMasked || "—";
+    document.getElementById("accCreated").textContent = fmtDate(acc.createdAt);
+
+    var canEditProfile = ["pending_phone", "pending", "rejected"].indexOf(acc.status) >= 0;
+    document.getElementById("toggleProfile").hidden = !canEditProfile;
+
+    var alertText = "";
+    var kind = "info";
+    if (acc.status === "pending_phone"){
+      alertText = "手机号待核验：请把注册手机号与开发者昵称通过 Bug 反馈留言给站长，核验后进入实名审核。";
+      kind = "warn";
+    } else if (acc.status === "pending"){
+      alertText = "实名资料已提交，等待管理员审核。审核通过后即可投稿。";
+    } else if (acc.status === "rejected"){
+      alertText = "实名审核未通过：" + (acc.rejectReason || "资料未通过核验") + "。可修改实名资料后重新提交。";
+      kind = "err";
+    } else if (acc.status === "suspended"){
+      alertText = "账号已被暂停，如有疑问请联系管理员。";
+      kind = "err";
+    } else if (acc.status === "verified"){
+      alertText = "账号已通过实名认证，可以投稿插件。";
+      kind = "ok";
+    }
+    setAlert(document.getElementById("accountAlert"), alertText, kind);
+
+    document.getElementById("pfNickname").value = acc.nickname || "";
+    document.getElementById("pfRealName").value = acc.realName || "";
+    document.getElementById("pfIdNo").value = "";
+  }
+
+  function renderPlugins(){
+    var box = document.getElementById("myPlugins");
+    if (!state.plugins.length){
+      box.innerHTML = '<div class="empty">暂无投稿。完成实名认证后，在下方填写并提交你的第一个插件。</div>';
+      return;
+    }
+    box.innerHTML = state.plugins.map(function(item){
+      var st = PLUGIN_STATUS[item.status] || { label: item.status, cls: "gray" };
+      var meta = (item.platforms || []).map(platformLabel).map(function(label){
+        return '<span class="tag">' + esc(label) + "</span>";
+      }).join(" ");
+      var version = "v" + esc(item.version) + " · 需主程序 v" + esc(item.min_app_version);
+      var source = item.open_source ? ("开源 · " + esc(item.license || "")) : "闭源";
+      var actions = [];
+      if (item.status === "pending" || item.status === "rejected"){
+        actions.push('<button class="btn ghost sm" data-act="edit" data-id="' + esc(item.id) + '">编辑投稿</button>');
+        actions.push('<button class="btn danger sm" data-act="withdraw" data-id="' + esc(item.id) + '">撤回</button>');
+      } else if (item.status === "approved" || item.status === "offline" || item.status === "withdrawn"){
+        actions.push('<button class="btn ghost sm" data-act="copy" data-id="' + esc(item.id) + '">投稿新版本</button>');
+        if (item.status === "approved"){
+          actions.push('<button class="btn danger sm" data-act="withdraw" data-id="' + esc(item.id) + '">下架</button>');
+        }
+      }
+      return '<article class="plugin-item">' +
+        '<div class="plugin-top"><h3>' + esc(item.name) + "</h3>" +
+        '<span class="badge ' + st.cls + '">' + st.label + "</span></div>" +
+        '<div class="plugin-meta"><span>' + version + "</span><span>" + source + "</span>" +
+        '<span>ID：' + esc(item.slug) + "</span><span>" + meta + "</span></div>" +
+        (item.reviewNote ? '<div class="plugin-note">审核意见：' + esc(item.reviewNote) + "</div>" : "") +
+        (actions.length ? '<div class="plugin-actions">' + actions.join("") + "</div>" : "") +
+        "</article>";
+    }).join("");
+  }
+
+  document.getElementById("myPlugins").addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    var id = btn.dataset.id;
+    var item = state.plugins.filter(function(p){ return p.id === id; })[0];
+    if (!item) return;
+    if (btn.dataset.act === "edit"){
+      fillForm(item, false);
+    } else if (btn.dataset.act === "copy"){
+      fillForm(item, true);
+    } else if (btn.dataset.act === "withdraw"){
+      if (!window.confirm("确定要" + (item.status === "approved" ? "下架" : "撤回") + "《" + item.name + "》吗？")) return;
+      api("/api/dev/plugins/" + encodeURIComponent(id), { method: "DELETE" })
+        .then(function(){ return loadSession(); })
+        .then(function(){ setAlert(globalAlert, "已更新投稿状态。", "ok"); })
+        .catch(function(err){ setAlert(globalAlert, err.message, "err"); });
+    }
+  });
+
+  function fillForm(item, asNew){
+    state.editingId = asNew ? null : item.id;
+    document.getElementById("formTitle").textContent = asNew ? "投稿新版本" : "编辑投稿";
+    document.getElementById("pSlug").value = item.slug;
+    document.getElementById("pName").value = item.name;
+    document.getElementById("pSummary").value = item.summary || "";
+    document.getElementById("pDescription").value = item.description || "";
+    document.getElementById("pCategory").value = item.category || "其他";
+    document.getElementById("pVersion").value = asNew ? "" : item.version;
+    document.getElementById("pMinVersion").value = item.min_app_version || "";
+    document.getElementById("pTags").value = (item.tags || []).join(", ");
+    document.getElementById("pHomepage").value = item.homepage || "";
+    document.getElementById("pRepo").value = item.repo_url || "";
+    document.getElementById("pLicense").value = item.license || (state.config && state.config.licenses ? state.config.licenses[0] : "MIT");
+    document.getElementById("pDownload").value = asNew ? "" : item.download_url || "";
+    document.getElementById("pSha").value = asNew ? "" : item.sha256 || "";
+    document.getElementById("pSize").value = item.size ? (item.size / 1024 / 1024).toFixed(2) : "";
+    document.getElementById("pChangelog").value = asNew ? "" : item.changelog || "";
+
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="pPlatform"]'), function(box){
+      box.checked = (item.platforms || []).indexOf(box.value) >= 0;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="pOpen"]'), function(radio){
+      radio.checked = radio.value === (item.open_source ? "open" : "closed");
+    });
+    toggleOpenFields();
+    document.getElementById("cancelEdit").hidden = false;
+    document.getElementById("submitCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function resetForm(){
+    state.editingId = null;
+    document.getElementById("pluginForm").reset();
+    document.getElementById("formTitle").textContent = "投稿新插件";
+    document.getElementById("cancelEdit").hidden = true;
+    document.getElementById("pluginAlert").className = "alert";
+    renderConfig();
+    toggleOpenFields();
+    showMsg(document.getElementById("pluginMsg"), "", true);
+  }
+
+  function toggleOpenFields(){
+    var open = (document.querySelector('input[name="pOpen"]:checked') || {}).value === "open";
+    document.getElementById("openFields").style.display = open ? "" : "none";
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="pOpen"]'), function(radio){
+    radio.addEventListener("change", toggleOpenFields);
+  });
+
+  document.getElementById("cancelEdit").addEventListener("click", function(){ resetForm(); });
+
+  // ---------- 登录 / 注册 ----------
+  document.getElementById("loginForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var msg = document.getElementById("loginMsg");
+    var btn = document.getElementById("loginBtn");
+    var phone = document.getElementById("loginPhone").value.trim();
+    var password = document.getElementById("loginPassword").value;
+    if (!/^1[3-9]\d{9}$/.test(phone)){ showMsg(msg, "请输入正确的 11 位手机号", false); return; }
+    if (!password){ showMsg(msg, "请输入密码", false); return; }
+    btn.disabled = true; btn.textContent = "登录中…";
+    api("/api/dev/login", { method: "POST", body: { phone: phone, password: password } })
+      .then(function(){
+        document.getElementById("loginForm").reset();
+        showMsg(msg, "", true);
+        setAlert(globalAlert, "", "info");
+        return loadSession();
+      })
+      .catch(function(err){ showMsg(msg, err.message, false); })
+      .finally(function(){ btn.disabled = false; btn.textContent = "登录"; });
+  });
+
+  var codeTimer = null;
+  document.getElementById("codeBtn").addEventListener("click", function(){
+    var btn = this;
+    var phone = document.getElementById("regPhone").value.trim();
+    var msg = document.getElementById("registerMsg");
+    if (!/^1[3-9]\d{9}$/.test(phone)){ showMsg(msg, "请先填写正确的 11 位手机号", false); return; }
+    btn.disabled = true;
+    api("/api/dev/send-code", { method: "POST", body: { phone: phone } })
+      .then(function(data){
+        if (data.mode === "manual"){
+          showMsg(msg, data.message, true);
+          btn.disabled = false;
+          return;
+        }
+        showMsg(msg, "验证码已发送，请查收短信", true);
+        var left = 60;
+        btn.textContent = left + " 秒后重发";
+        clearInterval(codeTimer);
+        codeTimer = setInterval(function(){
+          left -= 1;
+          if (left <= 0){
+            clearInterval(codeTimer);
+            btn.disabled = false;
+            btn.textContent = "获取验证码";
+          } else {
+            btn.textContent = left + " 秒后重发";
+          }
+        }, 1000);
+      })
+      .catch(function(err){
+        showMsg(msg, err.message, false);
+        btn.disabled = false;
+      });
+  });
+
+  document.getElementById("registerForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var msg = document.getElementById("registerMsg");
+    var btn = document.getElementById("registerBtn");
+    var phone = document.getElementById("regPhone").value.trim();
+    var password = document.getElementById("regPassword").value;
+    var password2 = document.getElementById("regPassword2").value;
+    if (!/^1[3-9]\d{9}$/.test(phone)){ showMsg(msg, "请输入正确的 11 位手机号", false); return; }
+    if (password !== password2){ showMsg(msg, "两次输入的密码不一致", false); return; }
+    if (!document.getElementById("regAgree").checked){ showMsg(msg, "请先阅读并同意投放协议", false); return; }
+    btn.disabled = true; btn.textContent = "注册中…";
+    api("/api/dev/register", {
+      method: "POST",
+      body: {
+        phone: phone,
+        code: (document.getElementById("regCode").value || "").trim(),
+        nickname: document.getElementById("regNickname").value.trim(),
+        realName: document.getElementById("regRealName").value.trim(),
+        idNo: document.getElementById("regIdNo").value.trim(),
+        password: password,
+        agree: true
+      }
+    }).then(function(){
+      document.getElementById("registerForm").reset();
+      showMsg(msg, "", true);
+      return loadSession();
+    }).then(function(){
+      setAlert(globalAlert, "注册成功。请按提示完成手机号核验 / 等待实名审核。", "ok");
+    }).catch(function(err){
+      showMsg(msg, err.message, false);
+    }).finally(function(){
+      btn.disabled = false; btn.textContent = "注册并登录";
+    });
+  });
+
+  document.getElementById("logoutBtn").addEventListener("click", function(){
+    api("/api/dev/logout", { method: "POST" }).catch(function(){}).then(function(){
+      state.account = null;
+      resetForm();
+      guest.hidden = false;
+      panel.hidden = true;
+      setAlert(globalAlert, "", "info");
+    });
+  });
+
+  // ---------- 子面板 ----------
+  ["profileBox", "pwdBox", "deleteBox"].forEach(function(id){
+    var box = document.getElementById(id);
+    var trigger = document.getElementById(id === "profileBox" ? "toggleProfile" : id === "pwdBox" ? "togglePwd" : "toggleDelete");
+    trigger.addEventListener("click", function(){ box.classList.toggle("show"); });
+  });
+
+  document.getElementById("profileForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var msg = document.getElementById("profileMsg");
+    api("/api/dev/profile", {
+      method: "POST",
+      body: {
+        nickname: document.getElementById("pfNickname").value.trim(),
+        realName: document.getElementById("pfRealName").value.trim(),
+        idNo: document.getElementById("pfIdNo").value.trim()
+      }
+    }).then(function(){
+      showMsg(msg, "已重新提交，等待审核", true);
+      return loadSession();
+    }).catch(function(err){ showMsg(msg, err.message, false); });
+  });
+
+  document.getElementById("pwdForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var msg = document.getElementById("pwdMsg");
+    var oldPwd = document.getElementById("oldPwd").value;
+    var newPwd = document.getElementById("newPwd").value;
+    if (newPwd !== document.getElementById("newPwd2").value){ showMsg(msg, "两次输入的新密码不一致", false); return; }
+    api("/api/dev/password", { method: "POST", body: { oldPassword: oldPwd, newPassword: newPwd } })
+      .then(function(){
+        document.getElementById("pwdForm").reset();
+        showMsg(msg, "密码已修改", true);
+      })
+      .catch(function(err){ showMsg(msg, err.message, false); });
+  });
+
+  document.getElementById("deleteBtn").addEventListener("click", function(){
+    var pwd = document.getElementById("deletePwd").value;
+    if (!pwd){ alert("请输入密码确认注销"); return; }
+    if (!window.confirm("注销后账号、实名资料与全部投稿都会被删除且不可恢复，确定继续吗？")) return;
+    api("/api/dev/account/delete", { method: "POST", body: { password: pwd } })
+      .then(function(){
+        state.account = null;
+        resetForm();
+        guest.hidden = false;
+        panel.hidden = true;
+        setAlert(globalAlert, "账号已注销。", "ok");
+      })
+      .catch(function(err){ setAlert(globalAlert, err.message, "err"); });
+  });
+
+  // ---------- 插件投稿 ----------
+  document.getElementById("pluginForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var msg = document.getElementById("pluginMsg");
+    var btn = document.getElementById("pluginBtn");
+    var platforms = Array.prototype.slice.call(document.querySelectorAll('input[name="pPlatform"]:checked'))
+      .map(function(box){ return box.value; });
+    var openSource = (document.querySelector('input[name="pOpen"]:checked') || {}).value === "open";
+    var sizeMb = parseFloat(document.getElementById("pSize").value || "0");
+
+    var body = {
+      slug: document.getElementById("pSlug").value.trim(),
+      name: document.getElementById("pName").value.trim(),
+      summary: document.getElementById("pSummary").value.trim(),
+      description: document.getElementById("pDescription").value.trim(),
+      platforms: platforms,
+      category: document.getElementById("pCategory").value,
+      version: document.getElementById("pVersion").value.trim(),
+      min_app_version: document.getElementById("pMinVersion").value.trim(),
+      tags: document.getElementById("pTags").value.split(/[,，、\s]+/).filter(Boolean),
+      open_source: openSource,
+      license: openSource ? document.getElementById("pLicense").value : "",
+      repo_url: openSource ? document.getElementById("pRepo").value.trim() : "",
+      homepage: document.getElementById("pHomepage").value.trim(),
+      download_url: document.getElementById("pDownload").value.trim(),
+      sha256: document.getElementById("pSha").value.trim(),
+      size: Number.isFinite(sizeMb) && sizeMb > 0 ? Math.round(sizeMb * 1024 * 1024) : 0,
+      changelog: document.getElementById("pChangelog").value.trim()
+    };
+
+    if (!platforms.length){ showMsg(msg, "请选择至少一个应用端", false); return; }
+
+    var method = state.editingId ? "PUT" : "POST";
+    var path = state.editingId ? "/api/dev/plugins/" + encodeURIComponent(state.editingId) : "/api/dev/plugins";
+    btn.disabled = true; btn.textContent = "提交中…";
+    api(path, { method: method, body: body })
+      .then(function(){
+        resetForm();
+        setAlert(globalAlert, "投稿已提交，等待平台审核。", "ok");
+        return loadSession();
+      })
+      .catch(function(err){
+        setAlert(document.getElementById("pluginAlert"), err.message, "err");
+      })
+      .finally(function(){
+        btn.disabled = false; btn.textContent = "提交审核";
+      });
+  });
+
+  // ---------- 启动 ----------
+  loadConfig().then(loadSession).then(function(){
+    var params = new URLSearchParams(location.search);
+    if (params.get("tab") === "submit" && state.account){
+      document.getElementById("submitCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+})();
+</script>
+</body>
+</html>

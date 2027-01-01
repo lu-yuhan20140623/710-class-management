@@ -3,16 +3,21 @@ package com.example.timetable.teacher
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** 卫生扣分数据层：记录仍按人保存，字段与 Python 版一致。 */
+/**
+ * 卫生扣分数据层：读取与分组汇总走 C++ 核心（store.score.hygiene_*），
+ * 记录仍按人保存，新增 / 撤销因为核心没有对应动作，这里只做结构编辑后回写。
+ */
 object HygieneService {
     private val defaultReasons = listOf(
         "地面有纸屑", "桌椅摆放不齐", "垃圾桶未倒", "讲台杂乱",
         "卫生角不整洁", "黑板未擦", "窗台有灰", "包干区未打扫",
     )
 
-    fun data(): MutableMap<String, Any?> = DataStore.loadMap("hygiene_data.txt")
+    fun data(): MutableMap<String, Any?> =
+        NativeCore.tryCall("store.score.load_hygiene").asMutableMap()
 
-    fun block(cls: String): MutableMap<String, Any?> = data()[cls].asMutableMap()
+    fun block(cls: String): MutableMap<String, Any?> =
+        NativeCore.tryCall("store.score.hygiene_block", linkedMapOf("cls" to cls)).asMutableMap()
 
     fun reasons(cls: String): List<String> {
         val block = block(cls)
@@ -62,7 +67,7 @@ object HygieneService {
         }
         block["records"] = records
         all[cls] = block
-        DataStore.save("hygiene_data.txt", all)
+        save(all)
         return count
     }
 
@@ -74,7 +79,7 @@ object HygieneService {
         records.removeAt(index)
         block["records"] = records
         all[cls] = block
-        DataStore.save("hygiene_data.txt", all)
+        save(all)
         return true
     }
 
@@ -96,14 +101,13 @@ object HygieneService {
             )
         }.sortedByDescending { it.time }
 
-    fun groupRows(cls: String): List<Pair<String, Int>> {
-        val totals = linkedMapOf<String, Int>()
-        ScoreService.classGroups(cls).keys.forEach { totals[it] = 0 }
-        records(cls).forEach { row ->
-            totals[row.group] = (totals[row.group] ?: 0) + row.score
-        }
-        return totals.entries.sortedByDescending { it.value }.map { it.key to it.value }
-    }
+    fun groupRows(cls: String): List<Pair<String, Int>> =
+        NativeCore.tryCall("store.score.hygiene_group_rows", linkedMapOf("cls" to cls))
+            .asList().mapNotNull { raw ->
+                // 核心给的是 [组名, 扣分合计, 记录条数]
+                val row = raw.asList()
+                if (row.size < 2) null else row[0].toString() to row[1].asInt()
+            }.sortedByDescending { it.second }
 
     fun reasonRows(cls: String): List<Pair<String, Int>> {
         val counts = linkedMapOf<String, Int>()
@@ -112,5 +116,9 @@ object HygieneService {
             counts[reason] = (counts[reason] ?: 0) + 1
         }
         return counts.entries.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+
+    private fun save(data: Map<String, Any?>) {
+        NativeCore.tryCall("store.score.save_hygiene", linkedMapOf("data" to data))
     }
 }

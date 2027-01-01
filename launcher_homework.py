@@ -20,7 +20,7 @@ def main():
         os.chdir(base)
     except OSError:
         pass
-    importlib.import_module("homework_overlay").HomeworkWindow()
+    importlib.import_module("win.homework_overlay").HomeworkWindow()
 
 
 def _redirect_stdio(base: str):

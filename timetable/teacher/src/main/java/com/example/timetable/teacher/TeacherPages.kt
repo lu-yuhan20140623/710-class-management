@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -25,6 +27,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
@@ -35,6 +38,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.util.Timer
 import kotlin.concurrent.timerTask
 import kotlin.random.Random
@@ -106,6 +110,7 @@ class ParitySchedulePage(context: Context, private val readOnly: Boolean = false
         val split = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val left = context.wSection(if (readOnly) "本周课程表（只读）" else "本周课程表（点击单元格可调课）")
         left.addView(table, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (!readOnly) left.addView(context.wButton("管理时间块") { manageBlocks() })
         val right = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val card = context.wSection("当前状态")
         card.addView(stateLabel.apply { setPadding(0, context.wdp(8), 0, context.wdp(4)) })
@@ -139,22 +144,18 @@ class ParitySchedulePage(context: Context, private val readOnly: Boolean = false
         }
         ScheduleService.weekdayNames.forEachWithHeader(header)
         table.addView(header)
-        val rows = ScheduleService.periods.map { it.name to it.clock }.toMutableList()
-        rows.add(ScheduleService.practice.name to ScheduleService.practice.clock)
-        rows.add(ScheduleService.evening.name to ScheduleService.evening.clock)
-        rows.forEachIndexed { index, (name, clock) ->
+        val blocks = ScheduleService.blocks()
+        blocks.forEachIndexed { index, block ->
             val tr = TableRow(context)
-            tr.addView(context.wText(name, 12, W_TEXT), wCell(1f))
-            tr.addView(context.wText(clock, 11, W_DIM), wCell(1f))
+            tr.addView(context.wText(block.name, 12, W_TEXT), wCell(1f))
+            tr.addView(context.wText(block.clock, 11, W_DIM), wCell(1f))
             (0 until 5).forEach { day ->
-                val pid = if (index < 7) index + 1 else if (index == 7) 99 else 100
-                val subject = if (pid <= 7) ScheduleService.subject(day, pid)
-                else if (pid == 99) ScheduleService.practiceSubjects[day] ?: "小练" else "晚辅"
-                val cell = context.wText(subject, 13, if (pid <= 7) W_OK else W_WARN).apply {
+                val subject = ScheduleService.subject(day, block.id)
+                val cell = context.wText(subject, 13, if (index % 2 == 0) W_OK else W_WARN).apply {
                     gravity = Gravity.CENTER
                     setBackgroundColor(if (index % 2 == 0) W_CELL else W_CELL_ALT)
                     setPadding(2, context.wdp(9), 2, context.wdp(9))
-                    if (!readOnly && pid <= 7) setOnClickListener { edit(day, pid) }
+                    if (!readOnly) setOnClickListener { edit(day, block.id, block.name) }
                 }
                 tr.addView(cell, wCell(1f))
             }
@@ -168,12 +169,65 @@ class ParitySchedulePage(context: Context, private val readOnly: Boolean = false
 
     private fun wCell(weight: Float) = TableRow.LayoutParams(0, WRAP_CONTENT, weight).apply { setMargins(1, 1, 1, 1) }
 
-    private fun edit(day: Int, pid: Int) {
-        val input = context.wEdit("科目", ScheduleService.subject(day, pid))
-        AlertDialog.Builder(context).setTitle("调课 · ${ScheduleService.weekdayNames[day]} 第${pid}节")
-            .setView(input)
-            .setPositiveButton("保存") { _, _ -> ScheduleService.setOverride(day, pid, input.text.toString().trim()); refreshGrid() }
+    private fun edit(day: Int, pid: Int, blockName: String) {
+        val current = ScheduleService.subject(day, pid)
+        val options = ScheduleService.subjectOptions().toMutableList()
+        if (current.isNotBlank() && !options.contains(current)) options.add(0, current)
+        if (options.isEmpty()) options.add("")
+        val spinner = context.wSpinner(options)
+        spinner.setSelection(options.indexOf(current).coerceAtLeast(0))
+        AlertDialog.Builder(context).setTitle("调课 · ${ScheduleService.weekdayNames[day]} $blockName")
+            .setView(spinner)
+            .setPositiveButton("保存") { _, _ ->
+                ScheduleService.setOverride(day, pid, spinner.selectedItem?.toString().orEmpty())
+                refreshGrid()
+            }
             .setNegativeButton("取消", null).show()
+    }
+
+    private fun manageBlocks() {
+        val blocks = ScheduleService.blocks()
+        val labels = blocks.map { "${it.name} ${it.clock}" }.toTypedArray()
+        AlertDialog.Builder(context).setTitle("时间块（点击修改）")
+            .setItems(labels) { _, index -> editBlock(blocks[index]) }
+            .setNeutralButton("新增") { _, _ -> editBlock(null) }
+            .setNegativeButton("恢复默认") { _, _ -> ScheduleService.resetBlocks(); refreshGrid() }
+            .show()
+    }
+
+    private fun editBlock(block: Period?) {
+        val name = context.wEdit("名称", block?.name.orEmpty())
+        val start = context.wEdit("开始 HH:MM", block?.start?.format(HH_MM).orEmpty())
+        val end = context.wEdit("结束 HH:MM", block?.end?.format(HH_MM).orEmpty())
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(name); addView(start); addView(end)
+        }
+        val builder = AlertDialog.Builder(context)
+            .setTitle(if (block == null) "新增时间块" else "修改时间块")
+            .setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                val s = runCatching { LocalTime.parse(start.text.toString().trim(), HH_MM) }.getOrNull()
+                val e = runCatching { LocalTime.parse(end.text.toString().trim(), HH_MM) }.getOrNull()
+                val title = name.text.toString().trim()
+                if (title.isBlank() || s == null || e == null || !e.isAfter(s)) {
+                    Toast.makeText(context, "请填写名称、HH:MM 起止时间，且结束晚于开始", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val list = ScheduleService.blocks().toMutableList()
+                val id = block?.id ?: ScheduleService.nextBlockId()
+                val index = list.indexOfFirst { it.id == id }
+                val updated = Period(id, title, s, e)
+                if (index >= 0) list[index] = updated else list.add(updated)
+                ScheduleService.saveBlocks(list)
+                refreshGrid()
+            }
+            .setNegativeButton("取消", null)
+        if (block != null) builder.setNeutralButton("删除") { _, _ ->
+            ScheduleService.saveBlocks(ScheduleService.blocks().filter { it.id != block.id })
+            refreshGrid()
+        }
+        builder.show()
     }
 
     private fun refreshDisabled() {
@@ -586,6 +640,73 @@ class ParityHygienePage(context: Context, private val readOnly: Boolean = false,
     }
 }
 
+class HomeworkPage(context: Context) : ParityPage(context) {
+    private val summary = context.wText("正在读取…", 15, W_DIM)
+    private val recentList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private var lastKey = ""
+    private var lastCheck = 0L
+
+    init {
+        val today = context.wSection("今日作业")
+        today.addView(summary)
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(context.wButton("刷新") { refresh(force = true) }, wBtn())
+        row.addView(context.wButton("全屏查看") { HomeworkOverlay.show(context) }, wBtn())
+        today.addView(row)
+        body.addView(today)
+
+        val recent = context.wSection("最近 7 天")
+        recent.addView(recentList)
+        body.addView(recent)
+        refresh(force = true)
+    }
+
+    private fun wBtn() = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(2, 6, 2, 2) }
+
+    override fun tick() {
+        val now = System.currentTimeMillis()
+        if (now - lastCheck < 3000) return
+        lastCheck = now
+        refresh()
+    }
+
+    private fun refresh(force: Boolean = false) {
+        val today = HomeworkService.todayItems()
+        val all = HomeworkService.recentItems(7)
+        val key = all.joinToString("|") { "${it.id}|${it.content}|${it.images.size}" }
+        if (!force && key == lastKey) return
+        lastKey = key
+        summary.text = if (today.isEmpty()) "今天还没有收到作业" else "今天共 ${today.size} 项作业"
+        recentList.removeAllViews()
+        if (all.isEmpty()) {
+            recentList.addView(context.wText("暂无作业记录", 14, W_DIM))
+            return
+        }
+        all.forEach { item ->
+            val card = context.wSection("${item.date} · ${item.subject}")
+            if (item.content.isNotBlank()) card.addView(context.wText(item.content, 14, W_TEXT))
+            card.addView(context.wText(
+                "来源：${if (item.source == "web") "网页端" else "手机端"} · ${item.author}", 12, W_DIM))
+            item.images.forEach { rel ->
+                val path = HomeworkService.imagePath(rel) ?: return@forEach
+                val bitmap = runCatching { BitmapFactory.decodeFile(path.absolutePath) }.getOrNull() ?: return@forEach
+                val maxSide = context.wdp(360)
+                val scale = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height))
+                val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                    bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true
+                ) else bitmap
+                card.addView(ImageView(context).apply {
+                    setImageBitmap(scaled)
+                    adjustViewBounds = true
+                    maxHeight = maxSide
+                    scaleType = ImageView.ScaleType.FIT_START
+                })
+            }
+            recentList.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+    }
+}
+
 class ParitySettingsPage(context: Context, private val activity: Activity) : ParityPage(context) {
     private val portEdit = context.wEdit("端口", LanServer.configuredPort().toString(), true)
     private val lanAuto = CheckBox(context).apply { text = "启动时自动开启局域网服务"; isChecked = DataStore.settings().flag("lan_autostart"); setTextColor(W_TEXT) }
@@ -594,6 +715,11 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
     private val phoneField = context.wEdit("手机设备 ID")
     private val teacherPhone = context.wEdit("教师手机号", RolesService.phone())
     private val dutyText = context.wText("", 13, W_DIM)
+    private val pcIdText = context.wText("", 13, W_DIM)
+    private val pairText = context.wText("暂无待批准设备", 13, W_DIM)
+    private val deviceText = context.wText("暂无已授权设备", 13, W_DIM)
+    private val parentClassField = context.wEdit("班级 ID")
+    private val parentAccountText = context.wText("暂无家长账号", 13, W_DIM)
 
     init {
         val lan = context.wSection("局域网服务")
@@ -608,6 +734,40 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.6f))
         lan.addView(lanRow); lan.addView(lanAuto); body.addView(lan)
 
+        val pair = context.wSection("局域网配对授权")
+        pair.addView(context.wText("手机 / 网页首次连接时填写电脑 ID，申请出现后在这里批准。", 12, W_DIM))
+        pair.addView(pairText)
+        val pairRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        pairRow.addView(context.wButton("处理申请") { handlePairs() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        pairRow.addView(context.wButton("已授权设备") { manageDevices() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        pairRow.addView(context.wButton("复制电脑 ID") {
+            val id = LanServer.lanPcId()
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            manager.setPrimaryClip(android.content.ClipData.newPlainText("lanPcId", id))
+            Toast.makeText(context, "已复制：$id", Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        pair.addView(pairRow)
+        pair.addView(deviceText)
+        body.addView(pair)
+
+        val parent = context.wSection("家长端（局域网只读）")
+        parent.addView(parentClassField)
+        parent.addView(context.wButton("保存班级 ID") {
+            val value = parentClassField.text.toString().trim()
+            if (value.isBlank()) Toast.makeText(context, "班级 ID 不能为空", Toast.LENGTH_SHORT).show()
+            else {
+                LanServer.setParentClassId(value)
+                Toast.makeText(context, "班级 ID 已保存：${LanServer.parentClassId()}", Toast.LENGTH_SHORT).show()
+                refresh()
+            }
+        })
+        parent.addView(parentAccountText)
+        val parentRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        parentRow.addView(context.wButton("添加家长账号") { addParentAccount() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        parentRow.addView(context.wButton("管理账号") { manageParentAccounts() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        parent.addView(parentRow)
+        body.addView(parent)
+
         val cloud = context.wSection("云端同步")
         cloud.addView(cloudBox); cloud.addView(phoneField)
         val cloudRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -617,7 +777,18 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
             else Toast.makeText(context, CloudService.bindPhone(id), Toast.LENGTH_LONG).show()
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         cloudRow.addView(context.wButton("保存设置") { save() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        cloud.addView(cloudRow); body.addView(cloud)
+        cloud.addView(cloudRow)
+        cloud.addView(pcIdText)
+        cloud.addView(context.wButton("复制电脑 ID（供手机/网页订阅）") {
+            val id = DataStore.settings()["cloud_api"].asMap().str("device_id")
+            if (id.isBlank()) Toast.makeText(context, "电脑尚未注册，请稍后重试", Toast.LENGTH_SHORT).show()
+            else {
+                val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                manager.setPrimaryClip(android.content.ClipData.newPlainText("pcId", id))
+                Toast.makeText(context, "已复制电脑 ID", Toast.LENGTH_SHORT).show()
+            }
+        })
+        body.addView(cloud)
 
         val keys = context.wSection("密钥与身份")
         keys.addView(teacherPhone)
@@ -670,6 +841,8 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
             UpdateService.check(activity, updateUrl.text.toString().trim().ifBlank { null }) { info, error ->
                 if (info == null) {
                     Toast.makeText(context, error ?: "检查失败", Toast.LENGTH_LONG).show()
+                } else if (!UpdateService.isNewer(info.version, UpdateService.currentVersion())) {
+                    Toast.makeText(context, "当前已是最新版本", Toast.LENGTH_SHORT).show()
                 } else {
                     AlertDialog.Builder(context)
                         .setTitle("发现新版本 ${info.version}")
@@ -684,6 +857,104 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
         val status = context.wSection("运行状态")
         status.addView(statusText); body.addView(status)
         refreshDuties(); refresh()
+    }
+
+    private fun handlePairs() {
+        val pending = LanServer.pendingPairs()
+        if (pending.isEmpty()) {
+            Toast.makeText(context, "暂无配对申请", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = pending.map { "${it.str("name").ifBlank { "未命名设备" }} · ${it.str("device_id")}" }.toTypedArray()
+        AlertDialog.Builder(context).setTitle("配对申请")
+            .setItems(labels) { _, index ->
+                val item = pending[index]
+                AlertDialog.Builder(context)
+                    .setTitle("确认设备")
+                    .setMessage("设备 ID：${item.str("device_id")}\n来源：${item.str("ip")}")
+                    .setPositiveButton("允许") { _, _ ->
+                        LanServer.decidePair(item.str("id"), true); refreshPairs()
+                    }
+                    .setNegativeButton("拒绝") { _, _ ->
+                        LanServer.decidePair(item.str("id"), false); refreshPairs()
+                    }
+                    .setNeutralButton("取消", null).show()
+            }
+            .setNeutralButton("刷新") { _, _ -> refreshPairs() }
+            .show()
+    }
+
+    private fun manageDevices() {
+        val devices = LanServer.authorizedDevices()
+        if (devices.isEmpty()) {
+            Toast.makeText(context, "暂无已授权设备", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = devices.map { "${it.str("name").ifBlank { "未命名设备" }} · ${it.str("device_id")}" }.toTypedArray()
+        AlertDialog.Builder(context).setTitle("已授权设备（点击移除）")
+            .setItems(labels) { _, index ->
+                val item = devices[index]
+                AlertDialog.Builder(context).setTitle("移除设备")
+                    .setMessage("确定移除 ${item.str("device_id")}？移除后需要重新配对。")
+                    .setPositiveButton("移除") { _, _ ->
+                        LanServer.removeDevice(item.str("device_id")); refreshPairs()
+                    }
+                    .setNegativeButton("取消", null).show()
+            }.show()
+    }
+
+    private fun addParentAccount() {
+        val sid = context.wEdit("学号")
+        val name = context.wEdit("学生姓名（可留空）")
+        val key = context.wEdit("家长密钥")
+        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(sid); addView(name); addView(key) }
+        AlertDialog.Builder(context).setTitle("添加家长账号")
+            .setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                Toast.makeText(context, LanServer.addParentAccount(
+                    sid.text.toString(), name.text.toString(), key.text.toString(),
+                ), Toast.LENGTH_SHORT).show()
+                refresh()
+            }
+            .setNegativeButton("取消", null).show()
+    }
+
+    private fun manageParentAccounts() {
+        val accounts = LanServer.parentAccounts()
+        if (accounts.isEmpty()) {
+            Toast.makeText(context, "暂无家长账号", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = accounts.map { item ->
+            val row = item.asMap()
+            "${row.str("sid")} ${row.str("studentName")}"
+        }.toTypedArray()
+        AlertDialog.Builder(context).setTitle("家长账号（点击移除）")
+            .setItems(labels) { _, index ->
+                AlertDialog.Builder(context).setTitle("移除账号")
+                    .setMessage("确定移除 ${labels[index]} 的家长密钥？")
+                    .setPositiveButton("移除") { _, _ ->
+                        LanServer.removeParentAccount(index); refresh()
+                    }
+                    .setNegativeButton("取消", null).show()
+            }.show()
+    }
+
+    private fun refreshPairs() {
+        val pending = LanServer.pendingPairs()
+        pairText.text = if (pending.isEmpty()) "暂无待批准设备" else pending.joinToString("\n") {
+            "${it.str("name").ifBlank { "未命名设备" }} · ${it.str("device_id")} · ${it.str("ip")}"
+        }
+        val devices = LanServer.authorizedDevices()
+        deviceText.text = if (devices.isEmpty()) "暂无已授权设备" else devices.joinToString("\n") {
+            "${it.str("name").ifBlank { "未命名设备" }} · ${it.str("device_id")}"
+        }
+        val accounts = LanServer.parentAccounts()
+        parentAccountText.text = if (accounts.isEmpty()) "暂无家长账号" else accounts.joinToString("\n") {
+            val row = it.asMap()
+            "${row.str("sid")} ${row.str("studentName")}"
+        }
+        if (parentClassField.text.isBlank()) parentClassField.setText(LanServer.parentClassId())
     }
 
     private fun save() {
@@ -751,7 +1022,11 @@ class ParitySettingsPage(context: Context, private val activity: Activity) : Par
 
     private fun refresh() {
         val s = ScheduleService.state()
-        statusText.text = "课节：${ScheduleService.stateLine(s)}\n局域网：${if (LanServer.running) LanServer.url() else "未启动"}\n云端：${CloudService.status}\n数据目录：${DataStore.path("settings.json").parentFile}"
+        refreshPairs()
+        statusText.text = "课节：${ScheduleService.stateLine(s)}\n局域网：${if (LanServer.running) LanServer.url() else "未启动"}\n云端：${CloudService.status}\n电脑 ID：${LanServer.lanPcId()}\n数据目录：${DataStore.path("settings.json").parentFile}"
+        val id = DataStore.settings()["cloud_api"].asMap().str("device_id")
+        val text = if (id.isBlank()) "电脑 ID：正在注册…" else "电脑 ID：$id"
+        if (pcIdText.text.toString() != text) pcIdText.text = text
     }
 }
 
@@ -801,11 +1076,11 @@ object AndroidExporter {
                 paint.color = W_ACCENT
                 c.drawText(h, 40f + i * 140f, 110f, paint)
             }
-            val rows = ScheduleService.periods.map { it.name to it.clock } +
-                listOf(ScheduleService.practice.name to ScheduleService.practice.clock, ScheduleService.evening.name to ScheduleService.evening.clock)
-            rows.forEachIndexed { r, (a, b) ->
+            val blocks = ScheduleService.blocks()
+            blocks.forEachIndexed { r, block ->
                 val y = 150f + r * 52f
-                val values = listOf(a, b) + (0 until 5).map { d -> if (r < 7) ScheduleService.subject(d, r + 1) else if (r == 7) ScheduleService.practiceSubjects[d] ?: "小练" else "晚辅" }
+                val values = listOf(block.name, block.clock) +
+                    (0 until 5).map { d -> ScheduleService.subject(d, block.id) }
                 values.forEachIndexed { i, v -> paint.color = W_TEXT; c.drawText(v, 40f + i * 140f, y, paint) }
             }
             bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, file.outputStream())

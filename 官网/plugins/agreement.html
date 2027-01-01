@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#fbfaf7">
+<title>开发者入驻与插件投放协议 · 课程表</title>
+<meta name="description" content="课程表第三方插件开发者入驻、实名核验、插件审核与上架规则。">
+<link rel="icon" type="image/png" href="assets/app.png">
+<style>
+  :root{
+    --bg:#fbfaf7;--paper:#fff;--ink:#141a26;--ink-2:#4b5567;--dim:#818a9c;
+    --line:#e6e3dc;--blue:#2563eb;--blue-soft:#eef3ff;--green:#0f9d58;--green-soft:#eaf7ef;
+    --shadow:0 12px 30px -12px rgba(20,26,38,.18),0 2px 8px rgba(20,26,38,.04);
+    --max:820px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Microsoft YaHei UI","PingFang SC","Segoe UI",system-ui,sans-serif;
+    font-size:15.5px;line-height:1.85;-webkit-font-smoothing:antialiased}
+  a{color:inherit;text-decoration:none}
+  .wrap{max-width:var(--max);margin:0 auto;padding:0 24px}
+  .nav{position:sticky;top:0;z-index:10;background:rgba(251,250,247,.9);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+  .nav-inner{display:flex;align-items:center;gap:18px;height:64px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700}
+  .brand img{width:30px;height:30px;border-radius:8px}
+  .brand small{display:block;font-size:9px;letter-spacing:.14em;color:var(--dim);font-weight:600}
+  .nav-links{margin-left:auto;display:flex;gap:20px;font-size:14.5px;color:var(--ink-2)}
+  .nav-links a:hover{color:var(--ink)}
+  main{padding:46px 0 64px}
+  h1{font-size:28px;margin:0 0 6px;letter-spacing:-.02em}
+  .meta{color:var(--dim);font-size:13px;margin-bottom:26px}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:32px}
+  h2{font-size:18px;margin:30px 0 8px}
+  h2:first-of-type{margin-top:0}
+  p{margin:8px 0}
+  ul{margin:8px 0;padding-left:22px}
+  li{margin:5px 0}
+  .note{margin:18px 0 0;padding:14px 16px;border-radius:12px;background:var(--green-soft);color:#26663f;font-size:13.5px}
+  .top-link{font-size:13px;color:var(--dim)}
+  footer{border-top:1px solid var(--line);padding:22px 0;color:var(--dim);font-size:13px}
+  footer .wrap{display:flex;gap:14px;justify-content:space-between;flex-wrap:wrap}
+  @media(max-width:640px){.nav-links{display:none}.card{padding:22px}h1{font-size:23px}}
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="../index.html"><img src="../assets/app.png" alt="课程表图标"><span>课程表<small>CLASS SCHEDULE</small></span></a>
+    <nav class="nav-links">
+      <a href="./">插件市场</a>
+      <a href="submit.html">开发者中心</a>
+      <a href="../suggest.html">产品建议</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <h1>开发者入驻与插件投放协议</h1>
+    <div class="meta">更新日期：2026-12-25 · 适用于课程表官网第三方插件投稿与上架</div>
+
+    <div class="card">
+      <h2>一、协议范围</h2>
+      <p>本协议是你（以下称“开发者”）与课程表项目团队（以下称“平台”）之间，就注册开发者账号、提交并上架第三方插件达成的约定。注册、投稿或继续使用开发者中心，即表示你已阅读并同意本协议及平台公示的插件规范。</p>
+
+      <h2>二、账号与实名核验</h2>
+      <ul>
+        <li>依据《中华人民共和国网络安全法》第二十四条，平台对发布信息的开发者实行真实身份信息认证。账号必须绑定本人手机号，并提交真实姓名与身份证号进行核验。</li>
+        <li>手机号通过短信验证码绑定；未接入短信服务时，由平台管理员人工核验手机号。实名资料由管理员人工审核，审核通过后方可投稿。</li>
+        <li>账号仅限本人使用，不得转让、出租或出借。因账号保管不当造成的后果由开发者承担。</li>
+        <li>同一开发者可投稿多个插件；插件 ID（slug）一经上架即作为该插件的唯一标识，不得用于其他插件。</li>
+      </ul>
+
+      <h2>三、个人信息处理说明</h2>
+      <ul>
+        <li>平台收集：手机号（账号与联系）、真实姓名与身份证号（实名核验）、登录日志（安全审计）。</li>
+        <li>身份证号仅以“掩码（前 3 位 + 后 4 位）+ 不可逆哈希”形式存储，审核页面展示掩码，不保存明文；真实姓名仅用于核验与管理员审核。</li>
+        <li>对外展示的开发者名称使用你填写的“开发者昵称”，不展示真实姓名、手机号或身份证信息。</li>
+        <li>处理目的仅为账号安全、实名合规与插件审核，不用于其他用途，不向无关第三方提供。依据《个人信息保护法》，你可以申请查阅、更正或删除个人信息；删除账号后，相关账号资料与投稿记录将被删除。</li>
+        <li>注销入口位于开发者中心，需验证当前密码；注销后不可恢复。</li>
+      </ul>
+
+      <h2>四、插件内容与技术规范</h2>
+      <ul>
+        <li>插件不得包含恶意代码、后门、挖矿、弹窗推广、窃取或上传师生个人信息、破坏数据的行为。</li>
+        <li>插件应如实声明所需权限与网络行为；不得绕过平台的密钥、积分、权限或收费机制。</li>
+        <li>插件必须提供可核验的安装包下载地址与 SHA-256 校验值，且安装包格式需与应用端匹配（电脑端 / 网页端为 .zip，安卓端为 .apk）。</li>
+        <li>插件名称、简介、截图与关键词必须真实、准确，不得冒用他人名义或使用侵权素材。</li>
+        <li>插件如依赖特定主程序版本，应如实填写“最低支持版本”；因版本不兼容造成的问题由开发者负责修复。</li>
+      </ul>
+
+      <h2>五、开源与许可证</h2>
+      <ul>
+        <li>开源插件必须选择实际使用的许可证（如 MIT、Apache-2.0、GPL-3.0 等），并提供可访问的源码仓库地址。许可证须与代码实际情况一致。</li>
+        <li>闭源插件不得声称开源；平台可能要求提供可供安全检查的构建产物说明。</li>
+        <li>开发者应确保插件及其依赖不侵犯他人著作权、商标权、专利权等权利；因侵权产生的争议由开发者自行承担。</li>
+      </ul>
+
+      <h2>六、审核、上架与下架</h2>
+      <ul>
+        <li>所有投稿默认进入待审核状态；平台会核对实名信息、元数据完整性、安装包校验值与基本安全检查，通过后方在插件市场公开展示。</li>
+        <li>平台有权对不符合规范的投稿予以驳回、要求修改，或对已上架插件进行下架、标记风险，且无需事先征得开发者同意。</li>
+        <li>收到用户投诉、安全漏洞或法律要求的，平台可先行下架并通知开发者整改。</li>
+        <li>开发者可随时撤回待审投稿，或自行下架已上架插件。</li>
+      </ul>
+
+      <h2>七、责任承担</h2>
+      <p>插件由开发者独立开发并提供，开发者对插件的内容、功能、安全与合法性承担全部责任。因插件导致用户数据丢失、设备异常、信息泄露或第三方索赔的，由开发者负责处理并赔偿；平台在审核范围内承担相应管理责任。平台不对插件功能作出保证，用户安装第三方插件前应自行评估风险。</p>
+
+      <h2>八、未成年人</h2>
+      <p>未满 18 周岁的开发者，应在监护人知情并同意的前提下注册与投稿；未满 14 周岁的，应由监护人代为注册并操作。平台在必要时应要求提供监护人同意证明。</p>
+
+      <h2>九、协议变更与联系</h2>
+      <p>平台可根据法律法规或业务调整更新本协议，更新后在官网公示，继续使用即视为接受。如对实名信息、审核结果或插件上架有异议，可通过 <a href="../bug.html" style="color:#2563eb">Bug 反馈</a> 留下联系方式，我们会在核实后处理。</p>
+
+      <div class="note">本协议为平台自律规则，不排除或替代法律法规赋予你的权利。若本协议与法律法规冲突，以法律法规为准。</div>
+    </div>
+  </div>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 课程表 · 七年级10班</span>
+  <span><a class="top-link" href="submit.html">返回开发者中心</a></span>
+</div></footer>
+</body>
+</html>

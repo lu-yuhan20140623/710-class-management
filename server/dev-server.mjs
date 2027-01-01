@@ -31,6 +31,28 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // SSE 长连接不能等响应结束再回写，必须边读边转发
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("text/event-stream") && response.body) {
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    const reader = response.body.getReader();
+    // 浏览器断开时取消上游流，触发服务端清理订阅
+    res.on("close", () => {
+      reader.cancel().catch(() => {});
+    });
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+    } catch {
+      // 客户端提前断开
+    }
+    res.end();
+    return;
+  }
+
   const text = await response.text();
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(text);

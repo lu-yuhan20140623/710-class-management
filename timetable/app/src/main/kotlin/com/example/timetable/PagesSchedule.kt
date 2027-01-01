@@ -36,7 +36,7 @@ internal fun buildSchedulePage(ctx: Context): View {
             setPadding(ctx.dp2px(16), 0, ctx.dp2px(16), ctx.dp2px(2))
         })
         addView(TextView(ctx).apply {
-            text = "共 5 天 · 每天 7 节正课 + 午间小练 + 晚辅"
+            text = "共 5 天 · 每天 ${AppData.periods.size + AppData.extraSlots.size} 个时间块"
             setTextColor(Color.parseColor("#707080")); textSizeSp(12)
             setPadding(ctx.dp2px(16), 0, ctx.dp2px(16), ctx.dp2px(12))
         })

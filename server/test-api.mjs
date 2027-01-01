@@ -116,12 +116,60 @@ async function main() {
     assert.equal(res.status, 200);
     res = await call("GET", `/pc/${pc.deviceId}/snapshot`, { token: phone1 });
     assert.equal(res.data.cipher, "CIPHER1");
+    // 未变化时带 since 只回一个小包，不再下发密文
+    res = await call(
+      "GET",
+      `/pc/${pc.deviceId}/snapshot?since=${res.data.updatedAt}`,
+      { token: phone1 }
+    );
+    assert.equal(res.data.changed, false);
+    assert.equal(res.data.cipher, undefined);
     res = await call("GET", `/pc/${pc.deviceId}/snapshot`, { token: phone2 });
     assert.equal(res.status, 403);
 
     // 未绑定手机读不到
     res = await call("GET", `/pc/${pc.deviceId}/snapshot`, { token: await register("phone", "路人") });
     assert.equal(res.status, 403);
+
+    // 4b. 快照推送：长连接建立后，电脑端一 PUT 就应立刻收到事件
+    {
+      const streamRes = await fetch(`${base}/pc/${pc.deviceId}/stream`, {
+        headers: {
+          authorization: `Bearer ${phone1.secret}`,
+          "x-device-id": phone1.deviceId,
+          accept: "text/event-stream",
+        },
+      });
+      assert.equal(streamRes.status, 200);
+      assert.ok(
+        (streamRes.headers.get("content-type") || "").includes("text/event-stream")
+      );
+      const reader = streamRes.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const readUntil = async (hit, timeoutMs) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          if (hit(buffer)) return buffer;
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+        }
+        throw new Error("等待 SSE 事件超时");
+      };
+
+      // 握手包：hello 表示已经挂上订阅
+      await readUntil((b) => b.includes('"hello":true'), 5000);
+      buffer = "";
+      res = await call("PUT", `/pc/${pc.deviceId}/snapshot/${phone1.deviceId}`, {
+        token: pc,
+        body: { cipher: "CIPHER2", version: "2.2.2" },
+      });
+      assert.equal(res.status, 200);
+      const pushed = await readUntil((b) => b.includes('"updatedAt"'), 5000);
+      assert.ok(pushed.includes(phone1.deviceId));
+      await reader.cancel();
+    }
 
     // 5. 手机 -> 电脑指令
     res = await call("POST", `/pc/${pc.deviceId}/actions`, {

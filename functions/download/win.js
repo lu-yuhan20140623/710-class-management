@@ -1,6 +1,7 @@
 // Cloudflare Pages Function：/download/win
 // 与 server/netlify/functions/download.mjs 逻辑一致：
 // 版本号从 Gitee 的 update/latest.json 动态读取，避免每次发版都要改代码并重新部署；
+// 安装包文件名用 Windows 端渲染版本（site.windows_version，4 位），缺失时退回引擎版本；
 // 依次探测 Gitee Release、GitHub Release，都不可用就跳到发布列表页。
 const FALLBACK_VERSION = "2.2.4";
 const CONFIG_URL = "https://gitee.com/lu-yuhan20140623/710/raw/master/update/latest.json";
@@ -22,7 +23,12 @@ async function loadJson(url) {
 async function currentVersion() {
   let data = await loadJson(CONFIG_URL);
   if (!data || !data.version) data = await loadJson(CONFIG_URL_FALLBACK);
-  const version = data && data.version ? String(data.version).trim() : "";
+  if (!data) return FALLBACK_VERSION;
+  // 优先 Windows 渲染版本（4 位，与安装包文件名一致），缺失退回引擎版本
+  const render = data.site && data.site.windows_version
+    ? String(data.site.windows_version).trim() : "";
+  const engine = data.version ? String(data.version).trim() : "";
+  const version = /^\d+(\.\d+){3}$/.test(render) ? render : engine;
   return /^\d+(\.\d+)*$/.test(version) ? version : FALLBACK_VERSION;
 }
 

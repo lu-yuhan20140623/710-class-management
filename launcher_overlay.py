@@ -20,7 +20,7 @@ def main():
         os.chdir(base)
     except OSError:
         pass
-    importlib.import_module("overlay_window").CountdownWindow()
+    importlib.import_module("win.overlay_window").CountdownWindow()
 
 
 def _redirect_stdio(base: str):

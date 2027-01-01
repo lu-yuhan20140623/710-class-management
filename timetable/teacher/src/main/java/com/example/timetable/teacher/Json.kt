@@ -213,3 +213,11 @@ fun Map<*, *>.flag(key: String): Boolean = when (val v = this[key]) {
     is String -> v.equals("true", ignoreCase = true) || v == "1"
     else -> false
 }
+
+/** 核心返回值（org.json 解析出的 Number / String / Boolean）统一转 Int。 */
+fun Any?.asInt(default: Int = 0): Int = when (this) {
+    is Number -> toInt()
+    is String -> toIntOrNull() ?: default
+    is Boolean -> if (this) 1 else 0
+    else -> default
+}

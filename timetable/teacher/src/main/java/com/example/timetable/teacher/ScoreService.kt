@@ -1,130 +1,67 @@
 package com.example.timetable.teacher
 
-import java.time.LocalDateTime
-import java.time.temporal.WeekFields
-
-/** 积分数据层，直接读写 student_data.txt / group_data.txt，字段与原版一致。 */
+/**
+ * 积分数据层：读写、汇总与加分扣分的计算都在 C++ 核心（store.score.*），
+ * 这里只保留核心未提供动作的少量结构编辑（增删学生 / 小组、撤销单条记录）。
+ */
 object ScoreService {
-    private const val TIME_PATTERN = "yyyy-MM-dd HH:mm:ss"
+    fun students(): MutableMap<String, Any?> =
+        NativeCore.tryCall("store.score.load_students").asMutableMap()
 
-    fun students(): MutableMap<String, Any?> = DataStore.loadMap("student_data.txt")
-
-    fun groups(): MutableMap<String, Any?> = DataStore.loadMap("group_data.txt")
+    fun groups(): MutableMap<String, Any?> =
+        NativeCore.tryCall("store.score.load_groups").asMutableMap()
 
     fun classStudents(cls: String): MutableMap<String, Any?> = students()[cls].asMutableMap()
 
     fun classGroups(cls: String): MutableMap<String, Any?> = groups()[cls].asMutableMap()
 
+    /** 一条记录的分值：扣分取负，字段口径与 Python 版一致。 */
     fun recordDelta(rec: Map<*, *>): Int {
         val score = kotlin.math.abs(rec.num("score"))
         return if (rec.str("operate") == "扣分") -score else score
     }
 
-    fun studentTotal(info: Map<*, *>): Int = info.asList("records").sumOf { rec ->
-        (rec as? Map<*, *>)?.let { recordDelta(it) } ?: 0
-    }
-
-    private fun Map<*, *>.asList(key: String): List<Any?> = this[key].asList()
+    fun studentTotal(info: Map<*, *>): Int =
+        NativeCore.tryCall("store.score.student_total", linkedMapOf("info" to info)).asInt()
 
     fun groupOwnRecords(group: Map<*, *>): List<Map<*, *>> =
-        group["group_records"].asList().mapNotNull { it as? Map<*, *> }
+        NativeCore.tryCall("store.score.group_own_records", linkedMapOf("group" to group))
+            .asList().mapNotNull { it as? Map<*, *> }
 
-    fun groupOwnTotal(group: Map<*, *>): Int = groupOwnRecords(group).sumOf { recordDelta(it) }
+    fun groupOwnTotal(group: Map<*, *>): Int =
+        NativeCore.tryCall("store.score.group_own_total", linkedMapOf("group" to group)).asInt()
 
     fun groupLegacyTotal(group: Map<*, *>): Int =
-        group["record"].asList().mapNotNull { it as? Map<*, *> }.sumOf { recordDelta(it) }
+        NativeCore.tryCall("store.score.group_legacy_total", linkedMapOf("group" to group)).asInt()
 
-    fun groupTotal(group: Map<*, *>, stu: Map<*, *>): Int {
-        var total = groupLegacyTotal(group) + groupOwnTotal(group)
-        group["members"].asList().forEach { sid ->
-            val info = stu[sid?.toString()].asMap()
-            if (info.isNotEmpty()) total += studentTotal(info)
-        }
-        return total
-    }
+    fun groupTotal(group: Map<*, *>, stu: Map<*, *>): Int = NativeCore.tryCall(
+        "store.score.group_total",
+        linkedMapOf("group" to group, "stu" to stu),
+    ).asInt()
 
     fun groupOf(groups: Map<*, *>, stu: Map<*, *>): Map<String, String> {
         val result = linkedMapOf<String, String>()
-        groups.forEach { (gname, value) ->
-            value.asMap()["members"].asList().forEach { sid ->
-                val key = sid?.toString() ?: return@forEach
-                if (stu.containsKey(key) && !result.containsKey(key)) result[key] = gname.toString()
-            }
-        }
+        NativeCore.tryCall(
+            "store.score.student_group_map",
+            linkedMapOf("groups" to groups, "stu" to stu),
+        ).asMap().forEach { (sid, group) -> result[sid] = group?.toString().orEmpty() }
         return result
     }
 
     fun addPoint(cls: String, sids: List<String>, reason: String, delta: Int): Int {
         if (sids.isEmpty() || delta == 0) return 0
-        val allStudents = students()
-        val allGroups = groups()
-        val stu = allStudents[cls].asMutableMap()
-        val now = LocalDateTime.now()
-        val stamp = now.format(java.time.format.DateTimeFormatter.ofPattern(TIME_PATTERN))
-        val week = "%04d-W%02d".format(
-            now.get(WeekFields.ISO.weekBasedYear()),
-            now.get(WeekFields.ISO.weekOfWeekBasedYear()),
-        )
-        val mode = if (delta > 0) "加分" else "扣分"
-        var count = 0
-        sids.forEach { sid ->
-            val info = stu[sid].asMutableMap()
-            if (info.isEmpty()) return@forEach
-            val records = info.getOrPut("records") { mutableListOf<Any?>() }.asMutableList()
-            records.add(linkedMapOf<String, Any?>(
-                "operate" to mode,
-                "score" to kotlin.math.abs(delta),
-                "reason" to reason,
-                "time" to stamp,
-                "week" to week,
-            ))
-            info["records"] = records
-            info["total_score"] = studentTotal(info)
-            stu[sid] = info
-            count++
-        }
-        if (count == 0) return 0
-        allStudents[cls] = stu
-        syncGroupTotals(allStudents, allGroups)
-        DataStore.save("student_data.txt", allStudents)
-        DataStore.save("group_data.txt", allGroups)
-        return count
+        return NativeCore.tryCall(
+            "store.score.add_point_records",
+            linkedMapOf("cls" to cls, "sids" to sids, "reason" to reason, "delta" to delta),
+        ).asInt()
     }
 
     fun addGroupPoint(cls: String, groupNames: List<String>, reason: String, delta: Int): Int {
         if (groupNames.isEmpty() || delta == 0) return 0
-        val allStudents = students()
-        val allGroups = groups()
-        val classGroups = allGroups[cls].asMutableMap()
-        val stu = allStudents[cls].asMap()
-        val now = LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern(TIME_PATTERN))
-        val week = "%04d-W%02d".format(
-            LocalDateTime.now().get(WeekFields.ISO.weekBasedYear()),
-            LocalDateTime.now().get(WeekFields.ISO.weekOfWeekBasedYear()),
-        )
-        var count = 0
-        groupNames.forEach { name ->
-            val group = classGroups[name].asMutableMap()
-            if (group.isEmpty()) return@forEach
-            val records = group.getOrPut("group_records") { mutableListOf<Any?>() }.asMutableList()
-            records.add(linkedMapOf<String, Any?>(
-                "operate" to if (delta > 0) "加分" else "扣分",
-                "score" to kotlin.math.abs(delta),
-                "reason" to reason,
-                "time" to now,
-                "week" to week,
-            ))
-            group["group_records"] = records
-            group["total_score"] = groupTotal(group, stu)
-            classGroups[name] = group
-            count++
-        }
-        if (count == 0) return 0
-        allGroups[cls] = classGroups
-        syncGroupTotals(allStudents, allGroups)
-        DataStore.save("student_data.txt", allStudents)
-        DataStore.save("group_data.txt", allGroups)
-        return count
+        return NativeCore.tryCall(
+            "store.score.add_group_point_records",
+            linkedMapOf("cls" to cls, "gnames" to groupNames, "reason" to reason, "delta" to delta),
+        ).asInt()
     }
 
     fun revokeStudentRecord(cls: String, sid: String, index: Int): Boolean {
@@ -135,78 +72,85 @@ object ScoreService {
         if (index !in records.indices) return false
         records.removeAt(index)
         info["records"] = records
-        info["total_score"] = studentTotal(info)
         stu[sid] = info
         all[cls] = stu
         val allGroups = groups()
+        saveStudents(all)
         syncGroupTotals(all, allGroups)
-        DataStore.save("student_data.txt", all)
-        DataStore.save("group_data.txt", allGroups)
         return true
     }
 
     fun syncGroupTotals(allStudents: Map<String, Any?>, allGroups: MutableMap<String, Any?>) {
-        allGroups.forEach { (cls, value) ->
-            val stu = allStudents[cls].asMap()
-            value.asMap().forEach { (_, g) ->
-                val group = g.asMutableMap()
-                if (group.isEmpty()) return@forEach
-                group["total_score"] = groupTotal(group, stu)
-            }
-        }
+        NativeCore.tryCall(
+            "store.score.sync_group_totals",
+            linkedMapOf("students" to allStudents, "groups" to allGroups),
+        )
     }
 
-    fun groupRows(cls: String): List<GroupRow> {
-        val stu = classStudents(cls)
-        return classGroups(cls).map { (name, value) ->
-            val group = value.asMap()
-            val members = group["members"].asList().mapNotNull { it?.toString() }.filter { stu.containsKey(it) }
-            GroupRow(
-                name = name,
-                count = members.size,
-                total = groupTotal(group, stu),
-                own = groupOwnTotal(group),
-                legacy = groupLegacyTotal(group),
-            )
-        }.sortedByDescending { it.total }
-    }
+    fun groupRows(cls: String): List<GroupRow> =
+        NativeCore.tryCall("store.score.points_group_rows_detail", linkedMapOf("cls" to cls))
+            .asList().mapNotNull { raw ->
+                // 核心给的是 [组名, 人数, 旧记录分, 本组记录分, 总分]
+                val row = raw.asList()
+                if (row.size < 5) return@mapNotNull null
+                GroupRow(
+                    name = row[0].toString(),
+                    count = row[1].toString().toIntOrNull() ?: 0,
+                    total = row[4].toString().toIntOrNull() ?: 0,
+                    own = row[3].toString().toIntOrNull() ?: 0,
+                    legacy = row[2].toString().toIntOrNull() ?: 0,
+                )
+            }.sortedByDescending { it.total }
 
     fun studentRows(cls: String): List<StudentRow> {
-        val stu = classStudents(cls)
-        val groupOf = groupOf(classGroups(cls), stu)
-        val leaders = classGroups(cls).values.mapNotNull { it.asMap()["leader"]?.toString() }.toSet()
-        return stu.map { (sid, info) ->
-            StudentRow(
-                sid = sid,
-                name = info.asMap().str("name"),
-                group = groupOf[sid] ?: "未分组",
-                total = studentTotal(info.asMap()),
-                isLeader = sid in leaders,
-            )
-        }.sortedWith(compareBy<StudentRow> { it.group }.thenBy { sidKey(it.sid) })
+        val leaders = HashSet<String>()
+        classGroups(cls).values.forEach { raw ->
+            val leader = raw.asMap().str("leader")
+            if (leader.isNotBlank()) leaders.add(leader)
+        }
+        return NativeCore.tryCall("net.lan.roster_rows", linkedMapOf("cls" to cls)).asList()
+            .mapNotNull { raw ->
+                val item = raw.asMap()
+                if (item.isEmpty()) return@mapNotNull null
+                val sid = item.str("sid")
+                StudentRow(
+                    sid = sid,
+                    name = item.str("name"),
+                    group = item.str("group").ifBlank { "未分组" },
+                    total = item.num("total"),
+                    isLeader = sid in leaders,
+                )
+            }
+            .sortedWith(compareBy<StudentRow> { it.group }.thenBy { sidKey(it.sid) })
     }
 
     private fun sidKey(sid: String): String =
         sid.toIntOrNull()?.let { "0${it.toString().padStart(6, '0')}" } ?: "1$sid"
 
     fun pointRows(cls: String): List<PointRow> {
-        val stu = classStudents(cls)
-        val groupOf = groupOf(classGroups(cls), stu)
         val result = mutableListOf<PointRow>()
-        stu.forEach { (sid, info) ->
-            info.asMap()["records"].asList().forEachIndexed { index, raw ->
-                val rec = raw.asMap()
-                result.add(PointRow(
-                    group = groupOf[sid] ?: "未分组",
-                    sid = sid,
-                    name = info.asMap().str("name"),
-                    time = rec.str("time"),
-                    reason = rec.str("reason"),
-                    delta = recordDelta(rec),
-                    recordIndex = index,
-                ))
+        val seen = linkedMapOf<String, Int>()
+        NativeCore.tryCall("store.score.iter_point_records", linkedMapOf("cls" to cls))
+            .asList().forEach { raw ->
+                // 核心给的是 [组名, 学号, 姓名, 记录]
+                val row = raw.asList()
+                if (row.size < 4) return@forEach
+                val sid = row[1].toString()
+                val rec = row[3].asMap()
+                val index = seen.getOrDefault(sid, 0)
+                seen[sid] = index + 1
+                result.add(
+                    PointRow(
+                        group = row[0].toString(),
+                        sid = sid,
+                        name = row[2].toString(),
+                        time = rec.str("time"),
+                        reason = rec.str("reason"),
+                        delta = recordDelta(rec),
+                        recordIndex = index,
+                    ),
+                )
             }
-        }
         return result.sortedByDescending { it.time }
     }
 
@@ -222,7 +166,7 @@ object ScoreService {
             "total_score" to 0,
         )
         all[cls] = stu
-        DataStore.save("student_data.txt", all)
+        saveStudents(all)
         return null
     }
 
@@ -233,17 +177,16 @@ object ScoreService {
         all[cls] = stu
         val allGroups = groups()
         val classGroups = allGroups[cls].asMutableMap()
-        classGroups.values.forEach { g ->
-            val group = g.asMutableMap()
+        classGroups.values.forEach { raw ->
+            val group = raw.asMutableMap()
             val members = group["members"].asMutableList()
             members.removeAll { it?.toString() == sid }
             group["members"] = members
             if (group.str("leader") == sid) group["leader"] = members.firstOrNull()?.toString() ?: ""
         }
         allGroups[cls] = classGroups
+        saveStudents(all)
         syncGroupTotals(all, allGroups)
-        DataStore.save("student_data.txt", all)
-        DataStore.save("group_data.txt", allGroups)
     }
 
     fun addGroup(cls: String, name: String): String? {
@@ -258,7 +201,7 @@ object ScoreService {
             "record" to mutableListOf<Any?>(),
         )
         all[cls] = classGroups
-        DataStore.save("group_data.txt", all)
+        saveGroups(all)
         return null
     }
 
@@ -267,7 +210,7 @@ object ScoreService {
         val classGroups = all[cls].asMutableMap()
         classGroups.remove(name)
         all[cls] = classGroups
-        DataStore.save("group_data.txt", all)
+        saveGroups(all)
     }
 
     fun setGroupMembers(cls: String, name: String, members: List<String>, leader: String) {
@@ -278,9 +221,15 @@ object ScoreService {
         group["leader"] = leader
         classGroups[name] = group
         all[cls] = classGroups
-        val allStudents = students()
-        syncGroupTotals(allStudents, all)
-        DataStore.save("group_data.txt", all)
-        DataStore.save("student_data.txt", allStudents)
+        saveGroups(all)
+        syncGroupTotals(students(), all)
+    }
+
+    private fun saveStudents(data: Map<String, Any?>) {
+        NativeCore.tryCall("store.score.save_students", linkedMapOf("data" to data))
+    }
+
+    private fun saveGroups(data: Map<String, Any?>) {
+        NativeCore.tryCall("store.score.save_groups", linkedMapOf("data" to data))
     }
 }

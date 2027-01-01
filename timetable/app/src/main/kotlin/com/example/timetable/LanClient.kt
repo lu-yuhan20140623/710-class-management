@@ -9,12 +9,18 @@ import java.net.URL
  * 电脑端在打分、扣分、调课、上下课时会立即推送 snapshot；断线后每 3 秒自动重连。
  */
 class LanClient(
+    private val deviceId: String,
     private val onSnapshot: (JSONObject) -> Unit,
     private val onStatus: (String, Boolean) -> Unit
 ) {
     @Volatile private var running = false
     @Volatile private var active: HttpURLConnection? = null
     private var worker: Thread? = null
+
+    companion object {
+        /** 未授权时退避：不要每 3 秒重连一次把电脑端刷爆 */
+        private const val UNAUTHORIZED_RETRY_GAP = 10_000L
+    }
 
     fun start(baseUrl: String) {
         stop()
@@ -48,10 +54,23 @@ class LanClient(
                     requestMethod = "GET"
                     setRequestProperty("Accept", "text/event-stream")
                     setRequestProperty("Cache-Control", "no-cache")
+                    // 电脑端设备授权：除 /api/ping、/api/pair* 外的请求都必须带这个头
+                    setRequestProperty("X-Device-Id", deviceId)
                 }
                 active = conn
-                if (conn.responseCode != HttpURLConnection.HTTP_OK) {
-                    throw java.io.IOException("HTTP ${conn.responseCode}")
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_FORBIDDEN) {
+                    // 未授权：不狂刷，10 秒后再试，提示用户去设置里配对
+                    onStatus(ConnectionManager.MSG_LAN_UNAUTHORIZED, false)
+                    try {
+                        Thread.sleep(UNAUTHORIZED_RETRY_GAP)
+                    } catch (_: InterruptedException) {
+                        return
+                    }
+                    continue
+                }
+                if (code != HttpURLConnection.HTTP_OK) {
+                    throw java.io.IOException("HTTP $code")
                 }
                 onStatus("已连接", true)
 

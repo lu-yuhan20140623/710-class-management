@@ -1,54 +1,61 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-05 21:18:43",
+  "updated_at": "2026-12-27 19:32:55",
   "plugins": [
     {
-      "id": "time_table_editor",
-      "name": "时间表编辑",
+      "id": "android_quick_call",
+      "name": "快捷点名（Android 一体机）",
       "version": "1.0.0",
+      "api_version": 1,
+      "description": "一体机 DEX 插件示例：主菜单、积分菜单与悬浮球快捷点名，支持事件总线与插件数据 API",
+      "author": "710",
+      "category": "课堂",
+      "tags": [
+        "Android",
+        "一体机",
+        "快捷点名",
+        "DEX 插件"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "timetable/sample-plugin",
+      "open": true,
+      "platforms": [
+        "android"
+      ],
+      "min_app_version": "1.2.0",
+      "package": "packages/android_quick_call-1.0.0.apk",
+      "sha256": "4c4bddc3ca07cc6fede12389d9b4120402fc366f781952fc44e42f22eae2aec0",
+      "size": 635864,
+      "artifact": "Entry.class"
+    },
+    {
+      "id": "time_table_editor",
+      "name": "时间表 / 课表编辑",
+      "version": "2.1.1",
       "api_version": 2,
-      "description": "可视化修改每节课与午间小练、晚辅的时间，保存后全端生效",
+      "description": "增删任意时间块、自定义名称、下拉选择科目，每个时间块单独设置预备铃与倒计时，保存后全端生效",
       "author": "710",
       "category": "课表",
       "tags": [
         "时间表",
-        "作息",
         "课表",
+        "作息",
+        "预备铃",
         "开源"
       ],
       "requires": [],
       "homepage": "",
       "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/time_table_editor.py",
       "open": true,
-      "min_app_version": "2.5.0",
-      "package": "packages/time_table_editor-1.0.0.zip",
-      "sha256": "2dc4fc3117cc475142bebf373bc724bf1bd7ce565d3b1d421b010c0912b772c7",
-      "size": 2776,
-      "artifact": "time_table_editor.py"
-    },
-    {
-      "id": "schedule_editor",
-      "name": "课表编辑",
-      "version": "1.0.0",
-      "api_version": 2,
-      "description": "按星期与节次编辑基础课表，支持清除临时调课与恢复默认",
-      "author": "710",
-      "category": "课表",
-      "tags": [
-        "课表",
-        "课程",
-        "调课",
-        "开源"
+      "platforms": [
+        "windows"
       ],
-      "requires": [],
-      "homepage": "",
-      "open_source": "https://gitee.com/lu-yuhan20140623/710/blob/master/plugins/schedule_editor.py",
-      "open": true,
-      "min_app_version": "2.5.0",
-      "package": "packages/schedule_editor-1.0.0.zip",
-      "sha256": "806a833e4485b37337a70e5a22d527ad0eb2055a85a9e36374980a48f71d55e2",
-      "size": 2398,
-      "artifact": "schedule_editor.py"
+      "min_app_version": "3.2.0",
+      "package": "packages/time_table_editor-2.1.1.zip",
+      "sha256": "5247a9cd89cff31965632ba840fcd760c388a8e9561a4aac5c5489f9a47dc75b",
+      "size": 5992,
+      "artifact": "time_table_editor.py"
     },
     {
       "id": "universe_geo",
@@ -69,6 +76,9 @@
       "homepage": "https://relativity-sandbox.pages.dev/",
       "open_source": "https://github.com/lu-yuhan20140623/relativity-sandbox/",
       "open": true,
+      "platforms": [
+        "windows"
+      ],
       "min_app_version": "2.5.0",
       "package": "packages/universe_geo-1.1.0.zip",
       "sha256": "3964adf293ff66b75905d973aeb48468ffc0a974305b73222959e8c44faffb6d",
@@ -92,10 +102,13 @@
       "homepage": "",
       "open_source": "",
       "open": false,
+      "platforms": [
+        "windows"
+      ],
       "min_app_version": "2.5.0",
       "package": "packages/class_timer-1.0.0.zip",
-      "sha256": "61026846a70719fae4f895901829cfb45d011905a7bffbfbf71a57718b5fac4c",
-      "size": 5860,
+      "sha256": "f657f4133840859d3cd446eda56f3d87efe3f1065e39f75811490789cb4d8799",
+      "size": 5861,
       "artifact": "class_timer.pyc"
     },
     {
@@ -116,11 +129,69 @@
       "homepage": "",
       "open_source": "",
       "open": false,
+      "platforms": [
+        "windows"
+      ],
       "min_app_version": "2.5.0",
       "package": "packages/weekly_digest-1.0.0.zip",
-      "sha256": "d0f477fd308e2d7b403e9e9a2a7d8411a1dc883e5080ff686b36550dc4529072",
+      "sha256": "46884f5d03167860a14a1884ab140f7854cce8a11cc3a28436a10f44da02e887",
       "size": 7020,
       "artifact": "weekly_digest.pyc"
+    },
+    {
+      "id": "functionapp",
+      "name": "函数绘图",
+      "version": "2.4.0",
+      "api_version": 1,
+      "description": "一元函数表达式输入、2D/3D 绘图、求导与积分计算，支持元旦开场函数动画背景（仅使用插件内置运行环境）",
+      "author": "710",
+      "category": "工具",
+      "tags": [
+        "函数",
+        "绘图",
+        "数学",
+        "3D"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "",
+      "open": false,
+      "platforms": [
+        "windows"
+      ],
+      "min_app_version": "3.3.0",
+      "package": "packages/functionapp-2.4.0.zip",
+      "sha256": "f2b7eb630d7b318184f0f830656597f4c1ef8c3ccf7ad2c5f037bf53f816c2f3",
+      "size": 608302,
+      "artifact": "functionapp/"
+    },
+    {
+      "id": "week_summary",
+      "name": "周次汇总",
+      "version": "1.0.0",
+      "api_version": 2,
+      "description": "按起始周每 n 周自动汇总积分 / 卫生归档，写入专门的周次汇总表",
+      "author": "710",
+      "category": "课堂",
+      "tags": [
+        "汇总",
+        "积分",
+        "卫生",
+        "Excel",
+        "自动"
+      ],
+      "requires": [],
+      "homepage": "",
+      "open_source": "",
+      "open": false,
+      "platforms": [
+        "windows"
+      ],
+      "min_app_version": "2.5.0",
+      "package": "packages/week_summary-1.0.0.zip",
+      "sha256": "20e500976241803578e1bf067d9934a1c111095b83e0148d934b2f7c07232c01",
+      "size": 45530,
+      "artifact": "week_summary.pyc"
     }
   ]
 }

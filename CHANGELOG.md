@@ -1,0 +1,106 @@
+# 变更记录
+
+记录每次代码改动的版本号与内容。
+
+**约定**
+
+- 每次修改代码都必须在本文件追加一条，写清「改了什么」和「当前版本号」。
+- 若本次还未制定新的版本号，条目版本写成「最新版本号-buildN」，例如 `4.1.0-build1`、`4.1.0-build2`。
+- 版本号与程序内保持一致：[core/version.py](core/version.py) 的 `VERSION`、`update/latest.json` 的 `version`、本文条目三者必须同步。
+
+---
+
+## 引擎 4.1.0 / 渲染 4.1.0.2 — 2027-01-01
+
+Windows 端发版（引擎版本不变，渲染版本 `4.1.0.1 → 4.1.0.2`）。其他端渲染版本与引擎版本均不变。
+
+### 一、自动更新同时检测引擎版本与渲染版本
+
+- `native/src/update.cpp`：新增 `update.compare_versions` / `update.local_versions`，本地版本优先读 `version.json` 的 `render_version`（编译期 `TT_RENDER_VERSION` 兜底），云端取 `latest.json` 的 `version`（引擎）与 `site.windows_version`（渲染）；`update.check`、`load_pending` 改为任一版本更高即触发更新，`pending.json` 记录渲染版本。引擎版本改由 `TT_APP_VERSION` 注入，不再硬编码。
+- `core/version.py`、`core_misc.cpp`、`build_exe.py`、`native/build_windows.ps1`：同步写入/读取 `render_version`，`version.json` 同时记录两级版本；`functions/download/win.js` 安装包文件名改用 Windows 渲染版本。
+- `update/update_checker.py`、`win/main.py`：新增 `compare_versions` / `local_versions` / `remote_render_version`，「发现新版本」弹窗明确区分引擎版本与界面/构建更新。
+- `update/latest.json`：新增 Windows 渲染版本 `4.1.0.2`，引擎版本仍为 `4.1.0`。
+
+### 二、自动更新界面优化（沿用上一版改动）
+
+- 更新全过程任务栏与标题栏图标统一使用官网总图标 `assets/app.ico`（不再显示四端身份图标）；`build_exe.py` / `setup.iss` 发布 `app.ico`，`win/main.py` 内嵌精简版兜底兼容 renew 更新，退出更新流程后恢复主界面身份图标。
+- 补丁解压与静默安装改为后台线程执行，界面持续显示动态「正在解压更新包…」「正在安装更新…」、滚动进度条与已用时，屏蔽关闭按钮避免误判卡死；下载窗口统一居中定位与总图标。
+
+---
+
+## 自动更新界面优化（不发版，引擎 4.1.0） — 2027-01-01
+
+仅改 Windows 端自动更新界面与打包资源，不涉及 `native/` 与业务流程；本次不递增版本号、不发发行版。
+
+- 自动更新全过程（确认/下载/解压/安装弹窗）的任务栏与标题栏图标统一使用官网总图标 `assets/app.ico`，不再显示 teacher/student/duty/viewer 四个身份图标；`build_exe.py` 与 `setup.iss` 将 `app.ico` 发布到安装目录，`win/main.py` 内嵌精简版兜底以兼容 renew 增量更新，退出更新流程后恢复主界面原有身份图标。
+- 补丁解压与静默安装改为后台线程执行，界面持续显示动态「正在解压更新包…」「正在安装更新…」、滚动进度条与已用时，屏蔽关闭按钮，避免长时间无变化被误认为卡死；下载窗口同步改用统一的居中定位与官网总图标。
+
+---
+
+## 官网版本号展示修正（不发版，引擎 4.1.0） — 2027-01-01
+
+仅改官网展示代码，不涉及 `native/`、安装包与业务流程；`core/version.py` 与 `update/latest.json` 的版本号不变，本次不新增构建、不发发行版。
+
+- `官网/index.html` 的版本位从单一 `data-site="version"` 拆为「引擎版本」（3 位，取 `latest.json` 的 `version`，全端一致）与「渲染版本」（4 位，取 `site.<端>_version`），页面文案不再统称「版本号」。
+- 新增版本校验：引擎版本必须 3 位、渲染版本必须 4 位且前三位与引擎版本完全相同；不合规或缺失时不猜测构建号，该端退回显示「引擎版本」，只在控制台告警，不把不合规版本当渲染版本展示。
+- `functions/site-config.js` 补充下发 `site.windows_version`（Windows 端渲染版本）与 `previous_version`，其余字段与缓存策略不变。
+
+---
+
+## 4.1.0 — 2026-12-30
+
+架构解耦 + 代码目录分层重构。业务逻辑本身未改变，属于结构性版本，**必须用完整安装包更新，不提供 renew 增量补丁**。
+
+### 一、切断反向依赖（架构）
+
+- 数据层、网络层、插件框架不再依赖界面模块 `ui`：`score_*`、`charts`、`hygiene`、`entry`、`plugin_api`、`plugin_center`、`plugin_market`、`overlay_window`、`homework_overlay`、`floating_ball*` 等 14 个文件的主题与几何导入统一改走 `ui_theme` / `ui_tokens`。
+- 数据层不再直接调用插件框架：`store/score_records.py` 只向纯事件总线 `core/plugin_events.py` 发 `points_added`，由 `plug/plugin_api.py` 订阅并转发为插件的 `points_added` / `score_changed` 事件，插件收到的行为与旧版一致。
+- 模块循环依赖由 41 组降至 5 组（剩余均为函数内延迟导入，导入期不成环）。
+
+### 二、目录分层
+
+原根目录 60 个平铺模块迁入 7 个包（`git mv`，保留提交历史）：
+
+| 包 | 职责 |
+| --- | --- |
+| `core/` | 无界面公共能力：路径、版本、鉴权、角色、自启、单实例、系统时间、触摸滚动/键盘、内置浏览器、事件总线 |
+| `store/` | 纯数据与业务规则：课表、积分数据、积分记录、作业 |
+| `view/` | 界面与绘制：主界面、V2 界面、对话框、主题令牌、图表、卫生、积分各面板、插件中心/市场 |
+| `net/` | 网络：局域网服务、云端接口、Gitee 中继、悬浮球桥接 |
+| `plug/` | 插件框架 |
+| `win/` | 进程入口与窗口：主界面入口、身份选择、后端服务、倒计时窗口、作业窗口、悬浮球 |
+| `update/` | 版本清单、更新检查、补丁应用 |
+
+### 三、兼容与迁移
+
+- 新增 `core/paths.py`：`app_root()`（数据/插件目录）与 `code_root()`（代码目录）统一出处；21 个模块原先各自用 `__file__` 推算目录的写法全部收口。
+- 新增 `compat.py`：把旧模块名（`ui`、`score_records`、`charts`、`plugin_api` 等）注册为别名，插件市场分发的插件与第三方插件无需改代码即可继续运行（实测 13 个插件全部加载成功）。
+- 启动入口变化：源码运行方式由 `python main.py` 改为 `python win\main.py`；各入口脚本支持直接以脚本方式运行，无需手动设置 `PYTHONPATH`。
+- 开机自启注册表项会自动纠正为 `win\backend_service.py`（旧路径已失效），无需用户手动改。
+
+### 四、打包与更新链路
+
+- `build_exe.py` 改为按包递归发布业务代码，版本清单键改为相对路径（如 `view/ui.py`），整包哈希规则不变。
+- `update/version_manager.py`、`update/updater.py` 支持子目录清单：备份/回滚保留目录结构，补丁应用后按新清单校验并清理旧文件。
+- `setup.iss` 改为递归安装 `dist\app\*`，保持分层目录。
+
+### 影响
+
+- 安装包体积、依赖与上一版一致，无需新增运行时组件。
+- 该版本文件清单结构变化较大，增量 renew 补丁不适用，请使用完整安装包升级。
+
+### 发布情况
+
+- 版本 `4.1.0`，安装包 `ClassSchedule_Setup_4.1.0.exe`（32.2 MB，SHA-256 见 `update/latest.json`）。
+- Gitee 发行页投放：安装包 + 两份使用手册（README.html、README_student.html）；GitHub 发行页同样保留一份（含安装包与手册），作为备用下载。
+- 官网 `update/latest.json` 的 `setup.url` 与 `release_url` 指向 Gitee，官网下载接口在 Gitee 不可用时自动回退 GitHub。
+- 该版本代码已推送至 Gitee `master` 与 GitHub `main`，官网 `update/latest.json` 同步生效。
+
+---
+
+## 历史版本（摘要）
+
+| 版本 | 日期 | 主要内容 |
+| --- | --- | --- |
+| 4.0.5 | 2026-12-30 | 界面统一为明亮教学风配色；插件市场支持滚轮与拖动滚动；云同步主备服务器自动切换 |
+| 4.0.4 | 2026-12-29 | 插件市场详情面板优化；版本号与安装包一致性修复 |

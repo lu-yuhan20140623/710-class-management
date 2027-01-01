@@ -11,8 +11,8 @@ from . import charts, ledger_export
 from . import store
 import score_records as sr
 from ui import (
-    BG_MAIN, BG_PANEL, BG_CELL, FG_TEXT, FG_DIM, FG_ACCENT, FG_OK,
-    center_window, dpi_scale, fit_geometry, make_free_window,
+    BG_MAIN, BG_PANEL, BG_CELL, BG_IN_CLASS, FG_TEXT, FG_DIM, FG_ACCENT, FG_OK,
+    FG_ON_PRIMARY, center_window, dpi_scale, fit_geometry, make_free_window,
 )
 
 FONT = "Microsoft YaHei UI"
@@ -28,7 +28,8 @@ def _style_tree(tree: ttk.Treeview):
                     foreground=FG_TEXT, rowheight=26, font=(FONT, 9), borderwidth=0)
     style.configure("GA.Treeview.Heading", background=BG_PANEL, foreground=FG_DIM,
                     font=(FONT, 9, "bold"), relief="flat")
-    style.map("GA.Treeview", background=[("selected", "#2f5f8f")])
+    style.map("GA.Treeview", background=[("selected", BG_IN_CLASS)],
+              foreground=[("selected", FG_ON_PRIMARY)])
     tree.configure(style="GA.Treeview")
 
 
@@ -58,7 +59,7 @@ class GrowthArchiveWindow:
                  bg=BG_MAIN, fg=FG_DIM, font=(FONT, 9)).pack(side=tk.LEFT, padx=6)
 
         tk.Label(top, text="班级", bg=BG_MAIN, fg=FG_DIM, font=(FONT, 9)).pack(side=tk.RIGHT)
-        classes = list(sr.load_students().keys()) or ["七年级10班"]
+        classes = list(sr.load_students().keys()) or ["课程表"]
         self.cls_var = tk.StringVar(value=self.cls or classes[0])
         combo = ttk.Combobox(top, values=classes, textvariable=self.cls_var,
                              width=12, state="readonly")
@@ -175,7 +176,7 @@ class GrowthArchiveWindow:
                                      insertbackground=FG_TEXT, relief="flat")
         self.duty_comment.grid(row=1, column=1, columnspan=6, sticky="we", padx=6, pady=3)
 
-        tk.Button(form, text="录入履职", command=self._add_duty, bg="#2f5f8f", fg=FG_TEXT,
+        tk.Button(form, text="录入履职", command=self._add_duty, bg=BG_IN_CLASS, fg=FG_ON_PRIMARY,
                   relief="flat", padx=14).grid(row=1, column=7, padx=6, pady=3)
         form.columnconfigure(1, weight=1)
 
@@ -194,7 +195,7 @@ class GrowthArchiveWindow:
         tk.Label(box, text="导出班级台账（总榜 / 明细 / 分项统计 / 岗位履职）",
                  bg=BG_PANEL, fg=FG_TEXT, font=(FONT, 10, "bold")).pack(anchor="w")
         tk.Button(box, text="导出班级台账 XLSX", command=self._export_class,
-                  bg="#2f5f8f", fg=FG_TEXT, relief="flat", padx=14, pady=6).pack(anchor="w", pady=8)
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, relief="flat", padx=14, pady=6).pack(anchor="w", pady=8)
 
         tk.Frame(box, bg=BG_CELL, height=1).pack(fill=tk.X, pady=8)
 
@@ -206,7 +207,7 @@ class GrowthArchiveWindow:
         self.export_student = ttk.Combobox(line, state="readonly", width=18)
         self.export_student.pack(side=tk.LEFT, padx=8)
         tk.Button(line, text="导出该生台账 XLSX", command=self._export_student,
-                  bg="#2f5f8f", fg=FG_TEXT, relief="flat", padx=14, pady=6).pack(side=tk.LEFT)
+                  bg=BG_IN_CLASS, fg=FG_ON_PRIMARY, relief="flat", padx=14, pady=6).pack(side=tk.LEFT)
 
         self.export_hint = tk.Label(tab, text="", bg=BG_PANEL, fg=FG_OK, font=(FONT, 9))
         self.export_hint.pack(anchor="w", padx=14, pady=6)

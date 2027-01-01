@@ -140,6 +140,13 @@ internal fun buildHomeworkPage(ctx: Context): View {
     }
     val eDate = field("日期").apply { setText(todayText()) }
     val eSubject = field("科目，如：数学")
+    // 3.0.0：任课老师只能布置自己学科的作业（班主任不受限）
+    val mySubject = ApiStore.classSubject(ctx)
+    val subjectLocked = ApiStore.classRole(ctx) == "teacher" && mySubject.isNotBlank()
+    if (subjectLocked) {
+        eSubject.setText(mySubject)
+        eSubject.isEnabled = false
+    }
     val eContent = EditText(ctx).apply {
         hint = "作业内容（最多 2000 字）"
         setTextColor(Color.parseColor("#1A1A2E"))
@@ -151,6 +158,13 @@ internal fun buildHomeworkPage(ctx: Context): View {
     card.addView(eDate)
     card.addView(title("科目", 12, "#707080", false))
     card.addView(eSubject)
+    if (subjectLocked) {
+        card.addView(TextView(ctx).apply {
+            text = "本账号只能布置「$mySubject」作业，需要调整请向班主任申请。"
+            setTextColor(Color.parseColor("#707080")); textSizeSp(11)
+            setPadding(ctx.dp2px(16), 0, ctx.dp2px(16), ctx.dp2px(4))
+        })
+    }
     card.addView(title("作业内容", 12, "#707080", false))
     card.addView(eContent)
 
@@ -208,7 +222,7 @@ internal fun buildHomeworkPage(ctx: Context): View {
             Toast.makeText(ctx, "请先绑定电脑，再布置作业", Toast.LENGTH_SHORT).show()
             return@submit
         }
-        val subject = eSubject.text.toString().trim()
+        val subject = if (subjectLocked) mySubject else eSubject.text.toString().trim()
         val content = eContent.text.toString().trim()
         if (content.isEmpty() && picked.isEmpty()) {
             Toast.makeText(ctx, "请填写作业内容或选择图片", Toast.LENGTH_SHORT).show()

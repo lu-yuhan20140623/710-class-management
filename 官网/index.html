@@ -86,6 +86,22 @@
   .nav-links a:hover{color:var(--ink)}
   .nav-links a:hover::after,.nav-links a.active::after{transform:scaleX(1)}
   .nav-links a.active{color:var(--ink)}
+  .nav-more{position:relative}
+  .nav-more-btn{display:inline-flex;align-items:center;gap:5px;font-size:14.5px;color:var(--ink-2);
+    font-weight:500;padding:6px 0;cursor:pointer;transition:color .2s}
+  .nav-more-btn:hover,.nav-more.open .nav-more-btn{color:var(--ink)}
+  .nav-more-btn svg{width:12px;height:12px;transition:transform .2s}
+  .nav-more.open .nav-more-btn svg{transform:rotate(180deg)}
+  .more-panel{position:absolute;top:calc(100% + 16px);right:0;width:540px;display:none;
+    grid-template-columns:1fr 1fr;gap:4px 24px;padding:18px 20px;background:rgba(255,255,255,.98);
+    border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 50px -22px rgba(20,26,38,.35);
+    backdrop-filter:blur(14px)}
+  .nav-more.open .more-panel{display:grid}
+  .more-group{display:flex;flex-direction:column;gap:2px}
+  .more-label{font-size:11px;font-weight:700;letter-spacing:.12em;color:var(--dim);padding:2px 10px 8px}
+  .more-panel a{padding:8px 10px;border-radius:9px;font-size:14px;color:var(--ink-2)}
+  .more-panel a:hover{background:var(--bg-2);color:var(--ink)}
+  .more-panel a::after{display:none}
   .nav-cta{
     flex:none;display:inline-flex;align-items:center;gap:8px;
     background:var(--ink);color:#fff;border-radius:11px;
@@ -629,6 +645,14 @@
     .nav-links.open{display:flex}
     .nav-links a{padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
     .nav-links a::after{display:none}
+    .nav-more{width:100%}
+    .nav-more-btn{display:none}
+    .more-panel{position:static;display:grid;width:auto;grid-template-columns:1fr;gap:0;
+      padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;backdrop-filter:none}
+    .more-label{padding:12px 0 4px}
+    .more-group{gap:0}
+    .more-panel a{padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+    .more-panel a:hover{background:transparent}
     .nav-cta{display:none}
     .nav-toggle{display:block}
     .hero{padding-top:52px}
@@ -687,18 +711,36 @@
     <nav class="nav-links" id="navLinks" aria-label="主导航">
       <a href="#features">功能</a>
       <a href="#reminder">上课提醒</a>
-      <a href="#mobile">手机端</a>
-      <a href="app/">网页版</a>
+      <a href="#mobile">教师端 / 家长端</a>
       <a href="plugins/">插件市场</a>
-      <a href="private.html">私有部署</a>
-      <a href="bug.html">Bug 反馈</a>
-      <a href="#roles">身份</a>
-      <a href="#security">安全</a>
-      <a href="#faq">常见问题</a>
+      <div class="nav-more" id="navMore">
+        <button class="nav-more-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="morePanel">
+          更多
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="more-panel" id="morePanel">
+          <div class="more-group">
+            <span class="more-label">本页目录</span>
+            <a href="#roles">身份与角色</a>
+            <a href="#security">安全与隐私</a>
+            <a href="#faq">常见问题</a>
+          </div>
+          <div class="more-group">
+            <span class="more-label">其他页面</span>
+            <a href="app/">教师端网页</a>
+            <a href="parent/">家长端网页</a>
+            <a href="plugins/submit.html">插件投稿</a>
+            <a href="suggest.html">产品建议</a>
+            <a href="private.html">私有部署</a>
+            <a href="bug.html">Bug 反馈</a>
+            <a href="README.html">使用手册</a>
+          </div>
+        </div>
+      </div>
     </nav>
     <a class="nav-cta" href="#download">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
-      下载 <span data-site="version">最新版</span>
+      下载 <span data-site="engine-version">最新版</span>
     </a>
     <button class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navLinks" aria-label="打开菜单">
       <span></span><span></span><span></span>
@@ -711,28 +753,35 @@
   <section class="hero" id="top">
     <div class="wrap hero-grid">
       <div>
-        <span class="badge"><i class="dot"></i><span data-site="version">最新版</span> 已发布 · <span data-site="hero-badge">支持加密云端同步</span></span>
+        <span class="badge"><i class="dot"></i><span data-site="engine-version">最新版</span> 已发布 · <span data-site="hero-badge">支持加密云端同步</span></span>
         <h1>让每一节课，<br><span class="grad">都准时开始</span></h1>
         <p class="hero-sub">
-          一套属于班级自己的课表与班务系统。课前自动倒计时，积分、卫生随手记，
-          手机输入电脑 ID 即可订阅数据与作业；新增安卓一体机版，开箱即用——把琐碎的班级事务，交给一块安静运行的桌面程序。
+          一套属于班级自己的课表与班务系统。班级注册后会生成唯一班级 ID：原确认设备成为班主任，其他老师申请加入并由班主任分配学科，任课老师只能布置自己的学科；班主任还能为家长生成专属密钥，家长只能看到自己孩子与小组的课表、积分、卫生和排名。
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="/download/win" data-dl="win">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
             下载 Windows 版
           </a>
-          <a class="btn btn-ghost" href="downloads/ClassSchedule_Android_1.3.2.apk" data-site-apk download>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Android_3.2.0.apk" data-site-apk download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
-            下载 Android 版
+            教师端 Android
           </a>
-          <a class="btn btn-ghost" href="downloads/ClassSchedule_AndroidPC_1.0.0.apk" data-site-apk-pc download>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Parent_1.0.0.apk" data-site-parent-apk download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+            家长端 Android
+          </a>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_AndroidPC_1.2.0.apk" data-site-apk-pc download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
             下载一体机版
           </a>
           <a class="btn btn-ghost" href="app/">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>
-            打开网页版
+            教师端网页
+          </a>
+          <a class="btn btn-ghost" href="parent/">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>
+            家长端网页
           </a>
         </div>
         <div class="hero-note">
@@ -900,17 +949,17 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/><path d="M2 8h3M2 12h2M2 16h3"/></svg>
           </div>
           <h3>手机订阅任意电脑</h3>
-          <p>输入电脑 ID 即可订阅它的数据与作业，可保存多台、随时切换；同一 Wi-Fi 走局域网直连，否则自动切换加密云端。</p>
-          <div class="tags"><span class="tag">局域网直连</span><span class="tag">加密云端</span><span class="tag">只读安全</span></div>
+          <p>输入电脑 ID 即可订阅它的数据与作业，可保存多台、随时切换；同一 Wi-Fi 走局域网直连（首次需输入电脑 ID 并经电脑确认），否则自动切换加密云端。一台电脑只有一个“确认设备”能确认密钥重置，换绑后旧手机自动降为只读订阅。</p>
+          <div class="tags"><span class="tag">局域网配对</span><span class="tag">加密云端</span><span class="tag">只读安全</span></div>
         </article>
 
         <article class="fcard reveal" data-d="1">
           <div class="ficon fi-orange">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h11l5 5v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 4v6h6M8 14h8M8 17h5"/></svg>
           </div>
-          <h3>手机布置作业，晚辅后自动展示</h3>
+          <h3>手机布置作业，晚辅开始时自动展示</h3>
           <p>作业只能在手机或网页端布置，可附图片；布置后加密同步到已绑定的电脑，晚辅结束时自动全屏展示当天作业。</p>
-          <div class="tags"><span class="tag">手机 / 网页布置</span><span class="tag">图片作业</span><span class="tag">晚辅后弹出</span></div>
+          <div class="tags"><span class="tag">手机 / 网页布置</span><span class="tag">图片作业</span><span class="tag">晚辅开始弹出</span></div>
         </article>
       </div>
     </div>
@@ -1004,24 +1053,25 @@
       </div>
 
       <div class="points-copy reveal" data-d="1">
-        <span class="kicker">Mobile</span>
-        <h2>把班级装进手机，<br>随时都能看一眼</h2>
+        <span class="kicker">Teacher / Parent</span>
+        <h2>教师端管班，<br>家长端只看自己孩子</h2>
         <p style="margin:16px 0 0;color:var(--ink-2);font-size:15.5px;line-height:1.85">
-          电脑不在身边也没关系。手机与电脑在同一 Wi-Fi 时自动直连；不在同一网络时开启云同步，
-          课表、积分、卫生每 8 秒更新一次；还能直接在手机上布置作业，同步到已绑定的电脑。
+          3.0.0 起手机端与网页端都拆成教师端和家长端。教师端代表班级：注册后生成唯一班级 ID，
+          原确认设备即班主任，其他老师输入班级 ID 申请加入，由班主任 1 小时内审批并分配学科；
+          任课老师只能布置本学科的作业。
         </p>
         <div class="sync-cards">
           <div class="sync-card">
-            <div class="h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01M2 9a15 15 0 0 1 20 0"/></svg>局域网直连</div>
-            <p>电脑上打开「局域网连接」，手机填入地址即可。只读查看，不需要密码。</p>
+            <div class="h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01M2 9a15 15 0 0 1 20 0"/></svg>教师端 · 班级与审批</div>
+            <p>班主任可审批老师加入、设置科目、移除成员，并给家长生成专属密钥；老师只能布置自己学科，需要调整时向班主任申请。局域网连接仍需输入电脑 ID 并确认。</p>
           </div>
           <div class="sync-card">
-            <div class="h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>加密云同步</div>
-            <p>数据先用 <span class="code">AES-256-GCM</span> 加密，再经官网自建中继转发；所有同步都必须先绑定，只有已绑定的电脑与手机能互相解密。</p>
+            <div class="h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>家长端 · 只看自己孩子</div>
+            <p>家长用「班级 ID + 学生 + 专属密钥」登录，一个密钥只能登一台设备；只能查看自己孩子与所属小组的课表、积分、卫生和排名，数据同样走局域网或加密云端。</p>
           </div>
         </div>
         <div class="quote">
-          <b>只读，更放心。</b>手机端只能查看课表和积分；作业在手机/网页布置后同步到电脑。忘记密钥时，也必须由已绑定的手机 App 点「同意」才能重置。
+          <b>边界清楚，更放心。</b>家长看不到其他孩子，也不能布置作业或确认任何请求；班主任换绑后，新确认设备自动成为班主任，旧设备降为只读订阅。
         </div>
       </div>
     </div>
@@ -1146,7 +1196,7 @@
       <div class="sec-head center reveal">
         <span class="kicker">Download</span>
         <h2>现在就开始用</h2>
-        <p>电脑端 <span data-site="version">最新版</span> · 安卓一体机版 <span data-site="android-pc">最新版</span> · 手机端 <span data-site="android">最新版</span>。下载后按提示安装，教师初始密钥为 <span class="code">710</span>。</p>
+        <p>电脑端 <span data-site="render-windows">最新版</span> · 教师端 Android <span data-site="render-android">最新版</span> · 家长端 Android <span data-site="render-parent">最新版</span> · 安卓一体机版 <span data-site="render-android-pc">最新版</span>。教师端首次使用仍可用密钥 <span class="code">710</span>。</p>
       </div>
 
       <div class="download-grid">
@@ -1155,7 +1205,7 @@
             <div class="os-icon">
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.2 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>
             </div>
-            <div><h3>Windows 桌面版</h3><span><span data-site="version">最新版</span> · 适用于 Windows 10 / 11</span></div>
+            <div><h3>Windows 桌面版</h3><span><span data-site="render-windows">最新版</span> · 适用于 Windows 10 / 11</span></div>
           </div>
           <div class="dl-meta"><i data-site="setup-size">约 42 MB</i><i>安装包</i><i>支持自动更新</i></div>
           <a class="btn btn-primary" href="/download/win" data-dl="win">
@@ -1170,10 +1220,10 @@
             <div class="os-icon" style="background:var(--orange-soft);color:var(--orange)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M6 8h8M6 11h5"/></svg>
             </div>
-            <div><h3>安卓一体机版</h3><span><span data-site="android-pc">最新版</span> · 适用于 Android x64 教学一体机</span></div>
+            <div><h3>安卓一体机版</h3><span><span data-site="render-android-pc">最新版</span> · 适用于 Android x64 教学一体机</span></div>
           </div>
           <div class="dl-meta"><i>APK 安装包</i><i>完整教师端功能</i><i>已内置本班数据</i></div>
-          <a class="btn btn-ghost" href="downloads/ClassSchedule_AndroidPC_1.0.0.apk" data-site-apk-pc download>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_AndroidPC_1.2.0.apk" data-site-apk-pc download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
             下载一体机版
           </a>
@@ -1185,14 +1235,29 @@
             <div class="os-icon" style="background:var(--green-soft);color:var(--green)">
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 9h12v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM4 10h1.5v6H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zm16.5 0H22a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-1.5zM8 22h2v-2H8zm6 0h2v-2h-2z"/><path d="M8 8a4 4 0 0 1 8 0H8z"/></svg>
             </div>
-            <div><h3>Android 手机版</h3><span><span data-site="android">最新版</span> · 适用于 Android 7.0+</span></div>
+            <div><h3>教师端 · Android</h3><span><span data-site="render-android">最新版</span> · 适用于 Android 7.0+</span></div>
           </div>
           <div class="dl-meta"><i>APK 安装包</i><i>已适配 Android 15 / 16</i><i>支持局域网 / 云同步</i></div>
-          <a class="btn btn-ghost" href="downloads/ClassSchedule_Android_1.3.2.apk" data-site-apk download>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Android_3.2.0.apk" data-site-apk download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
-            下载 Android 版
+            下载教师端
           </a>
           <div class="dl-foot">安装前请在系统设置中允许「安装未知来源应用」</div>
+        </article>
+
+        <article class="dl-card reveal" data-d="3">
+          <div class="dl-top">
+            <div class="os-icon" style="background:var(--green-soft);color:var(--green)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/><path d="M9 6h6"/></svg>
+            </div>
+            <div><h3>家长端 · Android</h3><span><span data-site="render-parent">最新版</span> · 适用于 Android 7.0+</span></div>
+          </div>
+          <div class="dl-meta"><i>APK 安装包</i><i>一个密钥一台设备</i><i>只看自己孩子</i></div>
+          <a class="btn btn-ghost" href="https://gitee.com/lu-yuhan20140623/710/releases/download/v3.2.0/ClassSchedule_Parent_1.0.0.apk" data-site-parent-apk download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+            下载家长端
+          </a>
+          <div class="dl-foot">需要班主任先在教师端生成家长密钥；支持教室局域网直连与云同步</div>
         </article>
 
         <article class="dl-card reveal" data-d="3">
@@ -1200,12 +1265,16 @@
             <div class="os-icon" style="background:var(--blue-soft);color:var(--blue)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>
             </div>
-            <div><h3>网页版 · iPhone / 鸿蒙</h3><span>免安装 · 浏览器直接打开</span></div>
+            <div><h3>网页版 · 教师端 / 家长端</h3><span>免安装 · 浏览器直接打开</span></div>
           </div>
-          <div class="dl-meta"><i>无需下载安装</i><i>iOS Safari / 鸿蒙浏览器</i><i>支持云同步与密钥确认</i></div>
+          <div class="dl-meta"><i>教师端 /app/</i><i>家长端 /parent/</i><i>iPhone / 鸿蒙可用</i></div>
           <a class="btn btn-ghost" href="app/">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
-            打开网页版
+            打开教师端网页
+          </a>
+          <a class="btn btn-ghost" href="parent/" style="margin-top:8px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
+            打开家长端网页
           </a>
           <div class="dl-foot">iPhone 可在 Safari「分享 → 添加到主屏幕」，鸿蒙浏览器可「添加到桌面」，之后像 App 一样全屏使用</div>
         </article>
@@ -1231,12 +1300,20 @@
           <div class="faq-a"><p>教师端初始密钥为 <span class="code">710</span>，学生端默认密钥为自己的学号，值日生密钥由老师生成后告知。建议第一次登录后在「课程设置 → 密钥管理」里修改默认密钥。</p></div>
         </details>
         <details>
+          <summary>教师端和 3.0.0 之前的手机端有什么区别？</summary>
+          <div class="faq-a"><p>3.0.0 把手机端与网页端拆成教师端、家长端两套。教师端代表班级，注册后由电脑端生成唯一班级 ID；原来拥有「确认密钥重置」权限的那台设备就是班主任。其他老师输入班级 ID 提交申请，班主任会在手机上收到请求（1 小时内有效），同意时为其选择学科。班主任必须给自己设置学科，任课老师布置作业时只能选择自己的学科，需要调整可向班主任申请。</p></div>
+        </details>
+        <details>
+          <summary>家长怎么登录？能看到什么？</summary>
+          <div class="faq-a"><p>班主任在教师端选择学生并生成家长密钥（一个学生可以生成多个账号）。家长打开家长端，输入班级 ID、选择自己的孩子、再输入密钥即可登录。每个密钥只能登录一台设备，换手机需要班主任解绑。家长只能查看自己孩子与所属小组的课表、积分、卫生和排名，不能查看其他学生，也不能布置作业。</p></div>
+        </details>
+        <details>
           <summary>为什么课前没有弹出倒计时？</summary>
           <div class="faq-a"><p>上课提醒依赖后台服务。请确认右下角显示「已设置开机自启」，或在任务管理器中确认 <span class="code">ClassSchedule_Backend.exe</span> 正在运行。周末和设置了「禁用时间段」的日期不会提醒。</p></div>
         </details>
         <details>
           <summary>手机和电脑不在同一个 Wi-Fi，还能看吗？</summary>
-          <div class="faq-a"><p>可以。电脑端「设置 → 云同步」开启后，输入手机端显示的设备 ID 发起绑定，手机点「同意」即可。数据会先用 AES-256-GCM 加密再上传，手机每 8 秒更新一次。</p></div>
+          <div class="faq-a"><p>可以。电脑端「设置 → 云同步」开启后，输入手机端显示的设备 ID 发起绑定，手机点「同意」即可。数据会先用 AES-256-GCM 加密再上传，手机每 8 秒更新一次。教师端还需要输入班级 ID 申请加入；家长端直接用班主任发的密钥登录。</p></div>
         </details>
         <details>
           <summary>忘记密钥怎么办？</summary>
@@ -1248,11 +1325,11 @@
         </details>
         <details>
           <summary>支持哪些系统？</summary>
-          <div class="faq-a"><p>电脑端支持 Windows 10 / 11；安卓一体机版适用于 x64 架构的 Android 教学一体机；手机端最低 Android 7.0，已适配 Android 15 / 16 全面屏。局域网直连需要手机与电脑处在同一 Wi-Fi；不在同一网络时可开启云同步。</p></div>
+          <div class="faq-a"><p>电脑端支持 Windows 10 / 11；安卓一体机版适用于 x64 架构的 Android 教学一体机；教师端与家长端最低 Android 7.0，已适配 Android 15 / 16 全面屏。局域网直连需要手机与电脑处在同一 Wi-Fi；不在同一网络时可开启云同步。</p></div>
         </details>
         <details>
           <summary>iPhone 或鸿蒙手机装不了 APK，能用吗？</summary>
-          <div class="faq-a"><p>可以，直接用<a href="app/" style="color:var(--blue);text-decoration:underline">网页版</a>。浏览器打开即可，无需安装，课表、积分、卫生和密钥确认都能用。iPhone 可在 Safari 点「分享 → 添加到主屏幕」（建议 iOS 14 及以上），鸿蒙浏览器可「添加到桌面」，之后像 App 一样全屏打开。</p><p>受浏览器安全限制，网页版只走云同步、无法直连局域网，请先在电脑端「设置 → 云同步」完成绑定。</p></div>
+          <div class="faq-a"><p>可以，直接用<a href="app/" style="color:var(--blue);text-decoration:underline">教师端网页</a>或<a href="parent/" style="color:var(--blue);text-decoration:underline">家长端网页</a>。浏览器打开即可，无需安装。iPhone 可在 Safari 点「分享 → 添加到主屏幕」（建议 iOS 14 及以上），鸿蒙浏览器可「添加到桌面」，之后像 App 一样全屏打开。</p><p>网页端只走云同步、无法直连局域网，请先在电脑端「设置 → 云同步」完成绑定。</p></div>
         </details>
       </div>
     </div>
@@ -1284,7 +1361,7 @@
           <span>课程表<small>CLASS SCHEDULE</small></span>
         </a>
         <p>面向班级的课表与班务工具。看课表、听提醒、记积分、管卫生，一块安静运行的桌面程序。</p>
-        <span class="foot-badge" style="margin-top:14px">● <span data-site="version">最新版</span> · <span data-site="term">2026–2027 第一学期</span></span>
+        <span class="foot-badge" style="margin-top:14px">● <span data-site="engine-version">最新版</span> · <span data-site="term">2026–2027 第一学期</span></span>
       </div>
       <div class="foot-col">
         <h4>产品</h4>
@@ -1298,7 +1375,9 @@
         <a href="README.html">使用手册</a>
         <a href="README_student.html">值日生手册</a>
         <a href="plugins/">插件市场</a>
+        <a href="plugins/submit.html">插件投稿</a>
         <a href="private.html">私有部署</a>
+        <a href="suggest.html">产品建议</a>
         <a href="bug.html">Bug 反馈</a>
         <a href="https://gitee.com/lu-yuhan20140623/710/releases" target="_blank" rel="noreferrer">更新日志</a>
         <a href="https://gitee.com/lu-yuhan20140623/710" target="_blank" rel="noreferrer">Gitee 仓库</a>
@@ -1347,6 +1426,30 @@
         links.classList.remove("open");
         toggle.setAttribute("aria-expanded","false");
       }
+    });
+  }
+
+  /* ---------- “更多”下拉（本页目录 / 其他页面） ---------- */
+  var navMore = document.getElementById("navMore");
+  if(navMore){
+    var navMoreBtn = navMore.querySelector(".nav-more-btn");
+    function closeMore(){
+      navMore.classList.remove("open");
+      navMoreBtn.setAttribute("aria-expanded","false");
+    }
+    navMoreBtn.addEventListener("click", function(e){
+      e.stopPropagation();
+      var open = navMore.classList.toggle("open");
+      navMoreBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.addEventListener("click", function(e){
+      if(!navMore.contains(e.target)) closeMore();
+    });
+    document.addEventListener("keydown", function(e){
+      if(e.key === "Escape") closeMore();
+    });
+    navMore.addEventListener("click", function(e){
+      if(e.target.tagName === "A") closeMore();
     });
   }
 
@@ -1418,30 +1521,81 @@
 })();
 </script>
 <script>
-/* 版本号与文案动态读取：改 Gitee 上的 update/latest.json 即可，无需重新部署 */
+/* 版本号展示：严格区分「引擎版本」与「渲染版本」，禁止混用、禁止统称「版本号」。
+   数据源：Gitee 的 update/latest.json（经 Pages Function /site-config 转发），改 JSON 即可生效。
+   - 引擎版本：latest.json 的 version，3 位 x.y.z，全端一致，是官网默认填写项；
+   - 渲染版本：latest.json 的 site.<端>_version，4 位 x.y.z.n，前三位必须等于引擎版本。
+   渲染版本缺失或不合规时不猜测构建号，退回显示该端的引擎版本并标注「引擎版本」。 */
 (function(){
+  var ENGINE_RE = /^\d+\.\d+\.\d+$/;
+  var RENDER_RE = /^\d+\.\d+\.\d+\.\d+$/;
+
   function setAll(name, text){
     document.querySelectorAll('[data-site="' + name + '"]').forEach(function(el){ el.textContent = text; });
   }
+  function setHref(attr, href){
+    document.querySelectorAll("[" + attr + "]").forEach(function(a){ a.setAttribute("href", href); });
+  }
+  function warn(){
+    if (window.console && console.warn) {
+      console.warn.apply(console, ["[版本号]"].concat(Array.prototype.slice.call(arguments)));
+    }
+  }
+
+  /* 引擎版本必须是 3 位；不合法则整段不渲染，保留静态兜底文案 */
+  function readEngine(raw){
+    var v = String(raw || "").trim();
+    if (!ENGINE_RE.test(v)) { warn("引擎版本不是 3 位 x.y.z：", v); return ""; }
+    return v;
+  }
+
+  /* 渲染版本必须是 4 位，且前三位与引擎版本完全相同；
+     返回空串表示不可用，由调用方退回引擎版本，避免把不合规版本当成渲染版本展示 */
+  function readRender(raw, engine, endLabel){
+    var v = String(raw || "").trim();
+    if (!v) return "";
+    if (!RENDER_RE.test(v)) { warn(endLabel + "渲染版本不是 4 位 x.y.z.n：", v); return ""; }
+    if (v.split(".").slice(0, 3).join(".") !== engine) {
+      warn(endLabel + "渲染版本前三位与引擎版本 " + engine + " 不一致：", v);
+      return "";
+    }
+    return v;
+  }
+
+  /* 单端：合规的 4 位渲染版本写「渲染版本 x.y.z.n」；
+     没有渲染版本数据就写「引擎版本 x.y.z」；
+     有数据但不是合规渲染版本（如旧版 3 位编号）时只按安装包版本展示，不冒充渲染版本 */
+  function applyEnd(name, raw, engine, endLabel, legacyLabel){
+    var value = String(raw || "").trim();
+    var render = readRender(value, engine, endLabel);
+    if (render) { setAll(name, "渲染版本 " + render); return; }
+    setAll(name, value ? legacyLabel + " " + value : "引擎版本 " + engine);
+  }
+
   fetch("/site-config", { cache: "no-store" }).then(function(res){
-    if(!res.ok) throw new Error("site-config");
+    if (!res.ok) throw new Error("site-config " + res.status);
     return res.json();
   }).then(function(cfg){
-    if(!cfg || !cfg.ok || !cfg.version) return;
-    setAll("version", "v" + cfg.version);
+    if (!cfg || !cfg.ok) return;
+    var engine = readEngine(cfg.version);
+    if (!engine) return;
+    setAll("engine-version", "引擎版本 " + engine);
+
     var s = cfg.site || {};
-    if(s.hero_badge) setAll("hero-badge", s.hero_badge);
-    if(s.term) setAll("term", s.term);
-    if(s.setup_size) setAll("setup-size", "约 " + s.setup_size);
-    if(s.android_version) setAll("android", "v" + s.android_version);
-    if(s.apk) document.querySelectorAll("[data-site-apk]").forEach(function(a){
-      a.setAttribute("href", s.apk);
-    });
-    if(s.android_pc_version) setAll("android-pc", "v" + s.android_pc_version);
-    if(s.android_pc_apk) document.querySelectorAll("[data-site-apk-pc]").forEach(function(a){
-      a.setAttribute("href", s.android_pc_apk);
-    });
-  }).catch(function(){});
+    applyEnd("render-windows", s.windows_version, engine, "Windows 端", "安装包版本");
+    applyEnd("render-android", s.android_version, engine, "教师端 Android ", "APK 版本");
+    applyEnd("render-parent", s.parent_version, engine, "家长端 Android ", "APK 版本");
+    applyEnd("render-android-pc", s.android_pc_version, engine, "安卓一体机版", "APK 版本");
+
+    if (s.hero_badge) setAll("hero-badge", s.hero_badge);
+    if (s.term) setAll("term", s.term);
+    if (s.setup_size) setAll("setup-size", "约 " + s.setup_size);
+    if (s.apk) setHref("data-site-apk", s.apk);
+    if (s.parent_apk) setHref("data-site-parent-apk", s.parent_apk);
+    if (s.android_pc_apk) setHref("data-site-apk-pc", s.android_pc_apk);
+  }).catch(function(err){
+    warn("读取站点配置失败，保留静态兜底文案", err);
+  });
 })();
 </script>
 </body>

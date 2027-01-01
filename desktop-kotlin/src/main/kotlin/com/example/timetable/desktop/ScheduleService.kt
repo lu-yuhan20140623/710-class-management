@@ -3,198 +3,196 @@ package com.example.timetable.desktop
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-/** 课表、调课、禁用时间段与当前课节状态。作息沿用 Python 版。 */
+/**
+ * 课表、调课、禁用时间段与当前课节状态。
+ * 全部读写与判定都由核心提供（store.schedule.*），这里只保留界面需要的节次视图与文案。
+ */
 object ScheduleService {
-    val periods = listOf(
-        Period(1, "第1节", LocalTime.of(8, 0), LocalTime.of(8, 45)),
-        Period(2, "第2节", LocalTime.of(9, 0), LocalTime.of(9, 45)),
-        Period(3, "第3节", LocalTime.of(10, 15), LocalTime.of(11, 0)),
-        Period(4, "第4节", LocalTime.of(11, 10), LocalTime.of(11, 50)),
-        Period(5, "第5节", LocalTime.of(13, 45), LocalTime.of(14, 30)),
-        Period(6, "第6节", LocalTime.of(14, 45), LocalTime.of(15, 30)),
-        Period(7, "第7节", LocalTime.of(15, 45), LocalTime.of(16, 30)),
-    )
-
-    val practice = Period(99, "午间小练", LocalTime.of(12, 25), LocalTime.of(12, 50))
-    val evening = Period(100, "晚辅", LocalTime.of(17, 10), LocalTime.of(18, 10))
-    val extraSlots = listOf(practice, evening)
-
-    val practiceSubjects = mapOf(0 to "数学", 1 to "数学", 2 to "英语", 3 to "语文", 4 to "数学")
-
-    val defaultSchedule: Map<Int, Map<Int, String>> = mapOf(
-        0 to mapOf(1 to "语文", 2 to "数学", 3 to "生物", 4 to "英语", 5 to "体育", 6 to "道法", 7 to "地理"),
-        1 to mapOf(1 to "历史", 2 to "语文", 3 to "英语", 4 to "信息", 5 to "英语/心理", 6 to "数学", 7 to "班会"),
-        2 to mapOf(1 to "数学", 2 to "英语", 3 to "音乐", 4 to "生物", 5 to "体育", 6 to "语文", 7 to "选修课"),
-        3 to mapOf(1 to "英语", 2 to "语文", 3 to "数学", 4 to "地理", 5 to "历史", 6 to "语文", 7 to "劳动"),
-        4 to mapOf(1 to "语文", 2 to "英语", 3 to "体育", 4 to "道法", 5 to "数学", 6 to "数学", 7 to "美术"),
-    )
-
     val weekdayNames = listOf("星期一", "星期二", "星期三", "星期四", "星期五")
-    private const val REMIND_AHEAD = 4L
-    private const val PREBELL_AHEAD = 2L
 
-    fun overrides(): MutableMap<String, Any?> = DataStore.loadMap("overrides.json")
+    private const val PRACTICE_ID = 99
+    private const val EVENING_ID = 100
+    private val periodName = Regex("^第\\d+节$")
+    private val practiceFallback = Period(PRACTICE_ID, "午间小练", LocalTime.of(12, 25), LocalTime.of(12, 50))
+    private val eveningFallback = Period(EVENING_ID, "晚辅", LocalTime.of(17, 10), LocalTime.of(18, 10))
 
-    fun subject(day: Int, period: Int): String =
-        defaultSchedule[day]?.get(period)?.let { default ->
-            overrides()["$day-$period"]?.toString()?.takeIf { it.isNotBlank() } ?: default
-        } ?: ""
+    private class Block(val id: Int, val name: String, val start: LocalTime, val end: LocalTime)
+
+    /** 核心时间块与界面节次编号的对照表：界面沿用 1..7 的连续编号，核心用 1..9（含小练、晚辅）。 */
+    private class Layout(
+        val periods: List<Period>,
+        val practice: Period,
+        val evening: Period,
+        val periodBlocks: Map<Int, Int>,
+        val practiceBlock: Int,
+        val eveningBlock: Int,
+        val schedule: Map<Int, Map<Int, String>>,
+    )
+
+    private val layout: Layout by lazy { loadLayout() }
+
+    val periods: List<Period> get() = layout.periods
+
+    val practice: Period get() = layout.practice
+
+    val evening: Period get() = layout.evening
+
+    val extraSlots: List<Period> get() = listOf(layout.practice, layout.evening)
+
+    /** 午间小练每天科目。 */
+    val practiceSubjects: Map<Int, String> by lazy {
+        (0 until 5).associateWith { subjectOfBlock(it, layout.practiceBlock) }
+    }
+
+    /** 核心配置里的默认课表（不含调课），键为界面节次编号。 */
+    val defaultSchedule: Map<Int, Map<Int, String>> get() = layout.schedule
+
+    private fun loadLayout(): Layout {
+        val config = NativeCore.call("store.schedule.config").asMap()
+        val blocks = config["blocks"].asList().mapNotNull { raw ->
+            val item = raw.asMap()
+            val id = (item["id"] as? Number)?.toInt() ?: return@mapNotNull null
+            val start = parseClock(item.str("start")) ?: return@mapNotNull null
+            val end = parseClock(item.str("end")) ?: return@mapNotNull null
+            Block(id, item.str("name").ifBlank { "第${id}节" }, start, end)
+        }.sortedBy { it.start }
+
+        val practice = blocks.firstOrNull { it.name.contains("练") }
+            ?: blocks.firstOrNull { !periodName.matches(it.name) }
+        val evening = blocks.lastOrNull { it.name.contains("晚") && it !== practice }
+            ?: blocks.lastOrNull { it !== practice && !periodName.matches(it.name) }
+
+        val periodBlocks = linkedMapOf<Int, Int>()
+        val periods = mutableListOf<Period>()
+        blocks.forEach { block ->
+            if (block === practice || block === evening) return@forEach
+            val index = periods.size + 1
+            periods.add(Period(index, block.name, block.start, block.end))
+            periodBlocks[index] = block.id
+        }
+
+        val indexOfBlock = periodBlocks.entries.associate { (index, blockId) -> blockId to index }
+        val schedule = config["schedule"].asMap().entries.mapNotNull { entry ->
+            val day = entry.key.toIntOrNull() ?: return@mapNotNull null
+            val cells = entry.value.asMap().entries.mapNotNull { cell ->
+                val index = indexOfBlock[cell.key.toIntOrNull() ?: return@mapNotNull null]
+                    ?: return@mapNotNull null
+                index to cell.value.toString()
+            }.toMap()
+            day to cells
+        }.toMap()
+
+        return Layout(
+            periods = periods,
+            practice = practice?.let { Period(PRACTICE_ID, it.name, it.start, it.end) } ?: practiceFallback,
+            evening = evening?.let { Period(EVENING_ID, it.name, it.start, it.end) } ?: eveningFallback,
+            periodBlocks = periodBlocks,
+            practiceBlock = practice?.id ?: -1,
+            eveningBlock = evening?.id ?: -1,
+            schedule = schedule,
+        )
+    }
+
+    fun overrides(): MutableMap<String, Any?> =
+        NativeCore.call("store.schedule.get_all_overrides").asMutableMap()
+
+    fun subject(day: Int, period: Int): String = subjectOfBlock(day, layout.periodBlocks[period] ?: -1)
+
+    private fun subjectOfBlock(day: Int, blockId: Int): String {
+        if (day < 0 || blockId < 0) return ""
+        return NativeCore.call(
+            "store.schedule.get_subject",
+            linkedMapOf("day" to day, "period" to blockId),
+        )?.toString().orEmpty()
+    }
 
     fun setOverride(day: Int, period: Int, subject: String) {
-        val data = overrides()
-        val key = "$day-$period"
-        if (subject.isBlank()) data.remove(key) else data[key] = subject
-        DataStore.save("overrides.json", data)
+        val blockId = layout.periodBlocks[period] ?: return
+        NativeCore.call(
+            "store.schedule.set_override",
+            linkedMapOf("day" to day, "period" to blockId, "subject" to subject),
+        )
     }
 
-    fun clearOverrides() = DataStore.save("overrides.json", linkedMapOf<String, Any?>())
-
-    fun disabledRanges(): MutableList<MutableMap<String, Any?>> {
-        val result = mutableListOf<MutableMap<String, Any?>>()
-        DataStore.loadList("disabled_ranges.json").forEach { item ->
-            val map = item.asMap()
-            val start = runCatching { LocalDateTime.parse(map.str("start"), MINUTE_FORMAT) }.getOrNull()
-            val end = runCatching { LocalDateTime.parse(map.str("end"), MINUTE_FORMAT) }.getOrNull()
-            if (start != null && end != null && end.isAfter(start)) {
-                result.add(linkedMapOf("start" to start, "end" to end, "note" to map.str("note")))
-            }
+    fun clearOverrides() {
+        overrides().keys.forEach { key ->
+            val parts = key.split('-')
+            val day = parts.getOrNull(0)?.toIntOrNull() ?: return@forEach
+            val blockId = parts.getOrNull(1)?.toIntOrNull() ?: return@forEach
+            NativeCore.call(
+                "store.schedule.set_override",
+                linkedMapOf("day" to day, "period" to blockId, "subject" to ""),
+            )
         }
-        return result.sortedBy { (it["start"] as LocalDateTime) }.toMutableList()
     }
+
+    fun disabledRanges(): MutableList<MutableMap<String, Any?>> =
+        NativeCore.call("store.schedule.get_all_disabled_ranges").asList().mapNotNull { raw ->
+            val item = raw.asMap()
+            val start = parseDateTime(item.str("start")) ?: return@mapNotNull null
+            val end = parseDateTime(item.str("end")) ?: return@mapNotNull null
+            if (!end.isAfter(start)) return@mapNotNull null
+            linkedMapOf<String, Any?>("start" to start, "end" to end, "note" to item.str("note"))
+        }.toMutableList()
 
     fun addDisabled(start: LocalDateTime, end: LocalDateTime, note: String): Boolean {
         if (!end.isAfter(start)) return false
-        val merged = disabledRanges()
-        merged.add(linkedMapOf("start" to start, "end" to end, "note" to note))
-        merged.sortBy { it["start"] as LocalDateTime }
-        val result = mutableListOf<MutableMap<String, Any?>>()
-        for (range in merged) {
-            val last = result.lastOrNull()
-            if (last == null) {
-                result.add(range)
-                continue
-            }
-            val lastEnd = last["end"] as LocalDateTime
-            if ((range["start"] as LocalDateTime) <= lastEnd) {
-                if (lastEnd < (range["end"] as LocalDateTime)) last["end"] = range["end"]
-                val nextNote = range.str("note")
-                if (nextNote.isNotBlank() && nextNote != last.str("note")) last["note"] = nextNote
-            } else {
-                result.add(range)
-            }
-        }
-        saveDisabled(result)
-        return true
+        return NativeCore.call(
+            "store.schedule.add_disabled_range",
+            linkedMapOf(
+                "start" to start.format(DATE_TIME),
+                "end" to end.format(DATE_TIME),
+                "note" to note,
+            ),
+        ) == true
     }
 
-    fun removeDisabled(index: Int): Boolean {
-        val ranges = disabledRanges()
-        if (index !in ranges.indices) return false
-        ranges.removeAt(index)
-        saveDisabled(ranges)
-        return true
-    }
-
-    private fun saveDisabled(ranges: List<Map<String, Any?>>) {
-        val saved = ranges.map { range ->
-            linkedMapOf<String, Any?>(
-                "start" to (range["start"] as LocalDateTime).format(MINUTE_FORMAT),
-                "end" to (range["end"] as LocalDateTime).format(MINUTE_FORMAT),
-                "note" to range.str("note"),
-            )
-        }
-        DataStore.save("disabled_ranges.json", saved)
-    }
+    fun removeDisabled(index: Int): Boolean =
+        NativeCore.call("store.schedule.remove_disabled_range", linkedMapOf("index" to index)) == true
 
     fun disabledNow(now: LocalDateTime = LocalDateTime.now()): Pair<Boolean, String> {
-        for (range in disabledRanges()) {
-            if ((range["start"] as LocalDateTime) <= now && now <= (range["end"] as LocalDateTime)) {
-                return true to range.str("note").ifBlank { "禁用中" }
-            }
-        }
-        return false to ""
+        val result = NativeCore.call(
+            "store.schedule.is_in_disabled_period",
+            linkedMapOf("dt" to now.format(DATE_TIME)),
+        ).asList()
+        val disabled = result.getOrNull(0) == true
+        val note = result.getOrNull(1)?.toString().orEmpty()
+        return disabled to if (disabled) note.ifBlank { "禁用中" } else ""
     }
 
-    fun slots(day: Int): List<Slot> {
-        val list = mutableListOf<Slot>()
-        periods.forEach { p ->
-            list.add(Slot(p.id, p.name, subject(day, p.id), p.start, p.end, "period"))
-        }
-        list.add(Slot(practice.id, practice.name, practiceSubjects[day] ?: "小练", practice.start, practice.end, "practice"))
-        list.add(Slot(evening.id, evening.name, evening.name, evening.start, evening.end, "evening"))
-        return list.sortedBy { it.start }
-    }
+    fun slots(day: Int): List<Slot> =
+        NativeCore.call("store.schedule.day_slots", linkedMapOf("day" to day)).asList().mapNotNull { raw ->
+            val item = raw.asMap()
+            val start = parseClock(item.str("start")) ?: return@mapNotNull null
+            val end = parseClock(item.str("end")) ?: return@mapNotNull null
+            Slot(
+                key = (item["key"] as? Number)?.toInt() ?: 0,
+                name = item.str("name"),
+                subject = item.str("subject"),
+                start = start,
+                end = end,
+                kind = item.str("kind", "period"),
+            )
+        }.sortedBy { it.start }
 
     fun state(now: LocalDateTime = LocalDateTime.now()): MutableMap<String, Any?> {
-        val day = now.dayOfWeek.value - 1
-        val weekday = if (day <= 4) day else -1
-        val (disabled, disabledNote) = disabledNow(now)
-        val result = linkedMapOf<String, Any?>(
-            "state" to if (weekday < 0) "weekend" else "after_school",
-            "current_period" to null,
-            "current_name" to "",
-            "current_subject" to "",
-            "current_start" to null,
-            "current_end" to null,
-            "next_period" to null,
-            "next_name" to "",
-            "day" to weekday,
-            "seconds_to_next" to 0,
-            "next_subject" to "",
-            "next_start" to null,
-            "next_end" to null,
-            "is_counting" to false,
-            "is_prebell" to false,
-            "seconds_to_prebell" to 0,
-            "disabled" to disabled,
-            "disabled_note" to disabledNote,
-            "school_end" to evening.end.format(HH_MM),
-        )
-        if (disabled || weekday < 0) {
-            if (disabled) result["state"] = "disabled"
-            return result
+        val info = NativeCore.call(
+            "store.schedule.find_current_period",
+            linkedMapOf("dt" to now.format(DATE_TIME)),
+        ).asMutableMap()
+        // 核心在部分状态下返回完整时间戳，统一成 HH:mm，界面显示保持不变
+        listOf("current_start", "current_end", "next_start", "next_end").forEach { key ->
+            shortenClock(info, key)
         }
+        if (info.flag("disabled") && info.str("disabled_note").isBlank()) info["disabled_note"] = "禁用中"
+        return info
+    }
 
-        val today = now.toLocalDate()
-        val blocks = slots(weekday)
-        for ((index, slot) in blocks.withIndex()) {
-            val start = LocalDateTime.of(today, slot.start)
-            val end = LocalDateTime.of(today, slot.end)
-            when {
-                now >= start && now < end -> {
-                    result["state"] = "in_class"
-                    result["current_period"] = slot.key
-                    result["current_name"] = slot.name
-                    result["current_subject"] = slot.subject
-                    result["current_start"] = slot.start.format(HH_MM)
-                    result["current_end"] = slot.end.format(HH_MM)
-                    if (index + 1 < blocks.size) {
-                        val next = blocks[index + 1]
-                        result["next_period"] = next.key
-                        result["next_name"] = next.name
-                        result["next_subject"] = next.subject
-                        result["next_start"] = next.start.format(HH_MM)
-                        result["next_end"] = next.end.format(HH_MM)
-                    }
-                    break
-                }
-                now < start -> {
-                    result["state"] = if (index == 0) "before_class" else "between_class"
-                    result["next_period"] = slot.key
-                    result["next_name"] = slot.name
-                    result["next_subject"] = slot.subject
-                    result["next_start"] = slot.start.format(HH_MM)
-                    result["next_end"] = slot.end.format(HH_MM)
-                    val seconds = java.time.Duration.between(now, start).seconds
-                    result["seconds_to_next"] = seconds
-                    result["is_counting"] = seconds in (PREBELL_AHEAD * 60 + 1)..(REMIND_AHEAD * 60)
-                    result["is_prebell"] = seconds in 1..(PREBELL_AHEAD * 60)
-                    result["seconds_to_prebell"] = java.time.Duration.between(now, start.minusMinutes(PREBELL_AHEAD)).seconds
-                    break
-                }
-            }
-        }
-        return result
+    private fun shortenClock(info: MutableMap<String, Any?>, key: String) {
+        val text = info[key] as? String ?: return
+        if (text.length <= 5 || ' ' !in text) return
+        val time = runCatching { LocalDateTime.parse(text, DATE_TIME).toLocalTime() }.getOrNull() ?: return
+        info[key] = time.format(HH_MM)
     }
 
     fun stateLine(info: Map<*, *>): String = when (info.str("state")) {
@@ -206,4 +204,15 @@ object ScheduleService {
         "disabled" -> "暂停提醒 · ${info.str("disabled_note")}"
         else -> "等待状态更新"
     }
+
+    private fun parseClock(text: String): LocalTime? =
+        runCatching { LocalTime.parse(text, HH_MM) }.recoverCatching { LocalTime.parse(text) }.getOrNull()
+
+    private fun parseDateTime(text: String): LocalDateTime? = runCatching {
+        LocalDateTime.parse(text, DATE_TIME)
+    }.recoverCatching {
+        LocalDateTime.parse(text.replace('T', ' '), DATE_TIME)
+    }.recoverCatching {
+        LocalDateTime.parse(text.replace(' ', 'T'), MINUTE_FORMAT)
+    }.getOrNull()
 }

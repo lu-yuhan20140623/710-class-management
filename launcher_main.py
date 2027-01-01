@@ -1,8 +1,4 @@
-"""PyInstaller 启动器：真正的业务代码放在 exe 同目录的 app/ 下。
-
-这样打包后 exe 只携带 Python 运行时（tkinter 等），业务代码以独立 .py 文件
-存在，补丁可以按文件替换，无需重新打包整个程序。
-"""
+"""PyInstaller 启动器：教师端（主界面，需教师密钥）。"""
 import importlib
 import os
 import sys
@@ -49,7 +45,7 @@ def _redirect_stdio(base: str):
 
 def main():
     _prepare()
-    importlib.import_module("main").main()
+    importlib.import_module("win.main").run("teacher")
 
 
 if __name__ == "__main__":

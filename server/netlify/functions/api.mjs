@@ -7,6 +7,7 @@
 //  - 一台电脑只保留一台手机（confirm 设备）；换绑需电脑端先验证教师密钥，
 //    再带 replace=true 调用。
 //  - 手机可绑定多台电脑，但同一时刻只订阅其中一台。
+import { createHash } from "node:crypto";
 import {
   authenticate, fail, findPhone, hashSecret, json, newId, newSecret,
   pcMeta, publicPhone, readJson,
@@ -17,6 +18,22 @@ export const config = { path: "/api/*" };
 
 const PAIR_TTL_MS = 10 * 60 * 1000;
 const MAX_ACTIONS = 20;
+
+// 快照内容哈希：配合 since/ETag 判断“数据没变”，避免每次下发整份密文
+function etagOf(text) {
+  return createHash("sha256").update(String(text)).digest("hex").slice(0, 16);
+}
+
+function jsonSnapshot(body, etag) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      etag: `"${etag}"`,
+    },
+  });
+}
 
 function pathOf(req) {
   let path = new URL(req.url).pathname;
@@ -320,6 +337,101 @@ async function revokePhone(req, pcId, phoneId) {
 }
 
 // ---------------- 快照 ----------------
+// 在线订阅者：pcId -> Set<{ send, close }>。PUT 成功后立刻广播，手机上 1 秒内可见。
+// Netlify 不同实例之间不共享内存，跨实例靠客户端 60s 兜底轮询补齐。
+const HEARTBEAT_MS = 20 * 1000;
+const watchers = new Map();
+
+function broadcastSnapshot(pcId, phoneId, updatedAt, etag) {
+  const set = watchers.get(pcId);
+  if (!set) return;
+  for (const entry of [...set]) {
+    try {
+      entry.send({ v: 1, phoneId, updatedAt, etag });
+    } catch {
+      // 单个连接异常不影响其它订阅者
+    }
+  }
+}
+
+// 长连接：只推送“哪台手机的快照变了”，内容仍由客户端带 since/etag 条件拉取
+async function streamSnapshot(req, pcId) {
+  const guard = await requirePhone(req);
+  if (guard.error) return guard.error;
+
+  const meta = await pcMeta(pcId);
+  if (!meta || !findPhone(meta, guard.auth.id)) return fail("未绑定该电脑", 403);
+
+  const encoder = new TextEncoder();
+  let heartbeat = null;
+  let purge = null;
+
+  const stream = new ReadableStream({
+    start(controller) {
+      let closed = false;
+      const sendText = (text) => {
+        if (closed) return false;
+        try {
+          controller.enqueue(encoder.encode(text));
+          return true;
+        } catch {
+          closed = true;
+          return false;
+        }
+      };
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        if (heartbeat) clearInterval(heartbeat);
+        heartbeat = null;
+        if (purge) purge();
+        try {
+          controller.close();
+        } catch {
+          // 已关闭
+        }
+      };
+      const entry = {
+        send: (payload) => sendText(`data: ${JSON.stringify(payload)}\n\n`),
+        close,
+      };
+      let set = watchers.get(pcId);
+      if (!set) {
+        set = new Set();
+        watchers.set(pcId, set);
+      }
+      set.add(entry);
+      purge = () => {
+        set.delete(entry);
+        if (!set.size && watchers.get(pcId) === set) watchers.delete(pcId);
+      };
+
+      // retry 让浏览器断线后 3 秒重连
+      sendText("retry: 3000\n\n");
+      sendText(`data: ${JSON.stringify({ v: 1, hello: true, at: Date.now() })}\n\n`);
+      heartbeat = setInterval(() => {
+        if (!sendText(": ping\n\n")) close();
+      }, HEARTBEAT_MS);
+    },
+    cancel() {
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = null;
+      if (purge) purge();
+      purge = null;
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store, no-transform",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+    },
+  });
+}
+
 async function putSnapshot(req, pcId, phoneId) {
   const guard = await requirePc(req, pcId);
   if (guard.error) return guard.error;
@@ -333,11 +445,16 @@ async function putSnapshot(req, pcId, phoneId) {
   if (!cipher) return fail("缺少 cipher");
 
   const s = await store();
+  const updatedAt = Date.now();
+  const etag = etagOf(cipher);
   await s.setJSON(`snap/${pcId}/${phoneId}`, {
     cipher,
     version: String(body.version || ""),
-    updatedAt: Date.now(),
+    updatedAt,
+    etag,
   });
+  // 立刻通知在线的手机端：只发元信息，内容由它自己条件拉取
+  broadcastSnapshot(pcId, phoneId, updatedAt, etag);
   return json({ ok: true });
 }
 
@@ -351,7 +468,39 @@ async function getSnapshot(req, pcId) {
   const s = await store();
   const snap = await s.get(`snap/${pcId}/${guard.auth.id}`, { type: "json" });
   if (!snap) return json({ ok: true, exists: false });
-  return json({ ok: true, exists: true, cipher: snap.cipher, version: snap.version, updatedAt: snap.updatedAt });
+
+  let etag = snap.etag;
+  if (!etag) {
+    // 旧记录没有 etag：补算一次并写回，避免每次轮询都重复哈希
+    etag = etagOf(snap.cipher);
+    snap.etag = etag;
+    await s.setJSON(`snap/${pcId}/${guard.auth.id}`, snap);
+  }
+  const url = new URL(req.url);
+  const since = Number(url.searchParams.get("since") || 0);
+  const clientEtag = (url.searchParams.get("etag") || "").replace(/"/g, "");
+  const ifNoneMatch = (req.headers.get("if-none-match") || "").replace(/"/g, "");
+  const updatedAt = Number(snap.updatedAt || 0);
+  const unchanged =
+    (clientEtag && clientEtag === etag) ||
+    (since > 0 && updatedAt > 0 && updatedAt <= since) ||
+    (ifNoneMatch && ifNoneMatch === etag);
+
+  if (unchanged) {
+    if (ifNoneMatch) {
+      return new Response(null, {
+        status: 304,
+        headers: { "cache-control": "no-store", etag: `"${etag}"` },
+      });
+    }
+    return jsonSnapshot({
+      ok: true, exists: true, changed: false, updatedAt, etag,
+    }, etag);
+  }
+  return jsonSnapshot({
+    ok: true, exists: true, changed: true,
+    cipher: snap.cipher, version: snap.version, updatedAt, etag,
+  }, etag);
 }
 
 // ---------------- 手机 -> 电脑 指令 ----------------
@@ -445,6 +594,9 @@ export default async function handler(req) {
       }
       if (seg[2] === "snapshot" && seg.length === 3 && method === "GET") {
         return await getSnapshot(req, pcId);
+      }
+      if (seg[2] === "stream" && seg.length === 3 && method === "GET") {
+        return await streamSnapshot(req, pcId);
       }
       if (seg[2] === "actions" && seg.length === 3) {
         if (method === "POST") return await postAction(req, pcId);
