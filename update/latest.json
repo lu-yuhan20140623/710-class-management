@@ -5,6 +5,7 @@
     "exe_changed": true,
     "notes": "架构解耦与代码目录分层重构：数据层与插件框架不再依赖界面模块，模块循环依赖大幅减少；根目录 60 个模块整理为 core / store / view / net / plug / win / update 七个包，并新增路径统一入口与插件兼容层（插件无需改动）。本版为结构性更新，文件清单结构变化较大，请使用完整安装包更新，不支持 renew 增量补丁。",
     "site": {
+        "windows_version": "4.1.0.1",
         "android_version": "3.2.1",
         "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.5/ClassSchedule_Android_3.2.1.apk",
         "android_pc_version": "1.2.1",
