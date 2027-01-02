@@ -14,6 +14,32 @@ from view import ui_round as _round
 # 一次性启用标准 Tk 控件的连续曲率圆角（按钮、卡片容器）
 _round.install()
 
+
+def _patch_simpledialog_zh():
+    """Tk 自带的 simpledialog 按钮写死为英文 OK/Cancel，统一替换为中文。"""
+    try:
+        from tkinter import simpledialog
+    except Exception:
+        return
+    if getattr(simpledialog.Dialog, "_zh_buttonbox", False):
+        return
+
+    def buttonbox(self):
+        box = tk.Frame(self)
+        w = tk.Button(box, text="确定", width=10, command=self.ok, default=tk.ACTIVE)
+        w.pack(side=tk.LEFT, padx=5, pady=5)
+        w = tk.Button(box, text="取消", width=10, command=self.cancel)
+        w.pack(side=tk.LEFT, padx=5, pady=5)
+        self.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+        box.pack()
+
+    simpledialog.Dialog.buttonbox = buttonbox
+    simpledialog.Dialog._zh_buttonbox = True
+
+
+_patch_simpledialog_zh()
+
 _THEME = _tokens.get_theme()
 
 # ---------- 颜色主题（与教师端主界面共用 ui_tokens 同一套配色） ----------
@@ -108,20 +134,44 @@ def fit_geometry(root, width, height, min_width=0, min_height=0):
 
 
 def fit_tree_columns(tree, spec, min_width: int = 48):
-    """让表格列宽随控件宽度按比例分配，避免固定列宽把长名字/长理由截断。
+    """让表格列宽随控件宽度按比例分配，且任何列都不窄于表头文字。
 
-    spec = [(列名, 相对宽度), ...]；窗口缩放时自动重算，最小宽度由 min_width 兜住。
+    spec = [(列名, 相对宽度), ...]；最小宽度按 DPI 缩放，表头文字宽度（含内边距）作为硬下限，
+    避免「小组专项」这类较长的表头被截断；其余宽度再按相对比例分配。
     """
     ratios = [(col, max(1.0, float(w))) for col, w in spec]
     total = sum(w for _, w in ratios) or 1.0
+    try:
+        k = dpi_scale(tree)
+    except Exception:
+        k = 1.0
+    base_min = max(1, int(round(min_width * k)))
+    head_min = {}
+    try:
+        style = ttk.Style(tree)
+        st_name = str(tree.cget("style") or "Treeview")
+        font_spec = (style.lookup(f"{st_name}.Heading", "font")
+                     or style.lookup("Treeview.Heading", "font")
+                     or "TkHeadingFont")
+        hfont = tkfont.Font(root=tree, font=font_spec)
+        pad = max(16, int(round(12 * k)))
+        for col, _ in ratios:
+            txt = str(tree.heading(col, "text") or "")
+            head_min[col] = hfont.measure(txt) + pad
+    except Exception:
+        head_min = {}
 
     def apply(_event=None):
         try:
-            avail = max(len(ratios) * min_width, tree.winfo_width() - 4)
+            avail = max(len(ratios) * base_min, tree.winfo_width() - 4)
         except tk.TclError:
             return
+        needs = {col: max(base_min, head_min.get(col, 0)) for col, _ in ratios}
+        need_total = sum(needs.values())
+        extra = max(0, avail - need_total)
         for col, w in ratios:
-            tree.column(col, width=max(min_width, int(avail * w / total)), stretch=True)
+            width = needs[col] + int(extra * w / total)
+            tree.column(col, width=max(needs[col], width), stretch=True)
 
     tree.bind("<Configure>", apply, add="+")
     apply()
@@ -146,8 +196,19 @@ def make_free_window(win, maximize: bool = True):
             pass
 
 
-def center_window(win: tk.Toplevel, parent, width: int, height: int, auto: bool = True):
-    """把弹窗居中到父窗口，并按内容实际需要的最小尺寸放大（避免高 DPI 下裁切）。"""
+def center_window(win: tk.Toplevel, parent, width: int, height: int, auto: bool = True,
+                  scale: bool = True):
+    """把弹窗居中到父窗口，按 DPI 放大，并按内容实际需要的最小尺寸放大（避免高 DPI 下裁切）。
+
+    width/height 传逻辑像素（96 DPI 基准）；scale=False 时视为已按 DPI 换算好的物理像素。
+    """
+    try:
+        if scale:
+            k = dpi_scale(win)
+            width = int(round(width * k))
+            height = int(round(height * k))
+    except Exception:
+        pass
     try:
         win.update_idletasks()
         if auto:
@@ -220,3 +281,283 @@ def _apply_ttk_theme(root):
     root.option_add("*TCombobox*Listbox.foreground", FG_TEXT)
     root.option_add("*TCombobox*Listbox.selectBackground", BG_ACTIVE)
     root.option_add("*TCombobox*Listbox.selectForeground", FG_ACCENT)
+
+
+# ===================== 运行时主题切换（全界面浅色 / 深色） =====================
+_TOKEN_KEYS = {
+    "BG_MAIN": "bg_window",
+    "BG_PANEL": "bg_panel",
+    "BG_CELL": "bg_cell",
+    "BG_CELL_ALT": "bg_hover",
+    "BG_IN_CLASS": "accent",
+    "BG_ACTIVE": "accent_soft",
+    "BG_COUNTING": "warn_soft",
+    "BG_PREBELL": "warn_soft",
+    "BG_DANGER": "danger",
+    "BG_DANGER_SOFT": "danger_soft",
+    "FG_TEXT": "text_primary",
+    "FG_DIM": "text_secondary",
+    "FG_ACCENT": "accent",
+    "FG_WARN": "warn",
+    "FG_PREBELL": "warn",
+    "FG_DANGER": "danger",
+    "FG_OK": "success",
+    "FG_SUBJECT": "success",
+    "FG_ON_PRIMARY": "text_on_accent",
+    "BORDER": "border",
+}
+
+_COLOR_OPTS = (
+    "bg", "fg", "activebackground", "activeforeground", "disabledforeground",
+    "selectcolor", "selectbackground", "selectforeground", "highlightbackground",
+    "highlightcolor", "insertbackground", "buttonbackground", "disabledbackground",
+)
+
+
+def _set_token_globals(theme):
+    g = globals()
+    for name, key in _TOKEN_KEYS.items():
+        g[name] = theme[key]
+    g["_THEME"] = theme
+    g["BTN_PRIMARY_HOVER"] = _tokens.blend(theme["accent"], "#000000", 0.16)
+    g["BTN_DANGER_HOVER"] = _tokens.blend(theme["danger"], "#000000", 0.16)
+
+
+def _build_color_map(prev, new) -> dict:
+    cmap = {}
+
+    def add(a, b):
+        if not isinstance(a, str) or not isinstance(b, str):
+            return
+        a, b = a.upper(), b.upper()
+        if a != b:
+            cmap[a] = b
+
+    for key, old in prev.c.items():
+        if key in new.c:
+            add(old, new.c[key])
+    # 由 Token 派生的混合色（按钮悬停、设置页禁用文字、开关轨道、卡片闪烁）也一并映射
+    add(_tokens.blend(prev["accent"], "#000000", 0.16),
+        _tokens.blend(new["accent"], "#000000", 0.16))
+    add(_tokens.blend(prev["danger"], "#000000", 0.16),
+        _tokens.blend(new["danger"], "#000000", 0.16))
+    for ratio in (0.36, 0.58):
+        add(_tokens.blend(prev["bg_panel"], prev["text_secondary"], ratio),
+            _tokens.blend(new["bg_panel"], new["text_secondary"], ratio))
+    add("#d4a017" if prev.mode == "dark" else "#FBE3B6",
+        "#d4a017" if new.mode == "dark" else "#FBE3B6")
+    return cmap
+
+
+def _patch_modules(cmap: dict, theme):
+    """把其他模块里按值保存的主题色常量同步成新主题，保证之后新建的窗口也是新配色。"""
+    import sys
+    skip = {id(sys.modules.get(__name__)), id(sys.modules.get("view.ui_tokens"))}
+    for mod in list(sys.modules.values()):
+        if mod is None or id(mod) in skip:
+            continue
+        try:
+            d = vars(mod)
+        except Exception:
+            continue
+        for key, val in list(d.items()):
+            if not isinstance(val, str):
+                continue
+            nv = cmap.get(val.upper())
+            if nv:
+                try:
+                    setattr(mod, key, nv)
+                except Exception:
+                    pass
+    charts = sys.modules.get("view.charts")
+    if charts is not None:
+        try:
+            charts.PALETTE = (charts._PALETTE_DARK if theme.mode == "dark"
+                              else charts._PALETTE_LIGHT)
+        except Exception:
+            pass
+
+
+def _map_color(value, cmap):
+    if not isinstance(value, str) or not value.startswith("#"):
+        return None
+    return cmap.get(value.upper())
+
+
+def _recolor_ttk_widget(w, cmap):
+    try:
+        style = ttk.Style(w)
+        cls_name = w.winfo_class()
+        st = str(w.cget("style") or cls_name)
+    except Exception:
+        return
+    names = [st]
+    if cls_name in ("Treeview", "Heading"):
+        names.append(st + ".Heading")
+    seen = set()
+    opts = ("background", "foreground", "fieldbackground", "bordercolor",
+            "lightcolor", "darkcolor", "arrowcolor", "troughcolor")
+    for name in names:
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        for opt in opts:
+            try:
+                cur = style.lookup(name, opt)
+            except Exception:
+                continue
+            nv = _map_color(cur, cmap)
+            if nv:
+                try:
+                    style.configure(name, **{opt: nv})
+                except Exception:
+                    pass
+        try:
+            mp = style.map(name) or {}
+        except Exception:
+            mp = {}
+        for opt, states in mp.items():
+            if opt not in opts:
+                continue
+            new_states = []
+            changed = False
+            for st_name, val in states:
+                if isinstance(val, (list, tuple)):
+                    vals = list(val)
+                    any_m = False
+                    for i, v in enumerate(vals):
+                        nv = _map_color(v, cmap) if isinstance(v, str) else None
+                        if nv:
+                            vals[i] = nv
+                            any_m = True
+                    if any_m:
+                        changed = True
+                    new_states.append((st_name, tuple(vals)))
+                else:
+                    nv = _map_color(val, cmap) if isinstance(val, str) else None
+                    if nv:
+                        changed = True
+                        new_states.append((st_name, nv))
+                    else:
+                        new_states.append((st_name, val))
+            if changed:
+                try:
+                    style.map(name, **{opt: new_states})
+                except Exception:
+                    pass
+
+
+def _recolor_tree(w, cmap):
+    try:
+        if not w.winfo_exists():
+            return
+    except Exception:
+        return
+    if isinstance(w, ttk.Widget):
+        _recolor_ttk_widget(w, cmap)
+    else:
+        for opt in _COLOR_OPTS:
+            try:
+                cur = w.cget(opt)
+            except Exception:
+                continue
+            nv = _map_color(cur, cmap)
+            if nv:
+                try:
+                    w.configure(**{opt: nv})
+                except Exception:
+                    try:
+                        tk.Widget.configure(w, **{opt: nv})
+                    except Exception:
+                        pass
+    if isinstance(w, tk.Canvas):
+        try:
+            for item in w.find_all():
+                for opt in ("fill", "outline"):
+                    try:
+                        cur = w.itemcget(item, opt)
+                    except Exception:
+                        continue
+                    nv = _map_color(cur, cmap)
+                    if nv:
+                        try:
+                            w.itemconfig(item, **{opt: nv})
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+    if hasattr(w, "_parent_bg"):
+        nv = _map_color(getattr(w, "_parent_bg", None), cmap)
+        if nv:
+            try:
+                w._parent_bg = nv
+            except Exception:
+                pass
+    opt_dict = getattr(w, "_opt", None)
+    if isinstance(opt_dict, dict):
+        for key in ("bg", "fg", "activebackground", "activeforeground",
+                    "disabledforeground"):
+            nv = _map_color(opt_dict.get(key), cmap)
+            if nv:
+                opt_dict[key] = nv
+    cname = type(w).__name__
+    try:
+        if cname == "RoundedButton":
+            # 圆角按钮 Canvas 的底色应等于父容器底色（cget("bg") 返回的是按钮填充色）
+            try:
+                pbg = w.master.cget("bg")
+            except Exception:
+                pbg = _tokens.get_theme()["bg_window"]
+            try:
+                tk.Widget.configure(w, bg=pbg)
+            except Exception:
+                pass
+            w._draw()
+        elif cname in ("ChoiceChip", "ToggleSwitch"):
+            w._draw()
+        elif cname == "RoundedFrame":
+            w._draw_bg()
+    except Exception:
+        pass
+    try:
+        children = w.winfo_children()
+    except Exception:
+        children = []
+    for child in children:
+        _recolor_tree(child, cmap)
+
+
+def apply_theme(theme=None):
+    """切换整个应用的主题（浅色 / 深色）。
+
+    1. 更新 ui_theme 的配色常量；
+    2. 同步已导入模块中的主题色常量（新建窗口直接使用新配色）；
+    3. 重建 ttk 主题与圆角 Tab；
+    4. 遍历所有已打开的 Tk 窗口，把控件与 Canvas 颜色映射成新主题色。
+    """
+    new = theme or _tokens.get_theme()
+    prev = _THEME
+    if prev.c == new.c:
+        _set_token_globals(new)
+        return new
+    cmap = _build_color_map(prev, new)
+    _set_token_globals(new)
+    _patch_modules(cmap, new)
+    roots = []
+    try:
+        r = tk._default_root
+        if r is not None and r.winfo_exists():
+            roots.append(r)
+    except Exception:
+        pass
+    for r in roots:
+        try:
+            _apply_ttk_theme(r)
+        except Exception as exc:
+            print(f"[主题] ttk 样式刷新失败：{exc}")
+    for r in roots:
+        try:
+            _recolor_tree(r, cmap)
+        except Exception as exc:
+            print(f"[主题] 控件配色刷新失败：{exc}")
+    return new

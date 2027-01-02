@@ -58,9 +58,8 @@ class ScoreReportsMixin:
         txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         txt.insert(tk.END, content)
         txt.config(state=tk.DISABLED)
-        # 按 DPI 放大并居中，和其余弹窗保持一致
-        k = dpi_scale(self.win)
-        center_window(win, self.win, int(720 * k), int(480 * k))
+        # 按 DPI 放大并居中，和其余弹窗保持一致（center_window 内统一按 DPI 缩放）
+        center_window(win, self.win, 720, 480)
         return win, txt
 
     def _chart_window(self, title, width=780, height=500, draw=None):
@@ -97,9 +96,8 @@ class ScoreReportsMixin:
                      lambda e, w=win: self._charts.__setitem__(
                          slice(None), [c for c in self._charts if c[0] is not w]))
         # 图表内容已绘制，等布局完成后再按 DPI 缩放并居中
-        k = dpi_scale(self.win)
         win.after_idle(
-            lambda: center_window(win, self.win, int(width * k), int(height * k))
+            lambda: center_window(win, self.win, width, height)
             if win.winfo_exists() else None)
         return body
 

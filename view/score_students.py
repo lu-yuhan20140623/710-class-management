@@ -6,7 +6,7 @@ from store.score_data import (
     CLASS_FILE, FONT, GROUP_FILE, LOG_DIR, OP_LOG, STUDENT_FILE,
     WEEKLY_ARCHIVE, _save_json,
 )
-from view.ui_theme import BG_CELL, BG_MAIN, FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_TEXT, FG_WARN, center_window
+from view.ui_theme import BG_CELL, BG_MAIN, FG_ACCENT, FG_DANGER, FG_DIM, FG_OK, FG_TEXT, FG_WARN, center_window, dpi_scale
 from core.touch_keyboard import bind_touch_keyboard
 
 
@@ -76,9 +76,10 @@ class ScoreStudentsMixin:
         def place():
             if not win.winfo_exists():
                 return
+            k = dpi_scale(win)
             center_window(win, self.win, w, h)
             try:
-                win.minsize(int(w * 0.72), int(h * 0.66))
+                win.minsize(int(w * k * 0.72), int(h * k * 0.66))
             except tk.TclError:
                 pass
         # 内容由调用方添加，等布局完成后再按实际需要居中
@@ -91,7 +92,8 @@ class ScoreStudentsMixin:
 
     def _hint(self, parent, text):
         return tk.Label(parent, text=text, font=(FONT, 9), bg=BG_MAIN,
-                        fg=FG_DIM, justify=tk.LEFT, wraplength=380)
+                        fg=FG_DIM, justify=tk.LEFT,
+                        wraplength=int(380 * dpi_scale(self.win)))
 
     def _add_student(self):
         if not self._can_write():

@@ -22,7 +22,7 @@ from view.ui_theme import (
     BG_MAIN, BG_PANEL, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_ACTIVE,
     BTN_PRIMARY_HOVER,
     FG_TEXT, FG_DIM, FG_ACCENT, FG_WARN, FG_DANGER, FG_OK, FG_ON_PRIMARY,
-    center_window, fit_geometry,
+    center_window, dpi_scale, fit_geometry,
 )
 
 APP_DIR = paths.app_root()
@@ -351,7 +351,8 @@ def _build_report(parent, title: str, subtitle: str, items: list,
         empty_text = ("本周暂无卫生扣分记录，继续保持！" if kind == "hygiene"
                       else "本周暂无积分记录，快去给小组加分吧！")
         tk.Label(inner, text=empty_text, font=(FONT, row_size), bg=REPORT_BG,
-                 fg=FG_DIM, wraplength=560, justify=tk.CENTER).pack(pady=60)
+                 fg=FG_DIM, wraplength=int(560 * dpi_scale(win)),
+                 justify=tk.CENTER).pack(pady=60)
 
     multi_class = len({item[0] for item in items}) > 1
     for cls, gname, total, count in items:
@@ -666,22 +667,53 @@ class HygieneWindow:
             self._row_widgets.append(empty)
             return
 
+        try:
+            from core import prefs
+            wrap_mode = prefs.long_text_mode() == "wrap"
+        except Exception:
+            wrap_mode = False
         for gname, total, count in totals:
             row = tk.Frame(self.inner, bg=BG_CELL, cursor="hand2")
             row.pack(fill=tk.X, padx=10, pady=4)
-            # 用 grid + 权重：组名再长也只占自己的列，不会把右侧分数挤出窗口
-            row.grid_columnconfigure(0, weight=1)
-            name_label = tk.Label(row, text=gname, font=(FONT, 12), bg=BG_CELL,
-                                  fg=FG_TEXT, anchor="w", cursor="hand2")
-            name_label.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=10)
-            count_label = tk.Label(row, text=f"{count} 条 · 点击查看组员",
-                                   font=(FONT, 9), bg=BG_CELL, fg=FG_DIM,
-                                   cursor="hand2")
-            count_label.grid(row=0, column=1, sticky="w", pady=10)
             score_label = tk.Label(row, text=f"-{total} 分" if total else "0 分",
                                    font=(FONT, 12, "bold"), bg=BG_CELL,
                                    fg=FG_DANGER if total else FG_DIM, cursor="hand2")
-            score_label.grid(row=0, column=2, sticky="e", padx=14, pady=10)
+            if wrap_mode:
+                # 文字换行 + 自适应高度：名字列按可用宽度折行，行高随之增高
+                row.grid_columnconfigure(0, weight=1)
+                name_label = tk.Label(row, text=gname, font=(FONT, 12), bg=BG_CELL,
+                                      fg=FG_TEXT, anchor="w", justify=tk.LEFT,
+                                      cursor="hand2")
+                name_label.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=(10, 2))
+                count_label = tk.Label(row, text=f"{count} 条 · 点击查看组员",
+                                       font=(FONT, 9), bg=BG_CELL, fg=FG_DIM,
+                                       anchor="w", cursor="hand2")
+                count_label.grid(row=1, column=0, sticky="w", padx=(14, 8), pady=(0, 10))
+                score_label.grid(row=0, column=1, rowspan=2, sticky="e", padx=14, pady=10)
+
+                def _wrap_name(_event=None, lbl=name_label, sc=score_label, rw=row):
+                    try:
+                        avail = rw.winfo_width() - sc.winfo_reqwidth() - 44
+                        cur = int(float(lbl.cget("wraplength") or 0))
+                    except (tk.TclError, ValueError):
+                        return
+                    want = max(80, avail)
+                    if abs(cur - want) > 1:
+                        lbl.configure(wraplength=want)
+
+                row.bind("<Configure>", _wrap_name)
+                _wrap_name()
+            else:
+                # 自适应 UI 宽度（默认）：组名再长也只占自己的列，不会把右侧分数挤出窗口
+                row.grid_columnconfigure(0, weight=1)
+                name_label = tk.Label(row, text=gname, font=(FONT, 12), bg=BG_CELL,
+                                      fg=FG_TEXT, anchor="w", cursor="hand2")
+                name_label.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=10)
+                count_label = tk.Label(row, text=f"{count} 条 · 点击查看组员",
+                                       font=(FONT, 9), bg=BG_CELL, fg=FG_DIM,
+                                       cursor="hand2")
+                count_label.grid(row=0, column=1, sticky="w", pady=10)
+                score_label.grid(row=0, column=2, sticky="e", padx=14, pady=10)
             for widget in (row, name_label, count_label, score_label):
                 widget.bind("<Button-1>",
                             lambda e, g=gname: self._open_member_detail(g))

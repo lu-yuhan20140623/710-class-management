@@ -7,8 +7,10 @@ from tkinter import messagebox, simpledialog, ttk
 from plug import plugin_api as plug
 from store import score_records as store
 from store.score_data import CHECK_BG, FONT, add_custom_reason, custom_reasons, reason_categories
+from view.ui_round import ChoiceChip
 from view.ui_theme import (BG_CELL, BG_MAIN, BG_PANEL, FG_ACCENT, FG_DANGER, FG_DIM,
-                      FG_OK, FG_ON_PRIMARY, FG_TEXT, center_window, fit_tree_columns)
+                      FG_OK, FG_ON_PRIMARY, FG_TEXT, center_window, dpi_scale,
+                      fit_tree_columns)
 
 
 class ScoreScoringMixin:
@@ -77,17 +79,15 @@ class ScoreScoringMixin:
             tk.Label(scope_row, text="记录到", font=(FONT, 10), bg=BG_MAIN,
                      fg=FG_DIM).pack(side=tk.LEFT, padx=(0, 8))
             for value, label in (("person", "个人"), ("group", "小组（小组专项分）")):
-                tk.Radiobutton(scope_row, text=label, value=value, variable=scope,
-                               font=(FONT, 10), bg=BG_MAIN, fg=FG_TEXT,
-                               selectcolor=BG_CELL, activebackground=BG_MAIN,
-                               activeforeground=FG_ACCENT, bd=0,
-                               highlightthickness=0,
-                               command=lambda: rebuild()).pack(side=tk.LEFT, padx=4)
+                ChoiceChip(scope_row, text=label, variable=scope, value=value,
+                           command=lambda: rebuild(),
+                           font=(FONT, 10), bg=BG_MAIN, padx=12, pady=5)\
+                    .pack(side=tk.LEFT, padx=4)
 
             pick_body = tk.Frame(win, bg=BG_PANEL,
                                  highlightbackground=BG_CELL, highlightthickness=1)
             pick_body.pack(fill=tk.BOTH, expand=True, padx=22, pady=(8, 6))
-            cv = tk.Canvas(pick_body, bg=BG_PANEL, height=240,
+            cv = tk.Canvas(pick_body, bg=BG_PANEL, height=int(240 * dpi_scale(win)),
                            highlightthickness=0, bd=0)
             sb = ttk.Scrollbar(pick_body, orient="vertical", command=cv.yview)
             cv.configure(yscrollcommand=sb.set)
@@ -183,7 +183,8 @@ class ScoreScoringMixin:
         score_entry.grid(row=2, column=1, sticky="w", pady=5)
 
         tip_label = tk.Label(bottom, text="", font=(FONT, 8), bg=BG_MAIN,
-                             fg=FG_DIM, wraplength=480, justify=tk.CENTER)
+                             fg=FG_DIM, wraplength=int(480 * dpi_scale(win)),
+                             justify=tk.CENTER)
         tip_label.pack()
 
         def refresh_tip():
@@ -269,8 +270,7 @@ class ScoreScoringMixin:
         win.bind("<Return>", lambda e: submit())
         # 按实际内容撑高：名单区随窗口一起放大，高 DPI 下按钮也不会被挤出窗口
         win.update_idletasks()
-        center_window(win, self.win, 620,
-                      max(600, min(820, win.winfo_reqheight())))
+        center_window(win, self.win, 620, 600)
 
     def _revoke_record(self):
         if not self._can_write():

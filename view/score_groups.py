@@ -3,7 +3,8 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from store import score_records as store
-from store.score_data import CARD_SELECT, FONT
+from store.score_data import FONT
+from view.ui_round import ChoiceChip
 from view.ui_theme import (BG_CELL, BG_IN_CLASS, BG_MAIN, BG_PANEL, FG_ACCENT, FG_DIM,
                       FG_OK, FG_ON_PRIMARY, FG_TEXT, dpi_scale, fit_tree_columns)
 
@@ -29,11 +30,9 @@ class ScoreGroupsMixin:
             count = len(group.get("members", []))
             var = tk.BooleanVar(value=(gname in prefer) if prefer else True)
             vars_[gname] = var
-            tk.Checkbutton(body, text=f"{gname}（{count}人）", variable=var,
-                           font=(FONT, 10), bg=BG_PANEL, fg=FG_TEXT,
-                           selectcolor=BG_CELL, activebackground=BG_PANEL,
-                           activeforeground=FG_ACCENT, anchor="w",
-                           padx=8, pady=4).pack(fill=tk.X, padx=6, pady=1)
+            ChoiceChip(body, text=f"{gname}（{count}人）", variable=var, value=True,
+                       toggle=True, anchor="w", font=(FONT, 10), bg=BG_PANEL,
+                       padx=10, pady=5).pack(fill=tk.X, padx=6, pady=2)
         result = {}
 
         def set_all(value):
@@ -176,8 +175,8 @@ class ScoreGroupsMixin:
         list_frame = tk.Frame(win, bg=BG_MAIN)
         list_frame.pack(fill=tk.BOTH, expand=True, padx=18)
         lb = tk.Listbox(list_frame, selectmode=tk.EXTENDED, font=(FONT, 10),
-                        bg=BG_CELL, fg=FG_TEXT, selectbackground=CARD_SELECT,
-                        selectforeground=FG_TEXT, activestyle="none",
+                        bg=BG_CELL, fg=FG_TEXT, selectbackground=BG_IN_CLASS,
+                        selectforeground=FG_ON_PRIMARY, activestyle="none",
                         relief=tk.FLAT, highlightthickness=0, exportselection=False)
         sb = ttk.Scrollbar(list_frame, orient="vertical", command=lb.yview)
         lb.configure(yscrollcommand=sb.set)

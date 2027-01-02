@@ -9,6 +9,7 @@ from core import auth
 from core import autostart
 from store import schedule_core as sch
 from core.touch_keyboard import bind_touch_keyboard
+from view.ui_round import ChoiceChip
 from view.ui_theme import (
     BG_CELL, BG_CELL_ALT, BG_COUNTING, BG_DANGER, BG_IN_CLASS, BG_MAIN,
     BG_PANEL, BG_PREBELL, BG_ACTIVE, BTN_PRIMARY_HOVER, BTN_DANGER_HOVER,
@@ -108,7 +109,8 @@ class TimeDebugDialog:
                   cursor="hand2").pack(fill=tk.X)
 
         self.status_label = tk.Label(self.win, text="", font=("Microsoft YaHei UI", 9),
-                                      bg=BG_MAIN, fg=FG_DANGER, wraplength=420, justify=tk.LEFT)
+                                      bg=BG_MAIN, fg=FG_DANGER,
+                                      wraplength=int(420 * dpi_scale(self.win)), justify=tk.LEFT)
         self.status_label.pack(fill=tk.X, padx=18, pady=6)
 
         row = tk.Frame(self.win, bg=BG_MAIN)
@@ -234,12 +236,119 @@ class TimeDebugDialog:
         self.win.after(500, self._tick)
 
 
+class ToggleSwitch(tk.Canvas):
+    """iOS 风格开关：圆角矩形轨道 + 圆形滑块；左=关，右=开。"""
+
+    def __init__(self, parent, variable, command=None, bg=BG_PANEL, **kw):
+        self._var = variable
+        self._cmd = command
+        self._k = dpi_scale(parent)
+        self._sw = max(34, int(round(46 * self._k)))
+        self._sh = max(20, int(round(26 * self._k)))
+        super().__init__(parent, width=self._sw, height=self._sh, bg=bg,
+                         highlightthickness=0, bd=0, cursor="hand2", **kw)
+        self.bind("<Button-1>", self._on_click)
+        self.bind("<Configure>", lambda e: self._draw())
+        try:
+            self._trace = variable.trace_add("write", lambda *a: self._draw())
+        except Exception:
+            self._trace = None
+        self._draw()
+
+    def _on_click(self, _event=None):
+        try:
+            self._var.set(not bool(self._var.get()))
+        except Exception:
+            return
+        if self._cmd:
+            self._cmd()
+
+    def _draw(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        from view import ui_tokens as T
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 4 or h <= 4:
+            w, h = self._sw, self._sh
+        k = self._k
+        on = bool(self._var.get())
+        track = BG_IN_CLASS if on else T.blend(BG_PANEL, FG_DIM, 0.36)
+        pad = max(2, int(round(2.0 * k)))
+        # 圆弧胶囊轨道 + 圆形滑块；用 PIL 超采样抗锯齿绘制，避免 Canvas 矢量边缘锯齿
+        try:
+            from PIL import Image, ImageDraw, ImageFilter, ImageTk
+        except Exception:
+            self._draw_vector(w, h, on, track, pad)
+            return
+        ss = 4
+        W, H = w * ss, h * ss
+        bg = self.cget("bg")
+        img = Image.new("RGB", (W, H), T.hex_to_rgb(bg))
+        dr = ImageDraw.Draw(img)
+        r = (h - 2) / 2.0
+        dr.rounded_rectangle([ss, ss, W - 1 - ss, H - 1 - ss],
+                             radius=r * ss, fill=track)
+        kr = max(4.0, (h - 2) / 2.0 - pad)
+        cx = (w - 1 - pad - kr) if on else (1 + pad + kr)
+        cy = h / 2.0
+        # 滑块下方柔和投影
+        off_y = max(0.8, k * 0.6)
+        shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(shadow)
+        sd.ellipse([(cx - kr) * ss, (cy - kr + off_y) * ss,
+                    (cx + kr) * ss, (cy + kr + off_y) * ss],
+                   fill=(0, 0, 0, 64))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(
+            radius=max(1.0, k * ss * 0.7)))
+        img = Image.alpha_composite(img.convert("RGBA"), shadow).convert("RGB")
+        dr = ImageDraw.Draw(img)
+        dr.ellipse([(cx - kr) * ss, (cy - kr) * ss,
+                    (cx + kr) * ss, (cy + kr) * ss], fill="#FFFFFF")
+        img = img.resize((w, h), Image.LANCZOS)
+        photo = ImageTk.PhotoImage(img, master=self)
+        self._photo = photo
+        self.delete("all")
+        self.create_image(0, 0, image=photo, anchor="nw")
+
+    def _draw_vector(self, w, h, on, track, pad):
+        """PIL 不可用时的回退：Canvas 矢量绘制。"""
+        from view import ui_tokens as T
+        self.delete("all")
+        r = (h - 2) / 2
+        cy = h / 2
+        cx_l = 1 + r
+        cx_r = w - 1 - r
+        pts = []
+        steps = 20
+        import math
+        for i in range(steps + 1):
+            a = math.pi / 2 + math.pi * i / steps
+            pts.extend((cx_l + r * math.cos(a), cy + r * math.sin(a)))
+        for i in range(steps + 1):
+            a = -math.pi / 2 + math.pi * i / steps
+            pts.extend((cx_r + r * math.cos(a), cy + r * math.sin(a)))
+        self.create_polygon(pts, fill=track, outline="")
+        kr = max(4.0, (h - 2) / 2 - pad)
+        cx = (w - 1 - pad - kr) if on else (1 + pad + kr)
+        shadow = T.blend(track, "#000000", 0.16)
+        self.create_oval(cx - kr, cy - kr + max(1, self._k * 0.4),
+                         cx + kr, cy + kr + max(1, self._k * 0.4),
+                         fill=shadow, outline="")
+        self.create_oval(cx - kr, cy - kr, cx + kr, cy + kr,
+                         fill="#FFFFFF", outline="")
+
+
 class SettingsDialog:
     """设置对话框：开机自启 + 禁用时间段管理。"""
 
     class _NullUI:
         """当 ScheduleUI 不存在时的空对象 fallback。"""
         def refresh_grid(self): pass
+        def refresh_personalization(self): pass
+        def apply_theme(self, theme=None): pass
         def _set_status(self, msg): pass
         def _refresh_autostart_status(self): pass
 
@@ -257,6 +366,7 @@ class SettingsDialog:
         notebook = ttk.Notebook(self.win)
         notebook.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
 
+        self._tab_personalization(notebook)
         self._tab_autostart(notebook)
         self._tab_disabled(notebook)
         self._tab_override(notebook)
@@ -264,8 +374,341 @@ class SettingsDialog:
         self._tab_cloud(notebook)
         self._tab_binding(notebook)
 
-        # 选项卡内容建完后再居中并按内容自适应尺寸
-        center_window(self.win, root, 580, 640)
+        # 选项卡内容建完后再居中并按内容自适应尺寸（按 DPI 放大，且保证全部 Tab 文字完整居中）
+        try:
+            k_ui = dpi_scale(self.win)
+            import tkinter.font as tkfont
+            tab_font = tkfont.Font(root=self.win, font=("Microsoft YaHei UI", 10))
+            tabs_w = 0
+            for idx in range(notebook.index("end")):
+                txt = str(notebook.tab(idx, "text") or "")
+                tabs_w += tab_font.measure(txt) + 2 * 14 + 12
+            win_w = max(int(620 * k_ui), int(tabs_w + 48))
+            win_h = int(700 * k_ui)
+            center_window(self.win, root, win_w, win_h, scale=False)
+        except Exception:
+            center_window(self.win, root, 620, 700)
+
+    # ---- Tab: 个性化 ----
+    def _tab_personalization(self, nb):
+        from core import prefs
+        from view import ui_tokens as T
+
+        tab = tk.Frame(nb, bg=BG_PANEL)
+        nb.add(tab, text="个性化")
+
+        data = prefs.load()
+        try:
+            T.sync_dpi(self.win)
+        except Exception:
+            pass
+        theme_pref = data["theme"]
+        sched_pref = data["schedule"]
+        text_pref = data["long_text"]
+
+        follow_var = tk.BooleanVar(value=bool(theme_pref["follow_system"]))
+        mode_var = tk.StringVar(value=theme_pref["mode"])
+        auto_var = tk.BooleanVar(value=bool(sched_pref["auto_fit"]))
+        cell_w_var = tk.StringVar(value=str(sched_pref["cell_w"]))
+        cell_h_var = tk.StringVar(value=str(sched_pref["cell_h"]))
+        nav_var = tk.StringVar(value=sched_pref["nav"])
+        long_var = tk.StringVar(value=text_pref["mode"])
+
+        def section(parent, text):
+            return tk.Label(parent, text=text, font=("Microsoft YaHei UI", 11, "bold"),
+                            bg=BG_PANEL, fg=FG_ACCENT, anchor="w")
+
+        def option_label(parent, text):
+            return tk.Label(parent, text=text, font=("Microsoft YaHei UI", 9),
+                            bg=BG_PANEL, fg=FG_DIM, anchor="w")
+
+        def field_label(parent, text):
+            return tk.Label(parent, text=text, font=("Microsoft YaHei UI", 10),
+                            bg=BG_PANEL, fg=FG_TEXT, anchor="w")
+
+        disabled_fg = T.blend(BG_PANEL, FG_DIM, 0.58)
+
+        def radio(parent, text, variable, value, **kw):
+            kw.pop("command", None)
+            return ChoiceChip(parent, text=text, variable=variable, value=value,
+                              command=lambda: on_change(),
+                              font=("Microsoft YaHei UI", 10), bg=BG_PANEL,
+                              padx=12, pady=6, **kw)
+
+        def switch_row(parent, text, variable):
+            row = tk.Frame(parent, bg=BG_PANEL)
+            tk.Label(row, text=text, font=("Microsoft YaHei UI", 10),
+                     bg=BG_PANEL, fg=FG_TEXT, anchor="w").pack(side=tk.LEFT)
+            ToggleSwitch(row, variable, command=lambda: on_change(),
+                         bg=BG_PANEL).pack(side=tk.RIGHT)
+            return row
+
+        # ===== 主题 =====
+        section(tab, "主题").pack(anchor=tk.W, padx=16, pady=(14, 4))
+        follow_row = switch_row(tab, "跟随系统（默认开启）", follow_var)
+        follow_row.pack(fill=tk.X, padx=20)
+        mode_row = tk.Frame(tab, bg=BG_PANEL)
+        mode_row.pack(fill=tk.X, padx=36, pady=(4, 0))
+        rb_light = radio(mode_row, "浅色", mode_var, "light", command=lambda: on_change())
+        rb_light.pack(side=tk.LEFT, padx=(0, 10))
+        rb_dark = radio(mode_row, "深色", mode_var, "dark", command=lambda: on_change())
+        rb_dark.pack(side=tk.LEFT)
+        mode_hint = option_label(tab, "关闭「跟随系统」后可选择「浅色」或「深色」")
+        mode_hint.pack(anchor=tk.W, padx=20, pady=(2, 0))
+
+        # ===== 主页面课程显示 =====
+        section(tab, "主页面课程显示").pack(anchor=tk.W, padx=16, pady=(12, 4))
+        auto_row = switch_row(tab, "自动适应（默认开启，随窗口自适应铺满）", auto_var)
+        auto_row.pack(fill=tk.X, padx=20)
+        sched_hint = option_label(tab, "关闭「自动适应」后可设置单个科目大小与翻页 / 滑动")
+        sched_hint.pack(anchor=tk.W, padx=20, pady=(2, 0))
+
+        fixed_row = tk.Frame(tab, bg=BG_PANEL)
+        fixed_row.pack(fill=tk.X, padx=36, pady=(6, 0))
+        fixed_lbl = field_label(fixed_row, "单个科目显示大小")
+        fixed_lbl.pack(side=tk.LEFT)
+        spin_w = tk.Spinbox(fixed_row, from_=prefs.CELL_W_RANGE[0],
+                            to=prefs.CELL_W_RANGE[1], increment=8, width=5,
+                            textvariable=cell_w_var, font=("Consolas", 10),
+                            bg=BG_CELL, fg=FG_TEXT, buttonbackground=BG_CELL,
+                            disabledbackground=BG_PANEL, disabledforeground=disabled_fg,
+                            relief=tk.FLAT,
+                            insertbackground=FG_TEXT, justify=tk.CENTER,
+                            command=lambda: on_change())
+        spin_w.pack(side=tk.LEFT, padx=(8, 2))
+        w_unit_lbl = field_label(fixed_row, "px  ×")
+        w_unit_lbl.pack(side=tk.LEFT)
+        spin_h = tk.Spinbox(fixed_row, from_=prefs.CELL_H_RANGE[0],
+                            to=prefs.CELL_H_RANGE[1], increment=4, width=5,
+                            textvariable=cell_h_var, font=("Consolas", 10),
+                            bg=BG_CELL, fg=FG_TEXT, buttonbackground=BG_CELL,
+                            disabledbackground=BG_PANEL, disabledforeground=disabled_fg,
+                            relief=tk.FLAT,
+                            insertbackground=FG_TEXT, justify=tk.CENTER,
+                            command=lambda: on_change())
+        spin_h.pack(side=tk.LEFT, padx=(4, 2))
+        h_unit_lbl = field_label(fixed_row, "px")
+        h_unit_lbl.pack(side=tk.LEFT)
+
+        nav_row = tk.Frame(tab, bg=BG_PANEL)
+        nav_row.pack(fill=tk.X, padx=36, pady=(6, 0))
+        nav_lbl = field_label(nav_row, "超出显示区域时")
+        nav_lbl.pack(side=tk.LEFT)
+        rb_paging = radio(nav_row, "翻页", nav_var, "paging", command=lambda: on_change())
+        rb_paging.pack(side=tk.LEFT, padx=(10, 8))
+        rb_slide = radio(nav_row, "滑动", nav_var, "slide", command=lambda: on_change())
+        rb_slide.pack(side=tk.LEFT)
+
+        for ent in (spin_w, spin_h):
+            ent.bind("<FocusOut>", lambda e: on_change())
+            ent.bind("<Return>", lambda e: on_change())
+
+        # ===== 预览 =====
+        pv_head = tk.Frame(tab, bg=BG_PANEL)
+        pv_head.pack(fill=tk.X, padx=16, pady=(12, 2))
+        tk.Label(pv_head, text="预览", font=("Microsoft YaHei UI", 10, "bold"),
+                 bg=BG_PANEL, fg=FG_TEXT).pack(side=tk.LEFT)
+        tk.Label(pv_head, text="（主页面课程显示与主题的实时效果）",
+                 font=("Microsoft YaHei UI", 8), bg=BG_PANEL, fg=FG_DIM).pack(
+            side=tk.LEFT, padx=(6, 0))
+        k_win = dpi_scale(self.win)
+        pv = tk.Canvas(tab, height=T.s(232, k_win), bg=BG_MAIN,
+                       highlightthickness=1, highlightbackground=BG_CELL, bd=0)
+        pv.pack(fill=tk.X, padx=16, pady=(0, 4))
+        self._pv_canvas = pv
+        self._pv_state = {}
+        self._pv_key = None
+        pv.bind("<Configure>", lambda e: refresh_preview())
+        pv.bind("<Button-1>", self._on_preview_click)
+        pv.bind("<MouseWheel>", self._on_preview_wheel)
+        pv.bind("<Shift-MouseWheel>", self._on_preview_wheel)
+
+        # ===== 积分及卫生界面 =====
+        section(tab, "积分及卫生界面长文本").pack(anchor=tk.W, padx=16, pady=(12, 4))
+        text_row = tk.Frame(tab, bg=BG_PANEL)
+        text_row.pack(fill=tk.X, padx=36)
+        radio(text_row, "自适应 UI 宽度（默认）", long_var, "width",
+              command=lambda: on_change()).pack(side=tk.LEFT, padx=(0, 10))
+        radio(text_row, "文字换行 + 自适应 UI 高度", long_var, "wrap",
+              command=lambda: on_change()).pack(side=tk.LEFT)
+
+        foot = tk.Frame(tab, bg=BG_PANEL)
+        foot.pack(fill=tk.X, padx=16, pady=(12, 10))
+        tk.Label(foot, text="修改即时保存，所有界面立即生效。",
+                 font=("Microsoft YaHei UI", 8), bg=BG_PANEL, fg=FG_DIM).pack(side=tk.LEFT)
+        tk.Button(foot, text="恢复默认", command=lambda: reset_defaults(),
+                  bg=BG_CELL, fg=FG_TEXT, activebackground=BG_CELL_ALT,
+                  relief=tk.FLAT, font=("Microsoft YaHei UI", 9),
+                  padx=10, pady=3, cursor="hand2").pack(side=tk.RIGHT)
+
+        def current_theme():
+            cur = prefs.load()["theme"]
+            if cur.get("follow_system", True):
+                return T.Theme(T.detect_system_theme())
+            return T.Theme("dark" if cur.get("mode") == "dark" else "light")
+
+        def preview_subject(di, pid):
+            try:
+                val = self.backend.get_subject(di, pid)
+                if val:
+                    return val
+            except Exception:
+                pass
+            samples = ["语文", "数学", "英语", "生物", "地理", "历史", "体育", "美术", "音乐"]
+            try:
+                idx = (int(pid) + di * 3) % len(samples)
+            except Exception:
+                idx = di % len(samples)
+            return samples[idx]
+
+        def refresh_preview(*_args):
+            canvas = getattr(self, "_pv_canvas", None)
+            if canvas is None or not canvas.winfo_exists():
+                return
+            canvas.delete("all")
+            theme = current_theme()
+            canvas.configure(bg=theme["bg_window"])
+            w, h = canvas.winfo_width(), canvas.winfo_height()
+            if w < 40 or h < 40:
+                return
+            k = T.dpi_scale(self.win)
+            sched = prefs.schedule()
+            key = (sched.get("auto_fit"), sched.get("nav"),
+                   sched.get("cell_w"), sched.get("cell_h"))
+            if key != self._pv_key:
+                self._pv_key = key
+                self._pv_state = {}
+            pad = T.s(10, k)
+            try:
+                from view.ui_v2 import draw_schedule_grid
+                draw_schedule_grid(canvas, theme, k, pad, pad, w - pad, h - pad,
+                                   preview_subject, None,
+                                   sched_prefs=sched, view_state=self._pv_state)
+            except Exception as exc:
+                canvas.create_text(w / 2, h / 2, text=f"预览绘制失败：{exc}",
+                                   font=("Microsoft YaHei UI", 9),
+                                   fill=theme["text_muted"], anchor="center")
+
+        def sync_states():
+            follow_on = bool(follow_var.get())
+            for rb in (rb_light, rb_dark):
+                rb.set_enabled(not follow_on)
+            mode_hint.config(fg=disabled_fg if follow_on else FG_DIM)
+            auto_on = bool(auto_var.get())
+            st_sched = tk.DISABLED if auto_on else tk.NORMAL
+            for widget in (spin_w, spin_h):
+                widget.config(state=st_sched)
+            for chip_w in (rb_paging, rb_slide):
+                chip_w.set_enabled(not auto_on)
+            fg_sched = disabled_fg if auto_on else FG_TEXT
+            for lbl in (fixed_lbl, nav_lbl, w_unit_lbl, h_unit_lbl):
+                lbl.config(fg=fg_sched)
+            sched_hint.config(fg=disabled_fg if auto_on else FG_DIM)
+
+        def read_cell(var, default):
+            try:
+                return int(round(float(str(var.get()).strip())))
+            except (TypeError, ValueError):
+                return default
+
+        def collect():
+            return {
+                "theme": {"follow_system": bool(follow_var.get()),
+                          "mode": mode_var.get()},
+                "schedule": {
+                    "auto_fit": bool(auto_var.get()),
+                    "cell_w": read_cell(cell_w_var, prefs.DEFAULT["schedule"]["cell_w"]),
+                    "cell_h": read_cell(cell_h_var, prefs.DEFAULT["schedule"]["cell_h"]),
+                    "nav": nav_var.get(),
+                },
+                "long_text": {"mode": long_var.get()},
+            }
+
+        def apply_to_ui():
+            ui = self.ui
+            try:
+                # 先做全应用主题切换（含所有已打开窗口与后续新窗口的配色常量）
+                from view import ui_theme as UT
+                UT.apply_theme(T.get_theme())
+            except Exception as exc:
+                print(f"[设置] 全局主题应用失败：{exc}")
+            try:
+                if hasattr(ui, "refresh_personalization"):
+                    ui.refresh_personalization()
+                elif hasattr(ui, "apply_theme"):
+                    ui.apply_theme(T.get_theme())
+                elif hasattr(ui, "refresh_grid"):
+                    ui.refresh_grid()
+            except Exception as exc:
+                print(f"[设置] 个性化应用失败：{exc}")
+
+        def on_change(*_args):
+            saved = prefs.update(collect())
+            # 输入被规范化（钳制）后回写显示值
+            sched = saved["schedule"]
+            cell_w_var.set(str(sched["cell_w"]))
+            cell_h_var.set(str(sched["cell_h"]))
+            sync_states()
+            apply_to_ui()
+            refresh_preview()
+
+        def reset_defaults():
+            saved = prefs.save(prefs.DEFAULT)
+            follow_var.set(saved["theme"]["follow_system"])
+            mode_var.set(saved["theme"]["mode"])
+            auto_var.set(saved["schedule"]["auto_fit"])
+            cell_w_var.set(str(saved["schedule"]["cell_w"]))
+            cell_h_var.set(str(saved["schedule"]["cell_h"]))
+            nav_var.set(saved["schedule"]["nav"])
+            long_var.set(saved["long_text"]["mode"])
+            sync_states()
+            apply_to_ui()
+            refresh_preview()
+
+        self._personalize_preview = refresh_preview
+        sync_states()
+        self.win.after(30, refresh_preview)
+
+    def _on_preview_click(self, event):
+        canvas = getattr(self, "_pv_canvas", None)
+        if canvas is None or not canvas.winfo_exists():
+            return
+        controls = getattr(canvas, "_schedule_controls", {}) or {}
+        x, y = event.x, event.y
+        for key in ("prev_page", "next_page"):
+            rect = controls.get(key)
+            if rect and rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]:
+                total = int(controls.get("page_total", 1) or 1)
+                page = int(self._pv_state.get("page", 0) or 0)
+                page += -1 if key == "prev_page" else 1
+                self._pv_state["page"] = max(0, min(total - 1, page))
+                getattr(self, "_personalize_preview", lambda: None)()
+                return
+
+    def _on_preview_wheel(self, event):
+        canvas = getattr(self, "_pv_canvas", None)
+        if canvas is None or not canvas.winfo_exists():
+            return
+        scroll = getattr(canvas, "_schedule_scroll", None) or {}
+        if not scroll:
+            return
+        delta = getattr(event, "delta", 0)
+        if not delta:
+            return
+        horizontal = bool(getattr(event, "state", 0) & 0x0001)
+        axis = "h" if horizontal else "v"
+        meta = scroll.get(axis)
+        if not meta:
+            axis = "v" if axis == "h" else "h"
+            meta = scroll.get(axis)
+        if not meta:
+            return
+        key = "x_off" if axis == "h" else "y_off"
+        cur = float(self._pv_state.get(key, 0) or 0)
+        from view import ui_tokens as T
+        self._pv_state[key] = cur - delta / 120.0 * T.s(48, T.dpi_scale(self.win))
+        getattr(self, "_personalize_preview", lambda: None)()
+        return "break"
 
     # ---- Tab: 开机自启 ----
     def _tab_autostart(self, nb):
@@ -280,7 +723,8 @@ class SettingsDialog:
         self.autostart_status.pack(pady=6)
 
         self.autostart_cmd_label = tk.Label(tab, text="", font=("Consolas", 9),
-                                            bg=BG_PANEL, fg=FG_DIM, wraplength=500,
+                                            bg=BG_PANEL, fg=FG_DIM,
+                                            wraplength=int(500 * dpi_scale(self.win)),
                                             justify=tk.LEFT)
         self.autostart_cmd_label.pack(pady=6)
 
@@ -494,7 +938,7 @@ class SettingsDialog:
 
     # ---- Tab: 云同步 ----
     def _tab_cloud(self, nb):
-        from net.cloud_api import config as relay_config, save_config, status as relay_status
+        from net.cloud_relay import config as relay_config, save_config, status as relay_status
 
         tab = tk.Frame(nb, bg=BG_PANEL)
         nb.add(tab, text="云同步")
@@ -674,7 +1118,7 @@ class SettingsDialog:
 
         status_label = tk.Label(tab, text="", font=("Microsoft YaHei UI", 9),
                                 bg=BG_PANEL, fg=FG_DIM, justify=tk.LEFT,
-                                wraplength=500)
+                                wraplength=int(500 * dpi_scale(self.win)))
         status_label.pack(anchor=tk.W, padx=14, pady=(10, 4))
 
         tk.Label(tab, text="已绑定手机", font=("Microsoft YaHei UI", 10, "bold"),
@@ -1094,14 +1538,15 @@ class LanDialog:
         self.start_btn.pack(side=tk.LEFT, padx=4)
 
         self.detail = tk.Label(self.win, text="", font=("Microsoft YaHei UI", 9),
-                               bg=BG_MAIN, fg=FG_DIM, justify=tk.LEFT, wraplength=470)
+                               bg=BG_MAIN, fg=FG_DIM, justify=tk.LEFT,
+                               wraplength=int(470 * dpi_scale(self.win)))
         self.detail.pack(fill=tk.X, padx=24, pady=(10, 4))
 
         tk.Label(self.win,
                  text="提示：首次启动时若 Windows 弹出防火墙提示，请选择“允许访问”。\n"
                       "数据接口只读，但必须先完成配对；校园网内未授权设备一律拒绝。",
                  font=("Microsoft YaHei UI", 9), bg=BG_MAIN, fg=FG_WARN,
-                 justify=tk.LEFT, wraplength=520).pack(fill=tk.X, padx=24, pady=(4, 8))
+                 justify=tk.LEFT, wraplength=int(520 * dpi_scale(self.win))).pack(fill=tk.X, padx=24, pady=(4, 8))
 
         tk.Button(self.win, text="关闭", command=self.win.destroy,
                   bg=BG_CELL, fg=FG_TEXT, activebackground=BG_CELL_ALT,

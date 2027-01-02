@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from store import score_records as store
-from store.score_data import CARD_BG, CARD_FLASH, CARD_SELECT, CARD_W, FONT
+from store.score_data import CARD_BG, CARD_FLASH, CARD_W, FONT
 from view.ui_theme import (
     BG_ACTIVE, BG_CELL, BG_CELL_ALT, BG_IN_CLASS, BG_MAIN, BG_PANEL,
     BTN_PRIMARY_HOVER,
@@ -14,6 +14,9 @@ from view.ui_theme import (
 
 
 SORT_MODES = ("sid_asc", "sid_desc", "score_desc", "score_asc")
+# 选中卡片：主色蓝底 + 白字，与未选中的浅蓝卡片形成清晰对比
+CARD_SELECTED_BG = BG_IN_CLASS
+CARD_SELECTED_FG = FG_ON_PRIMARY
 SORT_LABELS = {
     "sid_asc": "学号 ↑", "sid_desc": "学号 ↓",
     "score_desc": "积分 ↓", "score_asc": "积分 ↑",
@@ -216,7 +219,9 @@ class ScoreCardsMixin:
             # 选中集合里可能残留已删除的学生
             self.selected_ids &= set(self._cards)
             for sid in self.selected_ids:
-                self._cards[sid].config(bg=CARD_SELECT)
+                self._cards[sid].config(bg=CARD_SELECTED_BG, fg=CARD_SELECTED_FG,
+                                        activebackground=BTN_PRIMARY_HOVER,
+                                        activeforeground=CARD_SELECTED_FG)
 
         self._update_count()
         self._schedule_layout()
@@ -276,6 +281,7 @@ class ScoreCardsMixin:
                     continue
                 card.config(text=self._card_text(sid, info, group_map.get(sid)))
         self._update_count()
+        self._schedule_layout()
         self._refresh_charts()
 
     def _open_group_detail(self, gname):
@@ -357,7 +363,11 @@ class ScoreCardsMixin:
         self._layout_job = self.win.after(60, self._apply_layout)
 
     def _ideal_card_width(self) -> int:
-        """按最长文本估算卡片宽度：组名/姓名越长卡片越宽，避免被裁切。"""
+        """按最长文本估算卡片宽度；换行模式用舒适的基础宽度（按 DPI 放大），长文本在卡片内换行并撑高卡片。"""
+        from core import prefs
+        k = dpi_scale(self.win)
+        if prefs.long_text_mode() == "wrap":
+            return max(1, int(round(112 * k)))
         import tkinter.font as tkfont
         try:
             stu = self.all_students.get(self.current_class, {})
@@ -389,16 +399,19 @@ class ScoreCardsMixin:
         self._layout_job = None
         if not self.win.winfo_exists():
             return
-        avail = max(120, self.canvas.winfo_width() - 16)
+        k = dpi_scale(self.win)
+        avail = max(int(round(120 * k)), self.canvas.winfo_width() - 16)
         ideal = max(1, int(self._ideal_card_width()))
         cols = max(1, avail // ideal)
-        cell_w = max(96, avail // cols - 14)
         cards = (self._group_cards if self.view_mode == "group" else self._cards)
-        for idx, card in enumerate(cards.values()):
-            if not card.winfo_exists():
-                continue
+        alive = [c for c in cards.values() if c.winfo_exists()]
+        # 卡片数少于一行的列数时按实际卡片数均分，避免右侧留下空列
+        if alive:
+            cols = max(1, min(cols, len(alive)))
+        cell_w = max(int(round(96 * k)), avail // cols - 14)
+        for idx, card in enumerate(alive):
             # 卡片跟着列宽走，组名过长时自动换行而不是被截断
-            card.configure(wraplength=max(70, cell_w - 20))
+            card.configure(wraplength=max(int(round(70 * k)), cell_w - 20))
             card.grid(row=idx // cols, column=idx % cols, padx=6, pady=6, sticky="nsew")
         # 列数变化时把旧的列权重清掉，否则窗口放大后再缩小会残留空白列
         previous = getattr(self, "_grid_cols", 0)
@@ -471,13 +484,13 @@ class ScoreCardsMixin:
             return
         if sid in self.selected_ids:
             self.selected_ids.discard(sid)
-            self._animate(card, CARD_BG)
+            self._animate(card, CARD_BG, FG_TEXT)
         else:
             self.selected_ids.add(sid)
-            self._animate(card, CARD_SELECT)
+            self._animate(card, CARD_SELECTED_BG, CARD_SELECTED_FG)
         self._update_count()
 
-    def _animate(self, card, end_color):
+    def _animate(self, card, end_color, end_fg=None):
         """颜色过渡动画；控件销毁后回调自动失效，不再抛异常。"""
         if not card.winfo_exists():
             return
@@ -487,6 +500,16 @@ class ScoreCardsMixin:
                 self.win.after_cancel(job)
             except Exception:
                 pass
+        if end_fg is not None:
+            try:
+                if end_fg == CARD_SELECTED_FG:
+                    card.config(fg=end_fg, activebackground=BTN_PRIMARY_HOVER,
+                                activeforeground=end_fg)
+                else:
+                    card.config(fg=end_fg, activebackground=BG_CELL_ALT,
+                                activeforeground=end_fg)
+            except tk.TclError:
+                return
         start = card.cget("bg")
         if start == end_color:
             return
@@ -514,13 +537,16 @@ class ScoreCardsMixin:
     def _select_all(self):
         self.selected_ids = set(self._cards)
         for card in self._cards.values():
-            self._animate(card, CARD_SELECT)
+            self._animate(card, CARD_SELECTED_BG, CARD_SELECTED_FG)
         self._update_count()
 
     def _invert_select(self):
         self.selected_ids = set(self._cards) - self.selected_ids
         for sid, card in self._cards.items():
-            self._animate(card, CARD_SELECT if sid in self.selected_ids else CARD_BG)
+            if sid in self.selected_ids:
+                self._animate(card, CARD_SELECTED_BG, CARD_SELECTED_FG)
+            else:
+                self._animate(card, CARD_BG, FG_TEXT)
         self._update_count()
 
     def _random_call(self):
@@ -540,7 +566,13 @@ class ScoreCardsMixin:
         def paint():
             for s, card in self._cards.items():
                 if card.winfo_exists():
-                    card.config(bg=CARD_SELECT if s in self.selected_ids else CARD_BG)
+                    if s in self.selected_ids:
+                        card.config(bg=CARD_SELECTED_BG, fg=CARD_SELECTED_FG,
+                                    activebackground=BTN_PRIMARY_HOVER,
+                                    activeforeground=CARD_SELECTED_FG)
+                    else:
+                        card.config(bg=CARD_BG, fg=FG_TEXT,
+                                    activebackground=BG_CELL_ALT, activeforeground=FG_TEXT)
 
         def roll(step):
             if seq != self._call_seq or not self.win.winfo_exists():
@@ -549,7 +581,8 @@ class ScoreCardsMixin:
             paint()
             card = self._cards.get(s)
             if card and card.winfo_exists():
-                card.config(bg=CARD_FLASH)
+                card.config(bg=CARD_FLASH, fg=FG_TEXT,
+                            activebackground=CARD_FLASH, activeforeground=FG_TEXT)
             self._set_status(f"🎲 抽取中… {stu[s]['name']}", FG_ACCENT)
             if step >= steps:
                 self.win.after(180, finish)
@@ -584,9 +617,12 @@ class ScoreCardsMixin:
             if not card.winfo_exists():
                 return
             if n <= 0:
-                self._animate(card, CARD_SELECT)
+                self._animate(card, CARD_SELECTED_BG, CARD_SELECTED_FG)
                 return
-            card.config(bg=CARD_FLASH if n % 2 else CARD_BG)
+            if n % 2:
+                card.config(bg=CARD_FLASH, fg=FG_TEXT)
+            else:
+                card.config(bg=CARD_SELECTED_BG, fg=CARD_SELECTED_FG)
             self.win.after(140, lambda: step(n - 1))
 
         step(times)
@@ -652,7 +688,7 @@ class ScoreCardsMixin:
         cv.bind("<Button-1>", close)
         win.protocol("WM_DELETE_WINDOW", close)
         win.after(4500, close)
-        center_window(win, self.win, w, h, auto=False)
+        center_window(win, self.win, w, h, auto=False, scale=False)
         tick()
 
     def _selected_or_warn(self) -> bool:

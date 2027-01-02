@@ -644,6 +644,18 @@ class ScheduleUI:
             print(f"[UI] 悬浮球请求处理失败: {e}")
 
     # ========== 设置 / 禁用段管理 ==========
+    def apply_theme(self, theme=None):
+        """主题切换：同步刷新全应用已打开的界面，并重绘旧版网格。"""
+        try:
+            from view import ui_theme as UT
+            UT.apply_theme(theme)
+        except Exception as exc:
+            print(f"[主题] 全局界面刷新失败：{exc}")
+        self.refresh_grid()
+
+    def refresh_personalization(self):
+        self.apply_theme()
+
     def _open_settings(self):
         SettingsDialog(self.root, self.backend, self)
 

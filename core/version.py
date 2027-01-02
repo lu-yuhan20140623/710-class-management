@@ -12,7 +12,7 @@
 from core import native
 
 _FALLBACK_VERSION = "4.1.0"
-_FALLBACK_RENDER_VERSION = "4.1.0.4"
+_FALLBACK_RENDER_VERSION = "4.1.0.5"
 
 
 def _info() -> dict:

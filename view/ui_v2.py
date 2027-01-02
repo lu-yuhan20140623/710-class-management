@@ -12,11 +12,13 @@ main.py 通过 USE_NEW_UI 开关选择本类；原 ui.py 保持不变，可随�
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
 import tkinter.font as tkfont
 from datetime import datetime
 
 from store import schedule_core as sch
+from core import prefs as prefs_store
 from view import ui_tokens as T
 from view.ui_tokens import (WindowShell, Theme, fnt, s, rounded_rect, drop_shadow,
                        gradient_rect, countdown_bar, pill, detect_system_theme)
@@ -185,14 +187,287 @@ def draw_rank_card(canvas, theme: Theme, k: float, x0, y0, x1, y1,
                            font=score_spec, fill=t["text_primary"], anchor="e")
 
 
+def _draw_sched_cell(canvas, theme: Theme, k: float, cx0, cy0, cx1, cy1,
+                     subject: str, is_hi: bool, base_font: float):
+    """固定尺寸课程格：圆角底色 + 自动缩放文字 + 当前课高亮圆点。"""
+    t = theme
+    bg, fg = t.subject_colors(subject)
+    rounded_rect(canvas, cx0, cy0, cx1, cy1, s(T.RADIUS["cell"], k),
+                 fill=bg, outline=t["accent"] if is_hi else "",
+                 width=max(1, s(1.5, k)) if is_hi else 0)
+    pad_in = s(6, k)
+    inner_w = max(s(10, k), (cx1 - cx0) - 2 * pad_in)
+    if is_hi:
+        inner_w = max(s(10, k), inner_w - s(10, k))
+    inner_h = max(s(10, k), (cy1 - cy0) - 2 * pad_in)
+    if subject:
+        spec = fit_font(subject, inner_w, inner_h, k, base=base_font, minimum=6)
+        canvas.create_text((cx0 + cx1) / 2, (cy0 + cy1) / 2,
+                           text=subject, font=spec, fill=fg,
+                           width=inner_w, justify="center", anchor="center")
+    if is_hi:
+        dr = max(2, s(3, k))
+        r = s(13, k)
+        canvas.create_oval(cx1 - r - dr, cy0 + s(11, k) - dr,
+                           cx1 - r + dr, cy0 + s(11, k) + dr,
+                           fill=t["accent"], outline="")
+
+
+def _draw_schedule_fixed(canvas, theme: Theme, k: float, x0, y0, x1, y1,
+                         subject_of, hi, sched: dict, view_state: dict | None) -> dict:
+    """关闭「自动适应」后的固定尺寸课表：翻页（paging）或滑动（slide）浏览。"""
+    t = theme
+    blocks = list(sch.BLOCKS)
+    canvas._schedule_controls = {}
+    canvas._schedule_scroll = None
+    if not blocks or x1 - x0 < s(80, k) or y1 - y0 < s(40, k):
+        return {}
+    days = sch.WEEKDAY_NAMES[:5]
+    n = len(blocks)
+    gap = s(T.SPACING["cell_gap"], k)
+    c0_w = s(62, k)
+    head_h = s(30, k)
+    cell_w = s(int(sched.get("cell_w", 120)), k)
+    cell_h = s(int(sched.get("cell_h", 64)), k)
+    nav = sched.get("nav", "paging")
+    state = view_state if isinstance(view_state, dict) else {}
+    grid_x0 = x0 + c0_w + gap
+    grid_y0 = y0 + head_h + s(2, k)
+    content_w = 5 * cell_w + 4 * gap
+    content_h = n * cell_h + (n - 1) * gap
+
+    head_spec = fnt("body", k, bold=True,
+                    size=max(9, min(15, round(11 * max(0.75, min(1.3, (cell_w / k) / 110.0))))))
+    time_size = max(6, min(12, round((cell_h / k) * 0.17)))
+    time_spec = fnt("caption", k, size=time_size)
+    two_line = cell_h >= 2 * _tkfont(time_spec).metrics("linespace") + s(6, k)
+    base_font = max(8.0, min(34.0, (cell_h / k) * 0.30))
+
+    def draw_time_col(ri, cy0, cy1, clip_top=None, clip_bottom=None):
+        block = blocks[ri]
+        start_txt = f"{block['start']:%H:%M}"
+        end_txt = f"{block['end']:%H:%M}"
+        line_h = _tkfont(time_spec).metrics("linespace")
+
+        def visible(y):
+            if clip_top is not None and y - line_h / 2 < clip_top:
+                return False
+            if clip_bottom is not None and y + line_h / 2 > clip_bottom:
+                return False
+            return True
+
+        if two_line:
+            ys, ye = cy0 + cell_h * 0.32, cy0 + cell_h * 0.68
+            if visible(ys):
+                canvas.create_text(x0 + c0_w / 2, ys, text=start_txt,
+                                   font=time_spec, fill=t["text_secondary"], anchor="center")
+            if visible(ye):
+                canvas.create_text(x0 + c0_w / 2, ye, text=end_txt,
+                                   font=time_spec, fill=t["text_muted"], anchor="center")
+        else:
+            ym = (cy0 + cy1) / 2
+            if visible(ym):
+                canvas.create_text(x0 + c0_w / 2, ym, text=start_txt,
+                                   font=time_spec, fill=t["text_secondary"], anchor="center")
+
+    rects = {}
+
+    if nav != "slide":
+        footer_h = s(30, k)
+        view_y1 = y1 - footer_h - s(4, k)
+        avail_w = max(1.0, x1 - grid_x0)
+        avail_h = max(1.0, view_y1 - grid_y0)
+        fit_cols = max(1, min(5, int((avail_w + gap) // (cell_w + gap))))
+        fit_rows = max(1, min(n, int((avail_h + gap) // (cell_h + gap))))
+        col_pages = max(1, math.ceil(5 / fit_cols))
+        row_pages = max(1, math.ceil(n / fit_rows))
+        total_pages = col_pages * row_pages
+        page = max(0, min(total_pages - 1, int(state.get("page", 0) or 0)))
+        state["page"] = page
+        col_page, row_page = page % col_pages, page // col_pages
+        start_col, start_row = col_page * fit_cols, row_page * fit_rows
+        vis_cols = list(range(start_col, min(5, start_col + fit_cols)))
+        vis_rows = list(range(start_row, min(n, start_row + fit_rows)))
+
+        # 表头
+        canvas.create_text(x0 + c0_w / 2, y0 + head_h / 2,
+                           text=ellipsize("时间", head_spec, c0_w - s(6, k)),
+                           font=head_spec, fill=t["text_secondary"], anchor="center")
+        for di in vis_cols:
+            cx0 = grid_x0 + (di - start_col) * (cell_w + gap)
+            cx1 = cx0 + cell_w
+            label = days[di].replace("星期", "周")
+            canvas.create_text((cx0 + cx1) / 2, y0 + head_h / 2,
+                               text=ellipsize(label, head_spec, (cx1 - cx0) - s(6, k)),
+                               font=head_spec, fill=t["text_secondary"], anchor="center")
+
+        for ri in vis_rows:
+            cy0 = grid_y0 + (ri - start_row) * (cell_h + gap)
+            cy1 = cy0 + cell_h
+            draw_time_col(ri, cy0, cy1)
+            block = blocks[ri]
+            for di in vis_cols:
+                cx0 = grid_x0 + (di - start_col) * (cell_w + gap)
+                cx1 = cx0 + cell_w
+                subject = subject_of(di, block["id"]) or ""
+                is_hi = hi == (di, block["id"])
+                _draw_sched_cell(canvas, t, k, cx0, cy0, cx1, cy1,
+                                 subject, is_hi, base_font)
+                rects[(di, block["id"])] = (cx0, cy0, cx1, cy1)
+
+        if total_pages > 1:
+            btn_h = max(s(20, k), min(s(26, k), footer_h - s(6, k)))
+            cap_spec = fnt("caption", k)
+            cap_bold = fnt("caption", k, bold=True)
+            cap_line = _tkfont(cap_spec).metrics("linespace")
+            btn_w = max(s(78, k), _tkfont(cap_bold).measure("‹ 上一页") + s(20, k))
+            label_txt = f"第 {page + 1} / {total_pages} 页"
+            label_w = max(s(92, k),
+                          _tkfont(cap_spec).measure(f"第 {total_pages} / {total_pages} 页") + s(16, k))
+            gap2 = s(8, k)
+            fy1 = y1 - s(4, k)
+            fy0 = fy1 - btn_h
+            group_w = btn_w * 2 + label_w + 2 * gap2
+            gx = (x0 + x1 - group_w) / 2
+            prev_rect = (gx, fy0, gx + btn_w, fy1)
+            next_rect = (gx + btn_w + gap2 + label_w + gap2, fy0,
+                         gx + btn_w * 2 + label_w + 2 * gap2, fy1)
+
+            def pager_btn(rect, text, enabled):
+                fg = t["text_primary"] if enabled else t["text_muted"]
+                rounded_rect(canvas, rect[0], rect[1], rect[2], rect[3],
+                             s(T.RADIUS["button"], k), fill=t["bg_panel"],
+                             outline=t["border"], width=s(1, k))
+                canvas.create_text((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2,
+                                   text=text, font=cap_bold,
+                                   fill=fg, anchor="center")
+
+            pager_btn(prev_rect, "‹ 上一页", page > 0)
+            pager_btn(next_rect, "下一页 ›", page < total_pages - 1)
+            canvas.create_text((x0 + x1) / 2, (fy0 + fy1) / 2,
+                               text=label_txt, font=cap_spec,
+                               fill=t["text_secondary"], anchor="center")
+            canvas._schedule_controls = {
+                "prev_page": prev_rect,
+                "next_page": next_rect,
+                "page_total": total_pages,
+            }
+        return rects
+
+    # ---- 滑动模式 ----
+    sb = s(8, k)
+    need_w = content_w > max(1.0, x1 - grid_x0)
+    need_h = content_h > max(1.0, y1 - grid_y0)
+    for _ in range(2):
+        av_w = max(1.0, x1 - grid_x0 - (sb if need_w else 0))
+        av_h = max(1.0, y1 - grid_y0 - (sb if need_h else 0))
+        need_w = content_w > av_w
+        need_h = content_h > av_h
+    avail_w = max(1.0, x1 - grid_x0 - (sb if need_w else 0))
+    avail_h = max(1.0, y1 - grid_y0 - (sb if need_h else 0))
+    view_x1, view_y1 = grid_x0 + avail_w, grid_y0 + avail_h
+    max_x = max(0.0, content_w - avail_w)
+    max_y = max(0.0, content_h - avail_h)
+    try:
+        x_off = max(0.0, min(max_x, float(state.get("x_off", 0) or 0)))
+        y_off = max(0.0, min(max_y, float(state.get("y_off", 0) or 0)))
+    except (TypeError, ValueError):
+        x_off = y_off = 0.0
+    state["x_off"], state["y_off"] = x_off, y_off
+
+    for ri, block in enumerate(blocks):
+        cy0 = grid_y0 + ri * (cell_h + gap) - y_off
+        cy1 = cy0 + cell_h
+        if cy1 <= grid_y0 or cy0 >= view_y1:
+            continue
+        for di in range(5):
+            cx0 = grid_x0 + di * (cell_w + gap) - x_off
+            cx1 = cx0 + cell_w
+            if cx1 <= grid_x0 or cx0 >= view_x1:
+                continue
+            subject = subject_of(di, block["id"]) or ""
+            is_hi = hi == (di, block["id"])
+            _draw_sched_cell(canvas, t, k, cx0, cy0, cx1, cy1,
+                             subject, is_hi, base_font)
+            rx0, rx1 = max(cx0, grid_x0), min(cx1, view_x1)
+            ry0, ry1 = max(cy0, grid_y0), min(cy1, view_y1)
+            if rx1 - rx0 > 2 and ry1 - ry0 > 2:
+                rects[(di, block["id"])] = (rx0, ry0, rx1, ry1)
+
+    # 遮住滚入表头 / 时间列下方以及视口之外的溢出部分，再在上层重绘固定表头、时间列与滚动条
+    cw = max(x1, canvas.winfo_width())
+    ch = max(y1, canvas.winfo_height())
+    mask = t["bg_window"]
+    canvas.create_rectangle(0, 0, cw + 1, grid_y0, fill=mask, outline="")
+    canvas.create_rectangle(0, 0, grid_x0, ch + 1, fill=mask, outline="")
+    canvas.create_rectangle(view_x1, 0, cw + 1, ch + 1, fill=mask, outline="")
+    canvas.create_rectangle(0, view_y1, cw + 1, ch + 1, fill=mask, outline="")
+    canvas.create_text(x0 + c0_w / 2, y0 + head_h / 2,
+                       text=ellipsize("时间", head_spec, c0_w - s(6, k)),
+                       font=head_spec, fill=t["text_secondary"], anchor="center")
+    for di in range(5):
+        cx0 = grid_x0 + di * (cell_w + gap) - x_off
+        cx1 = cx0 + cell_w
+        if cx1 <= grid_x0 or cx0 >= view_x1:
+            continue
+        cx0c, cx1c = max(cx0, grid_x0), min(cx1, view_x1)
+        if cx1c - cx0c < s(8, k):
+            continue
+        label = days[di].replace("星期", "周")
+        canvas.create_text((cx0c + cx1c) / 2, y0 + head_h / 2,
+                           text=ellipsize(label, head_spec, (cx1c - cx0c) - s(6, k)),
+                           font=head_spec, fill=t["text_secondary"], anchor="center")
+    for ri in range(n):
+        cy0 = grid_y0 + ri * (cell_h + gap) - y_off
+        cy1 = cy0 + cell_h
+        if cy1 <= grid_y0 or cy0 >= view_y1:
+            continue
+        draw_time_col(ri, cy0, cy1, grid_y0, view_y1)
+
+    scroll = {"v": None, "h": None}
+    if max_y > 0:
+        track_x0, track_x1 = x1 - sb + s(2, k), x1 - s(1, k)
+        t0, t1 = grid_y0, view_y1
+        thumb_h = max(s(18, k), (t1 - t0) * (avail_h / content_h))
+        travel = max(1.0, (t1 - t0) - thumb_h)
+        ty = t0 + travel * (y_off / max_y)
+        rounded_rect(canvas, track_x0, t0, track_x1, t1, sb / 2, fill=t["bg_cell"])
+        rounded_rect(canvas, track_x0, ty, track_x1, ty + thumb_h, sb / 2,
+                     fill=t["text_muted"])
+        scroll["v"] = {"track": (track_x0, t0, track_x1, t1),
+                       "thumb": (track_x0, ty, track_x1, ty + thumb_h),
+                       "max_off": max_y, "travel": travel, "axis": "y"}
+    if max_x > 0:
+        track_y0, track_y1 = y1 - sb + s(2, k), y1 - s(1, k)
+        t0, t1 = grid_x0, view_x1
+        thumb_w = max(s(18, k), (t1 - t0) * (avail_w / content_w))
+        travel = max(1.0, (t1 - t0) - thumb_w)
+        tx = t0 + travel * (x_off / max_x)
+        rounded_rect(canvas, t0, track_y0, t1, track_y1, sb / 2, fill=t["bg_cell"])
+        rounded_rect(canvas, tx, track_y0, tx + thumb_w, track_y1, sb / 2,
+                     fill=t["text_muted"])
+        scroll["h"] = {"track": (t0, track_y0, t1, track_y1),
+                       "thumb": (tx, track_y0, tx + thumb_w, track_y1),
+                       "max_off": max_x, "travel": travel, "axis": "x"}
+    canvas._schedule_scroll = scroll
+    return rects
+
+
 def draw_schedule_grid(canvas, theme: Theme, k: float, x0, y0, x1, y1,
-                       subject_of, hi=None) -> dict:
+                       subject_of, hi=None, sched_prefs: dict | None = None,
+                       view_state: dict | None = None) -> dict:
     """把整周课表画进指定区域。
 
-    行数取全部时段（不再固定 8 行），行高与字号随「时段数量 / 可用高度」自适应，
+    默认（auto_fit=True）行数取全部时段，行高与字号随「时段数量 / 可用高度」自适应，
     科目名过长时自动换行并逐格缩小字号，保证不裁切、不重叠。
+    关闭自动适应后走固定尺寸（cell_w × cell_h）+ 翻页 / 滑动。
     返回 {(day, block_id): (x0, y0, x1, y1)} 供点击命中测试。
     """
+    if sched_prefs and not sched_prefs.get("auto_fit", True):
+        return _draw_schedule_fixed(canvas, theme, k, x0, y0, x1, y1,
+                                    subject_of, hi, sched_prefs, view_state)
+    canvas._schedule_controls = {}
+    canvas._schedule_scroll = None
     t = theme
     blocks = list(sch.BLOCKS)
     if not blocks or x1 - x0 < s(80, k) or y1 - y0 < s(40, k):
@@ -330,15 +605,73 @@ class TeacherPage(tk.Canvas):
         self.k = k
         self._cell_rects = {}      # (day, period) -> (x0,y0,x1,y1)
         self._btn_rects = {}       # key -> (x0,y0,x1,y1)
+        self._page_controls = {}
+        self._scroll_meta = {}
+        self._sched_state = {}
+        self._sched_key = None
+        self._drag_bar = None
+        self._schedule_rect = (0, 0, 0, 0)
         self.bind("<Configure>", lambda e: self.render())
         self.bind("<Button-1>", self._on_click)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<MouseWheel>", self._on_wheel)
+        self.bind("<Shift-MouseWheel>", self._on_wheel)
+
+    def _bar_at(self, x, y):
+        """命中滑动模式滚动条：返回 (轴, 元数据, 是否在滑块上)。"""
+        for axis in ("v", "h"):
+            meta = self._scroll_meta.get(axis)
+            if not meta:
+                continue
+            tr = meta.get("track")
+            if not tr:
+                continue
+            if tr[0] - 2 <= x <= tr[2] + 2 and tr[1] - 2 <= y <= tr[3] + 2:
+                th = meta.get("thumb", tr)
+                in_thumb = th[0] <= x <= th[2] and th[1] <= y <= th[3]
+                return axis, meta, in_thumb
+        return None
 
     def _on_click(self, event):
         x, y = event.x, event.y
+        # 1) 滑动模式滚动条（先于课程格判断，避免误触调课菜单）
+        bar = self._bar_at(x, y)
+        if bar is not None:
+            axis, meta, in_thumb = bar
+            key = "y_off" if axis == "v" else "x_off"
+            if in_thumb:
+                self._drag_bar = {
+                    "axis": axis, "meta": meta,
+                    "start": (x, y),
+                    "start_off": float(self._sched_state.get(key, 0) or 0),
+                }
+            else:
+                tr, th = meta["track"], meta.get("thumb", meta["track"])
+                if axis == "v":
+                    pos, th_len = y - tr[1], th[3] - th[1]
+                else:
+                    pos, th_len = x - tr[0], th[2] - th[0]
+                ratio = max(0.0, min(1.0, (pos - th_len / 2) / max(1.0, meta.get("travel", 1.0))))
+                self._sched_state[key] = ratio * meta.get("max_off", 0.0)
+                self.render()
+            return
+        # 2) 翻页按钮
+        for key in ("prev_page", "next_page"):
+            rect = self._page_controls.get(key)
+            if rect and rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]:
+                total = int(self._page_controls.get("page_total", 1) or 1)
+                page = int(self._sched_state.get("page", 0) or 0)
+                page += -1 if key == "prev_page" else 1
+                self._sched_state["page"] = max(0, min(total - 1, page))
+                self.render()
+                return
+        # 3) 课程格
         for (day, period), (x0, y0, x1, y1) in self._cell_rects.items():
             if x0 <= x <= x1 and y0 <= y <= y1:
                 self.ui._on_cell_click(event, day, period, None)
                 return
+        # 4) 右侧功能按钮
         for key, (x0, y0, x1, y1) in self._btn_rects.items():
             if x0 <= x <= x1 and y0 <= y <= y1:
                 handlers = {"score": self.ui._open_student_score,
@@ -352,20 +685,73 @@ class TeacherPage(tk.Canvas):
                     handlers.get(key, lambda: None)()
                 return
 
+    def _on_drag(self, event):
+        drag = self._drag_bar
+        if not drag:
+            return
+        axis, meta = drag["axis"], drag["meta"]
+        delta = (event.y - drag["start"][1]) if axis == "v" else (event.x - drag["start"][0])
+        travel = max(1.0, float(meta.get("travel", 1.0) or 1.0))
+        off = drag["start_off"] + delta / travel * float(meta.get("max_off", 0.0) or 0.0)
+        self._sched_state["y_off" if axis == "v" else "x_off"] = off
+        self.render()
+
+    def _on_release(self, _event=None):
+        self._drag_bar = None
+
+    def _on_wheel(self, event):
+        if self._drag_bar:
+            return
+        sched = prefs_store.schedule()
+        if sched.get("auto_fit", True) or sched.get("nav") != "slide":
+            return
+        if not self._scroll_meta:
+            return
+        delta = getattr(event, "delta", 0)
+        if not delta:
+            return
+        horizontal = bool(getattr(event, "state", 0) & 0x0001)
+        axis = "h" if horizontal else "v"
+        meta = self._scroll_meta.get(axis)
+        if not meta:
+            axis = "v" if axis == "h" else "h"
+            meta = self._scroll_meta.get(axis)
+        if not meta:
+            return
+        step = s(64, self.k) * (-delta / 120.0)
+        key = "x_off" if axis == "h" else "y_off"
+        cur = float(self._sched_state.get(key, 0) or 0)
+        self._sched_state[key] = cur + step
+        self.render()
+        return "break"
+
     def render(self):
         self.delete("all")
         self.configure(bg=self.theme["bg_window"])
         self._cell_rects.clear()
         self._btn_rects.clear()
+        self._page_controls = {}
+        self._scroll_meta = {}
         w, h = self.winfo_width(), self.winfo_height()
         if w < 100 or h < 100:
             return
         self._render_teacher(w, h)
 
     def _draw_schedule(self, x0, y0, x1, y1, info: dict):
+        sched = prefs_store.schedule()
+        key = (sched.get("auto_fit"), sched.get("nav"),
+               sched.get("cell_w"), sched.get("cell_h"))
+        if key != self._sched_key:
+            self._sched_key = key
+            self._sched_state = {}
+            self._drag_bar = None
+        self._schedule_rect = (x0, y0, x1, y1)
         self._cell_rects = draw_schedule_grid(
             self, self.theme, self.k, x0, y0, x1, y1,
-            self.ui.backend.get_subject, _hi_cell(info))
+            self.ui.backend.get_subject, _hi_cell(info),
+            sched_prefs=sched, view_state=self._sched_state)
+        self._page_controls = getattr(self, "_schedule_controls", {}) or {}
+        self._scroll_meta = getattr(self, "_schedule_scroll", None) or {}
 
     def _draw_countdown(self, x0, y0, x1, y1, info: dict):
         t, k = self.theme, self.k
@@ -656,8 +1042,8 @@ class ScheduleUIV2(ScheduleUI):
         fit_geometry(root, 1120, 700, 960, 600)
         T.sync_dpi(root)
         self.k = T.dpi_scale(root)
-        self.theme_mode = detect_system_theme()
-        self.theme = Theme(self.theme_mode)
+        self.theme = T.get_theme()
+        self.theme_mode = self.theme.mode
         root.configure(bg=self.theme["bg_window"])
 
         self._cell_map = {}        # 兼容外部引用（旧网格已由 Canvas 绘制）
@@ -694,6 +1080,33 @@ class ScheduleUIV2(ScheduleUI):
         self._tick()
 
     # ---------- 外部依赖接口（保持签名不变） ----------
+    def apply_theme(self, theme: Theme | None = None):
+        """切换主界面主题（个性化设置实时生效），并同步刷新其余已打开的所有界面。"""
+        new_theme = theme or T.get_theme()
+        try:
+            from view import ui_theme as UT
+            UT.apply_theme(new_theme)
+        except Exception as exc:
+            print(f"[主题] 全局界面刷新失败：{exc}")
+        self.theme = new_theme
+        self.theme_mode = new_theme.mode
+        try:
+            self.root.configure(bg=new_theme["bg_window"])
+        except tk.TclError:
+            return
+        if getattr(self, "shell", None) is not None:
+            self.shell.theme = new_theme
+            self.shell.apply_theme(new_theme)
+        page = getattr(self, "page", None)
+        if page is not None:
+            page.theme = new_theme
+            page.configure(bg=new_theme["bg_window"])
+            page.render()
+
+    def refresh_personalization(self):
+        """个性化设置变更后刷新主界面（主题 + 主页面课程显示方式）。"""
+        self.apply_theme()
+
     def refresh_grid(self):
         if getattr(self, "page", None) is not None:
             self.page.render()

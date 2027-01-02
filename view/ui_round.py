@@ -144,13 +144,37 @@ class RoundedButton(tk.Canvas):
                 pass
         return str(self._opt.get("text") or "")
 
+    def _wrapped_lines(self, font, text: str, wrap_w: float) -> list[str]:
+        """按可用像素宽度模拟换行，供 wraplength 生效时计算控件高度。"""
+        result = []
+        for para in (text.split("\n") or [""]):
+            if not para:
+                result.append("")
+                continue
+            cur = ""
+            for ch in para:
+                if cur and font.measure(cur + ch) > wrap_w:
+                    result.append(cur)
+                    cur = ch
+                else:
+                    cur += ch
+            result.append(cur)
+        return result or [""]
+
     def _sync_size(self):
         try:
             font = tkfont.Font(root=self, font=self._opt["font"])
         except Exception:
             font = tkfont.Font(root=self, family=T.FONT_FAMILY, size=10)
         text = self._text()
-        lines = text.split("\n") or [""]
+        try:
+            wrap_w = float(self._opt.get("wraplength") or 0)
+        except (TypeError, ValueError):
+            wrap_w = 0.0
+        if wrap_w > 0:
+            lines = self._wrapped_lines(font, text, wrap_w)
+        else:
+            lines = text.split("\n") or [""]
         tw = max(font.measure(line) for line in lines)
         try:
             th = font.metrics("linespace") * len(lines)
@@ -194,8 +218,16 @@ class RoundedButton(tk.Canvas):
         T.rounded_rect(self, 1, 1, w - 2, h - 2, r, fill=fill)
         text = self._text()
         if text:
+            try:
+                wrap_w = float(self._opt.get("wraplength") or 0)
+            except (TypeError, ValueError):
+                wrap_w = 0.0
+            justify = self._opt.get("justify") or "center"
+            if isinstance(justify, int):
+                justify = {0: "left", 1: "right", 2: "center"}.get(justify, "center")
             self.create_text(w / 2, h / 2, text=text, font=self._opt["font"],
-                             fill=fg, anchor="center", justify="center")
+                             fill=fg, anchor="center", justify=justify,
+                             width=(wrap_w if wrap_w > 0 else 0))
 
     # ---------- 兼容 config / configure / cget ----------
     def configure(self, cnf=None, **kw):
@@ -313,8 +345,162 @@ class RoundedFrame(tk.Frame):
     config = configure
 
 
+class ChoiceChip(tk.Canvas):
+    """选中高亮的圆角选项（单选胶囊 / 多选复选行）。
+
+    - 单选（toggle=False）：variable.get() == value 时选中，点击写入 value；
+    - 多选（toggle=True）：variable 为布尔变量，选中时高亮并显示「✔ 」，点击取反。
+    选中态填充主色 + 白字；未选为淡蓝胶囊；禁用态整体灰化。
+    """
+
+    def __init__(self, master=None, text="", variable=None, value=True,
+                 command=None, font=(T.FONT_FAMILY, 10), bg=None,
+                 padx=12, pady=6, anchor="center", toggle=False, **kw):
+        self._text = str(text)
+        self._var = variable
+        self._value = value
+        self._cmd = command
+        self._toggle = toggle
+        self._state = tk.NORMAL
+        self._hover = False
+        self._anchor = anchor
+        self._parent_bg = bg or _parent_bg(master)
+        try:
+            self._k = T.dpi_scale(master) if master is not None else 1.0
+        except Exception:
+            self._k = 1.0
+        try:
+            self._font = tkfont.Font(root=master, font=font)
+        except Exception:
+            self._font = tkfont.Font(root=master, family=T.FONT_FAMILY, size=10)
+        try:
+            self._sel_font = tkfont.Font(root=master, font=font)
+        except Exception:
+            self._sel_font = self._font
+        self._pad_x = max(6, int(round(padx * self._k)))
+        self._pad_y = max(3, int(round(pady * self._k)))
+        tw = max(self._font.measure(self._text), self._sel_font.measure(self._text))
+        if toggle:
+            tw = max(tw, self._sel_font.measure("✔ " + self._text),
+                     self._font.measure("✔ " + self._text))
+        try:
+            th = max(self._font.metrics("linespace"), self._sel_font.metrics("linespace"))
+        except Exception:
+            th = 20
+        self._w_req = tw + 2 * self._pad_x
+        self._h_req = th + 2 * self._pad_y
+        super().__init__(master, width=self._w_req, height=self._h_req,
+                         bg=self._parent_bg, highlightthickness=0, bd=0,
+                         cursor="hand2", **kw)
+        self._trace = None
+        self._bind_var()
+        self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<Enter>", lambda e: self._set_hover(True))
+        self.bind("<Leave>", lambda e: self._set_hover(False))
+        self.bind("<Button-1>", lambda e: self._on_click())
+        self._draw()
+
+    def _bind_var(self):
+        var = self._var
+        if var is None:
+            return
+        try:
+            self._trace = var.trace_add("write", lambda *a: self._draw())
+        except Exception:
+            self._trace = None
+
+    def _selected(self):
+        var = self._var
+        if var is None:
+            return False
+        try:
+            cur = var.get()
+        except Exception:
+            return False
+        if self._toggle:
+            return bool(cur) == bool(self._value)
+        return cur == self._value
+
+    def _set_hover(self, flag):
+        if self._state == tk.DISABLED:
+            return
+        self._hover = flag
+        self._draw()
+
+    def _on_click(self, _event=None):
+        if self._state == tk.DISABLED or self._var is None:
+            return
+        try:
+            if self._toggle:
+                self._var.set(not self._selected())
+            else:
+                self._var.set(self._value)
+        except Exception:
+            return
+        if self._cmd:
+            self._cmd()
+
+    def set_enabled(self, enabled: bool):
+        self._state = tk.NORMAL if enabled else tk.DISABLED
+        try:
+            tk.Canvas.configure(self, cursor="hand2" if enabled else "")
+        except Exception:
+            pass
+        self._draw()
+
+    def _palette(self):
+        """按选项所在面板的明暗取同一套 Token，避免切换主题设置时局部配色跳变。"""
+        try:
+            r, g, b = T.hex_to_rgb(self._parent_bg)
+            light = (r * 299 + g * 587 + b * 114) / 1000 >= 128
+        except Exception:
+            light = True
+        return T.LIGHT if light else T.DARK
+
+    def _draw(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        t = self._palette()
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 4 or h <= 4:
+            w, h = self._w_req, self._h_req
+        disabled = self._state == tk.DISABLED
+        sel = self._selected()
+        if disabled:
+            if sel:
+                fill = T.blend(self._parent_bg, t["accent"], 0.34)
+                fg = t["text_muted"]
+            else:
+                fill = T.blend(self._parent_bg, t["bg_hover"], 0.55)
+                fg = t["text_muted"]
+        elif sel:
+            fill = T.blend(t["accent"], "#FFFFFF", 0.08) if self._hover else t["accent"]
+            fg = t["text_on_accent"]
+        else:
+            fill = t["bg_hover"] if self._hover else t["bg_cell"]
+            fg = t["text_primary"]
+        self.delete("all")
+        r = min(h / 2.0, T.s(14, self._k))
+        T.rounded_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, r, fill=fill)
+        text = self._text
+        if self._toggle and sel:
+            text = "✔ " + text
+        font = self._sel_font if sel else self._font
+        if self._anchor == "w":
+            self.create_text(self._pad_x, h / 2, text=text, font=font,
+                             fill=fg, anchor="w")
+        else:
+            self.create_text(w / 2, h / 2, text=text, font=font,
+                             fill=fg, anchor="center")
+
+
 # 缓存 PhotoImage 引用，防止被 GC 回收导致 Tab 变空白
 _TAB_IMAGES = {}
+# 每次应用主题使用新的元素名，便于切换深浅色时替换圆角 Tab 贴图
+_TAB_ELEMENT_SEQ = 0
 
 
 def apply_rounded_tabs(style, root, theme=None):
@@ -330,12 +516,21 @@ def apply_rounded_tabs(style, root, theme=None):
     t = theme or T.get_theme()
     k = T.dpi_scale(root)
     try:
-        linespace = tkfont.Font(root=root, font=(T.FONT_FAMILY, 10)).metrics("linespace")
+        base_ls = tkfont.Font(root=root, font=(T.FONT_FAMILY, 10)).metrics("linespace")
     except Exception:
-        linespace = int(20 * k)
-    pad_x, pad_y = 14, 7
-    h = linespace + 2 * pad_y + 2
+        base_ls = int(20 * k)
+    try:
+        sel_ls = tkfont.Font(root=root, font=(T.FONT_FAMILY, 11, "bold")).metrics("linespace")
+    except Exception:
+        sel_ls = int(round(base_ls * 1.15))
+    line_h = max(base_ls, sel_ls)
+    pad_x = 14
+    # 选中标签放大后仍要留够上下空间，避免文字贴边/裁切
+    pad_y = max(4, int(round(line_h * 0.17)))
+    h = line_h + 2 * pad_y + 2
     r = min(T.s(10, k), h * 0.42)
+    # 内容区略微下移，抵消汉字字形在行盒中偏上的视觉差
+    top_inset = max(2, int(round(line_h * 0.21)))
     # 9-slice 左右固定区只需容纳顶部圆角；中间平直区可横向拉伸，避免撑宽窗口
     margin = int(r + max(1, k))
     w = 2 * margin + int(24 * k)
@@ -363,29 +558,29 @@ def apply_rounded_tabs(style, root, theme=None):
     _TAB_IMAGES[id(root)] = imgs
 
     try:
+        global _TAB_ELEMENT_SEQ
+        _TAB_ELEMENT_SEQ += 1
+        el_name = f"RoundTop{_TAB_ELEMENT_SEQ}.Tab"
         style.configure("TNotebook", background=t["bg_window"], borderwidth=0,
                         tabmargins=(6, 4, 0, 0))
         style.configure("TNotebook.Tab", padding=(pad_x, pad_y),
                         font=(T.FONT_FAMILY, 10))
-        if "RoundTop.Tab" not in style.element_names():
-            style.element_create(
-                "RoundTop.Tab", "image",
-                imgs["normal"],
-                ("selected", imgs["selected"]),
-                ("active", imgs["active"]),
-                ("selected", "active", imgs["selected"]),
-                border=(margin, margin, h - 1, 1), sticky="nsew",
-            )
+        style.element_create(
+            el_name, "image",
+            imgs["normal"],
+            ("selected", imgs["selected"]),
+            ("active", imgs["active"]),
+            ("selected", "active", imgs["selected"]),
+            border=(margin, top_inset, margin, 0), sticky="nsew",
+        )
         style.layout("TNotebook.Tab", [
-            ("RoundTop.Tab", {"sticky": "nswe", "children": [
-                ("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
-                    ("Notebook.focus", {"side": "top", "sticky": "nswe", "children": [
-                        ("Notebook.label", {"side": "top", "sticky": ""})
-                    ]})
-                ]})
+            (el_name, {"sticky": "nswe", "children": [
+                ("Notebook.label", {"side": "top", "sticky": "nswe"})
             ]})
         ])
-        style.map("TNotebook.Tab", foreground=[("selected", t["accent"])])
+        style.map("TNotebook.Tab",
+                  foreground=[("selected", t["accent"])],
+                  font=[("selected", (T.FONT_FAMILY, 11, "bold"))])
         return True
     except Exception as exc:
         print(f"[ui_round] 圆角 Tab 应用失败，回退默认：{exc}")

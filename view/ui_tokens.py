@@ -180,7 +180,18 @@ def detect_system_theme() -> str:
 
 
 def get_theme(mode: str | None = None) -> Theme:
-    return Theme(mode or detect_system_theme())
+    """获取主题；未显式指定时读取个性化设置（跟随系统 / 浅色 / 深色）。"""
+    if mode is None:
+        try:
+            from core import prefs
+            pref = prefs.load().get("theme", {})
+            if pref.get("follow_system", True):
+                mode = detect_system_theme()
+            else:
+                mode = "dark" if pref.get("mode") == "dark" else "light"
+        except Exception:
+            mode = detect_system_theme()
+    return Theme(mode)
 
 
 # ========== DPI 与字体 ==========
