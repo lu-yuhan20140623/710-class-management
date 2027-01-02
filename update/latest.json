@@ -6,6 +6,7 @@
     "notes": "Windows 端渲染版本 4.1.0.5（引擎版本保持 4.1.0）：设置新增「个性化」页，主题支持跟随系统与浅色/深色实时切换，主页面课程格可自定义大小并支持翻页/滑动浏览，积分/卫生长文本支持换行展示；同时优化开关与选项控件样式、提高积分卡片选中对比度，并修复高分屏下文字换行、弹窗尺寸与表格列宽等多处界面问题。请使用完整安装包覆盖安装。",
     "site": {
         "windows_version": "4.1.0.5",
+        "kotlin_version": "4.1.0.1",
         "android_version": "3.2.1",
         "apk": "https://gitee.com/lu-yuhan20140623/710/releases/download/v4.0.5/ClassSchedule_Android_3.2.1.apk",
         "android_pc_version": "1.2.1",

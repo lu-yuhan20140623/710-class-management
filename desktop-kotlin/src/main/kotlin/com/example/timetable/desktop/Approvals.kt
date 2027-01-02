@@ -16,4 +16,9 @@ object Approvals {
             "net.lan.decide_approval",
             linkedMapOf("rid" to id, "approve" to approve),
         ) == true
+
+    /** pending / approved / rejected / missing */
+    fun status(id: String): String = runCatching {
+        NativeCore.call("net.lan.approval_status", linkedMapOf("rid" to id))?.toString()
+    }.getOrNull() ?: "missing"
 }

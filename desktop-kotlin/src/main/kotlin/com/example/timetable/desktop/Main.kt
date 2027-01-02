@@ -51,11 +51,16 @@ class DesktopApp : JFrame("课程表 · Kotlin 桌面版") {
     private val schedulePanel = SchedulePanel()
     private val scorePanel = ScorePanel()
     private val hygienePanel = HygienePanel()
+    private val homeworkPanel = HomeworkPanel()
+    private val pluginPanel = PluginPanel()
     private val settingsPanel: SettingsPanel
     private val ball: FloatingBall
     private val reminder: ReminderWindow = ReminderWindow(this)
     private val statusLabel = Theme.label("正在初始化…", Theme.FG_DIM, Theme.FONT_SMALL)
     private var lastVisibleTab = 0
+
+    @Volatile
+    private var nextResetText: String = ""
 
     init {
         contentPane.background = Theme.BG_MAIN
@@ -66,6 +71,8 @@ class DesktopApp : JFrame("课程表 · Kotlin 桌面版") {
             addTab("课程表", schedulePanel)
             addTab("积分管理", scorePanel)
             addTab("卫生管理", hygienePanel)
+            addTab("作业", homeworkPanel)
+            addTab("插件", pluginPanel)
             addTab("设置", settingsPanel)
         }
         add(tabs, BorderLayout.CENTER)
@@ -95,6 +102,28 @@ class DesktopApp : JFrame("课程表 · Kotlin 桌面版") {
                 Thread.sleep(2000)
             }
         }, "cloud-sync").apply { isDaemon = true }.start()
+        // 定时归档/重置：每天 12:00 卫生归档清空，每周一 12:00 积分归档清空（对齐 Python win/backend_service.py）
+        Thread({
+            while (true) {
+                val messages = runCatching {
+                    NativeCore.call(
+                        "store.roster.run_scheduled_resets",
+                        linkedMapOf("now" to java.time.LocalDateTime.now().format(DATE_TIME)),
+                    ).asList().mapNotNull { it?.toString() }
+                }.getOrDefault(emptyList())
+                if (messages.isNotEmpty()) {
+                    javax.swing.SwingUtilities.invokeLater {
+                        statusLabel.text = statusLabel.text + "    |    " + messages.joinToString("；")
+                    }
+                }
+                nextResetText = runCatching {
+                    NativeCore.call("store.roster.next_reset_text", linkedMapOf(
+                        "now" to java.time.LocalDateTime.now().format(DATE_TIME),
+                    )).toString()
+                }.getOrDefault("")
+                Thread.sleep(30_000)
+            }
+        }, "scheduled-resets").apply { isDaemon = true }.start()
         Timer(500) { tick() }.start()
         tick()
     }
@@ -114,12 +143,28 @@ class DesktopApp : JFrame("课程表 · Kotlin 桌面版") {
             add(JMenuItem("退出").apply { addActionListener { exit() } })
         }
         val toolMenu = JMenu("工具").apply {
+            add(JMenuItem("值日生任命").apply {
+                addActionListener { DutyAdminDialog(this@DesktopApp).isVisible = true }
+            })
+            add(JMenuItem("学生端登录").apply {
+                addActionListener {
+                    StudentLogin.show(this@DesktopApp) {
+                        ViewerDialog(this@DesktopApp).apply { refresh() }.isVisible = true
+                    }
+                }
+            })
+            add(JMenuItem("查看信息（免密只读）").apply {
+                addActionListener { ViewerDialog(this@DesktopApp).apply { refresh() }.isVisible = true }
+            })
+            addSeparator()
             add(JMenuItem("显示/隐藏悬浮球").apply { addActionListener { ball.toggle() } })
             add(JMenuItem("刷新数据").apply {
                 addActionListener {
                     schedulePanel.refresh()
                     scorePanel.refresh()
                     hygienePanel.refresh()
+                    homeworkPanel.refresh()
+                    pluginPanel.refresh()
                 }
             })
         }
@@ -130,7 +175,8 @@ class DesktopApp : JFrame("课程表 · Kotlin 桌面版") {
         val info = ScheduleService.state()
         statusLabel.text = "${ScheduleService.stateLine(info)}    |    " +
             "数据目录：${DataStore.dataDir}    |    " +
-            if (LanServer.running) "局域网：${LanServer.url()}" else "局域网服务未启动"
+            (if (LanServer.running) "局域网：${LanServer.url()}" else "局域网服务未启动") +
+            (if (nextResetText.isNotBlank()) "    |    自动重置：$nextResetText" else "")
         schedulePanel.updateState(info)
         ball.update(info)
         reminder.update(info)
@@ -138,6 +184,8 @@ class DesktopApp : JFrame("课程表 · Kotlin 桌面版") {
         settingsPanel.tick()
         if (tabs.selectedIndex == 1 && lastVisibleTab != 1) scorePanel.refresh()
         if (tabs.selectedIndex == 2 && lastVisibleTab != 2) hygienePanel.refresh()
+        if (tabs.selectedIndex == 3 && lastVisibleTab != 3) homeworkPanel.refresh()
+        if (tabs.selectedIndex == 4 && lastVisibleTab != 4) pluginPanel.refresh()
         lastVisibleTab = tabs.selectedIndex
     }
 

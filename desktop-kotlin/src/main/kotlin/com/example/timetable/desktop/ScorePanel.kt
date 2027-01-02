@@ -37,7 +37,7 @@ fun allClasses(): List<String> {
 class ScorePanel : JPanel(BorderLayout()) {
     private val classCombo = JComboBox<String>()
     private val scopeCombo = JComboBox(arrayOf("按学生", "按小组"))
-    private val reasonField = JTextField("积极发言", 18)
+    private val reasonCombo = JComboBox<String>()
     private val scoreSpinner = JSpinner(SpinnerNumberModel(1, 1, 100, 1))
     private val groupModel = DefaultTableModel(arrayOf("小组", "人数", "积分"), 0)
     private val studentModel = DefaultTableModel(arrayOf("学号", "姓名", "积分", "组长"), 0)
@@ -45,11 +45,17 @@ class ScorePanel : JPanel(BorderLayout()) {
     private val groupTable = Theme.table(groupModel)
     private val studentTable = Theme.table(studentModel)
     private val recordTable = Theme.table(recordModel)
+    private val warnLabel = Theme.label("", Theme.FG_DANGER, Theme.FONT_SMALL)
+    private val scoreBarChart = BarChartPanel("暂无积分记录")
+    private val scorePieChart = PieChartPanel("暂无积分记录")
 
     private var currentClass: String = DataStore.className()
     private var groupRows: List<GroupRow> = emptyList()
     private var studentRows: List<StudentRow> = emptyList()
     private var pointRows: List<PointRow> = emptyList()
+    private var lowScoreLimit: Int = runCatching {
+        (NativeCore.call("store.roster.low_score_limit") as? Number)?.toInt() ?: 60
+    }.getOrDefault(60)
 
     init {
         background = Theme.BG_MAIN
@@ -62,7 +68,11 @@ class ScorePanel : JPanel(BorderLayout()) {
             add(JLabel("  记分对象"))
             add(scopeCombo.apply { font = Theme.FONT })
             add(JLabel("  原因"))
-            add(reasonField.apply { font = Theme.FONT })
+            add(reasonCombo.apply {
+                font = Theme.FONT
+                preferredSize = Dimension(190, 32)
+                isEditable = true
+            })
             add(JLabel("  分值"))
             add(scoreSpinner.apply { font = Theme.FONT; preferredSize = Dimension(70, 32) })
             add(Theme.button("加分") { addPoints(1) })
@@ -74,6 +84,19 @@ class ScorePanel : JPanel(BorderLayout()) {
         groupTable.selectionModel.addListSelectionListener { _: ListSelectionEvent -> refreshStudents() }
         studentTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION)
         recordTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
+
+        // 低分预警：积分低于阈值的学生用警示色显示（阈值取自核心 store.roster.low_score_limit）
+        studentTable.columnModel.getColumn(2).cellRenderer = object : javax.swing.table.DefaultTableCellRenderer() {
+            override fun getTableCellRendererComponent(
+                table: JTable?, value: Any?, isSelected: Boolean, hasFocus: Boolean, row: Int, column: Int
+            ): java.awt.Component {
+                val c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column)
+                horizontalAlignment = javax.swing.SwingConstants.CENTER
+                val total = (value as? Number)?.toInt() ?: value?.toString()?.toIntOrNull() ?: 0
+                if (!isSelected) foreground = if (total < lowScoreLimit) Theme.FG_DANGER else Theme.FG_TEXT
+                return c
+            }
+        }
 
         val left = Theme.titled("小组积分榜").apply {
             layout = BorderLayout()
@@ -88,6 +111,7 @@ class ScorePanel : JPanel(BorderLayout()) {
                 add(Theme.button("添加学生") { addStudent() })
                 add(Theme.button("删除学生") { removeStudent() })
                 add(Theme.button("小组设置") { groupSettings() })
+                add(warnLabel)
             }
             add(bar, BorderLayout.SOUTH)
         }
@@ -103,6 +127,8 @@ class ScorePanel : JPanel(BorderLayout()) {
             val bar = JPanel().apply {
                 background = Theme.BG_PANEL
                 add(Theme.button("撤销选中记录") { revokeRecord() })
+                add(Theme.button("统计图表") { showCharts() })
+                add(Theme.button("归档本周积分") { archivePoints() })
                 add(Theme.button("刷新") { refresh() })
             }
             add(bar, BorderLayout.SOUTH)
@@ -132,6 +158,24 @@ class ScorePanel : JPanel(BorderLayout()) {
         }
         refreshStudents()
         refreshRecords()
+        refreshReasons()
+    }
+
+    /** 原因下拉：常用理由置顶（对齐 Python store.score_data.reason_categories），再接核心的自定义理由。 */
+    private fun refreshReasons() {
+        val current = reasonCombo.selectedItem?.toString().orEmpty()
+        val custom = runCatching {
+            NativeCore.call("store.roster.custom_reasons").asList().mapNotNull { it?.toString() }
+        }.getOrDefault(emptyList())
+        val items = LinkedHashSet<String>()
+        items.addAll(listOf(
+            "积极发言", "作业未交", "早读表扬", "帮助同学",
+            "认真听讲", "主动提问", "作业优秀", "课堂纪律好",
+            "迟到早退", "上课讲话", "作业抄袭", "值日敷衍",
+        ))
+        items.addAll(custom)
+        reasonCombo.model = DefaultComboBoxModel(items.toTypedArray())
+        if (current.isNotBlank()) reasonCombo.selectedItem = current
     }
 
     private fun refreshStudents() {
@@ -141,6 +185,8 @@ class ScorePanel : JPanel(BorderLayout()) {
         studentRows.forEach { row ->
             studentModel.addRow(arrayOf<Any>(row.sid, row.name, row.total, if (row.isLeader) "组长" else ""))
         }
+        val below = studentRows.count { it.total < lowScoreLimit }
+        warnLabel.text = if (below > 0) "低分预警：$below 人（低于 $lowScoreLimit 分）" else ""
     }
 
     private fun refreshRecords() {
@@ -150,12 +196,13 @@ class ScorePanel : JPanel(BorderLayout()) {
         pointRows.filter { selectedGroup == null || it.group == selectedGroup }.take(200).forEach { row ->
             recordModel.addRow(arrayOf<Any>(row.time, row.group, row.name, row.reason, row.delta))
         }
+        Theme.applyLongText(recordTable, listOf(3))
     }
 
     private fun addPoints(sign: Int) {
         val raw = scoreSpinner.value as? Number ?: return
         val delta = raw.toInt() * sign
-        val reason = reasonField.text.trim().ifBlank { "未填写原因" }
+        val reason = reasonCombo.selectedItem?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "未填写原因"
         val count = if (scopeCombo.selectedIndex == 0) {
             ScoreService.addPoint(currentClass, selectedSids(), reason, delta)
         } else {
@@ -165,7 +212,19 @@ class ScorePanel : JPanel(BorderLayout()) {
             JOptionPane.showMessageDialog(this, "请先选中要记分的学生或小组", "提示", JOptionPane.INFORMATION_MESSAGE)
             return
         }
+        rememberCustomReason(reason)
         refresh()
+    }
+
+    /** 新理由自动进入自定义理由簿（对齐 Python store.roster.add_custom_reason）。 */
+    private fun rememberCustomReason(reason: String) {
+        if (reason.isBlank() || reason == "未填写原因") return
+        runCatching {
+            val existing = NativeCore.call("store.roster.custom_reasons").asList().mapNotNull { it?.toString() }
+            if (reason !in existing) {
+                NativeCore.call("store.roster.add_custom_reason", linkedMapOf("reason" to reason))
+            }
+        }
     }
 
     private fun selectedSids(): List<String> =
@@ -288,6 +347,50 @@ class ScorePanel : JPanel(BorderLayout()) {
         }
         dialog.contentPane.add(buttons, BorderLayout.SOUTH)
         dialog.isVisible = true
+    }
+
+    /** 统计图表：小组积分合计条形图 + 原因分布饼图（对齐 Python view/charts.py）。 */
+    private fun showCharts() {
+        scoreBarChart.data = groupRows.sortedByDescending { it.total }.map { it.name to it.total }
+        scorePieChart.data = pointRows.groupBy { it.reason }
+            .map { (reason, rows) -> reason to rows.sumOf { kotlin.math.abs(it.delta) } }
+            .sortedByDescending { it.second }
+            .take(8)
+        scoreBarChart.repaint()
+        scorePieChart.repaint()
+        val charts = JPanel(GridLayout(1, 2, 10, 10)).apply {
+            background = Theme.BG_MAIN
+            add(Theme.titled("小组积分合计").apply { layout = BorderLayout(); add(scoreBarChart, BorderLayout.CENTER) })
+            add(Theme.titled("原因分布（按分值）").apply { layout = BorderLayout(); add(scorePieChart, BorderLayout.CENTER) })
+        }
+        val dialog = JDialog(JOptionPane.getFrameForComponent(this), "积分统计图表 · $currentClass", true).apply {
+            contentPane.add(charts)
+            size = Dimension(920, 420)
+            setLocationRelativeTo(this@ScorePanel)
+        }
+        dialog.isVisible = true
+    }
+
+    /** 归档本周积分并清空（对齐 Python store/score_records.reset_points：归档失败时不清空）。 */
+    private fun archivePoints() {
+        if (JOptionPane.showConfirmDialog(
+                this, "确定归档并清空本周积分记录？\n数据会写入归档文件（积分记录.xlsx），归档失败时不会清空。",
+                "归档本周积分", JOptionPane.YES_NO_OPTION,
+            ) != JOptionPane.YES_OPTION
+        ) return
+        val ok = runCatching {
+            NativeCore.call(
+                "store.roster.reset_points",
+                linkedMapOf("period" to java.time.LocalDateTime.now().format(DATE_TIME)),
+            ) == true
+        }.getOrDefault(false)
+        JOptionPane.showMessageDialog(
+            this,
+            if (ok) "积分已归档并清空" else "归档失败：核心未成功写入归档文件，数据未清空",
+            "归档本周积分",
+            if (ok) JOptionPane.INFORMATION_MESSAGE else JOptionPane.WARNING_MESSAGE,
+        )
+        if (ok) refresh()
     }
 
 }

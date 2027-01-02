@@ -10,6 +10,23 @@
 
 ---
 
+## 引擎 4.1.0 / Kotlin 渲染 4.1.0.1 — 2027-01-02
+
+桌面 Kotlin 端与 Python 端功能对齐（第一阶段全量对齐：核心业务、设置、角色端、插件中心）。引擎版本不变（4.1.0），本次递增 Kotlin 桌面端渲染版本至 4.1.0.1；`core/version.py` 与 `update/latest.json` 的引擎版本不变。
+
+- **主题个性化**：`Theme.kt` 支持浅色/深色双主题与实时切换（切换时遍历已打开窗口做颜色映射）；新增 `Prefs.kt`，`settings.json → personalization` 字段、默认值与非法值钳制与 Python `core/prefs.py` 完全一致（theme.follow_system/mode、schedule.auto_fit/cell_w/cell_h/nav、long_text.mode）；设置页新增「个性化」页签，课表表格按固定宽高/自动适应应用设置；「跟随系统」读取注册表 `AppsUseLightTheme`。
+- **密钥管理**：设置页新增「密钥管理」页签——修改密钥（`core.auth.change_password`）、忘记密钥手机验证重置（`core.roles.verify_phone` → `net.lan.submit_approval` 轮询审批 → `core.auth.reset_password_by_phone`），显示默认密钥状态。
+- **作业展示**：新增「作业」页签，只读展示手机/网页端布置的作业（`store.homework.today_items/recent_items/items_for`），支持今天/近 7 天/全部筛选与打开作业图片。
+- **定时归档/重置**：主窗口后台线程每 30 秒调 `store.roster.run_scheduled_resets`（每天 12:00 卫生归档清空、每周一积分归档清空），状态栏显示 `next_reset_text`；积分明细新增「归档本周积分」（`store.roster.reset_points`，归档失败不清空）。
+- **积分报表增强**：低分预警（阈值取 `store.roster.low_score_limit`，低于阈值红色高亮并统计人数）；原因下拉改为「常用理由 + 自定义理由」（`store.roster.custom_reasons`，新理由自动入簿 `add_custom_reason`）；「统计图表」弹窗提供小组积分条形图与原因分布饼图；个性化「长文本换行」模式作用于积分/卫生明细原因列。
+- **局域网设备/配对/绑定/云配置**：设置页新增「局域网设备」「云同步」「手机绑定」页签——待配对审批与设备白名单管理（`net.lan.pending_pairs/decide_pair/authorized_devices/remove_device`）、Gitee 中继与官网后端配置编辑（`net.relay.*` / `net.cloud.save_config`）、已绑定手机查看与吊销（`net.cloud.list_phones/revoke_phone/forget_binding`）。
+- **系统工具**：设置页新增「系统工具」页签——开机自启（`Autostart.kt`，注册表 HKCU Run，对齐 `core/autostart.py`）、自动更新检查（`update.check/local_versions/clear_pending`，区分引擎与渲染版本）、时间调试（`core.time.set_system_time/restore_beijing_time/get_network_time/time_was_modified`）。
+- **角色端入口与插件中心**：「工具」菜单新增值日生任命（`core.roles.duties/add_duty/remove_duty`）、学生端密钥登录（`core.roles.student_verify`）、免密只读查看端窗口（课表/积分/卫生/作业）；新增「插件」页签，展示插件清单与运行状态、启停管理（`plugin.plugin_infos/plugin_summary/set_plugin_enabled`，与 Python 端共用开关；插件 Python 本体仍在 Windows 端运行）。
+- 顺便把卫生面板的条形图/饼图抽取为通用 `Charts.kt`，供积分统计复用。
+- 验证：`gradlew compileKotlin`、`gradlew jar` 通过；`--selftest` 快照输出正常（版本 4.1.0、重置提示正确）。
+
+---
+
 ## 引擎 4.1.0 / 渲染 4.1.0.5 — 2027-01-02
 
 设置新增「个性化」，并修复 Tab 标签文字不居中。

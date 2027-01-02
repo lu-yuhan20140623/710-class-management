@@ -36,8 +36,8 @@ class SchedulePanel : JPanel(BorderLayout()) {
         border = BorderFactory.createEmptyBorder(12, 12, 12, 12)
 
         table.defaultRenderer(Theme.centerRenderer())
-        table.rowHeight = 44
-        table.selectionBackground = Color(0x4A6FA5)
+        applyDisplayPrefs()
+        table.selectionBackground = Theme.SELECTION
 
         val left = Theme.titled("本周课程表（双击单元格可调课）").apply {
             layout = BorderLayout()
@@ -104,7 +104,24 @@ class SchedulePanel : JPanel(BorderLayout()) {
 
     fun refresh() {
         model.fireTableStructureChanged()
+        applyDisplayPrefs()
         refreshDisabled()
+    }
+
+    /** 个性化设置：自动适应铺满；关闭后按固定科目宽高设置列宽与行高（对齐 Python personalization.schedule）。 */
+    private fun applyDisplayPrefs() {
+        val prefs = runCatching { Prefs.load() }.getOrElse { return }
+        if (prefs.autoFit) {
+            table.rowHeight = 44
+            table.autoResizeMode = JTable.AUTO_RESIZE_ALL_COLUMNS
+            (2 until table.columnCount).forEach { table.columnModel.getColumn(it).preferredWidth = 120 }
+        } else {
+            table.rowHeight = prefs.cellH
+            table.autoResizeMode = JTable.AUTO_RESIZE_OFF
+            table.columnModel.getColumn(0).preferredWidth = 90
+            table.columnModel.getColumn(1).preferredWidth = 130
+            (2 until table.columnCount).forEach { table.columnModel.getColumn(it).preferredWidth = prefs.cellW }
+        }
     }
 
     private fun refreshDisabled() {
